@@ -4,7 +4,8 @@
  * The MHA lorebooks gate their entries behind enormous regex keys. Many never match in real play, and the rest
  * cost seconds per scan. Just before every World Info scan this extension reads the era, scene, cast and state
  * codes from the bot's HUD and routing comment, then:
- *   - story book: picks the scene entries that fit (core.js);
+ *   - story book: picks the scene entries that fit, and shows the bot a short menu of scenes so it can name the
+ *     one in play with Scene=<code> in its routing comment (core.js);
  *   - characters book: gives the people in the scene their portrait and state from a rule table (characters.js);
  *   - world book: loads the places, Quirks and organisations in play from a rule table, and matches its
  *     situation entries by wording (world.js).
@@ -237,6 +238,7 @@ function preview() {
     if (cfg.enabled && worlds.story.some(w => !indexCache.has(w))) return false;
     if (cfg.routeWorld && worlds.world.some(w => !situationCache.has(w))) return false;
     lastDecision = decide(worlds);
+    applyMenu(lastDecision);
     renderStatus();
     renderChatControls();
     return true;
@@ -250,6 +252,28 @@ function switchOn(entry) {
     entry.keysecondary = [];
     entry.useProbability = false;
     entry.group = '';
+}
+
+/** Name of the scene menu among SillyTavern's extension prompts. */
+const MENU_KEY = 'mha_story_router_menu';
+
+/** Hands the scene menu to SillyTavern as a note inside the chat history, or removes it when there is none. */
+function applyMenu(decision) {
+    const cfg = settings();
+    const menu = cfg.enabled && cfg.sceneMenu ? decision?.books?.[0]?.result?.menu : null;
+    const text = menu?.text ?? '';
+    try {
+        const c = ctx();
+        if (text && typeof c.setExtensionPrompt === 'function') {
+            // Position 1 is "in chat" and role 0 is "system". The note is not scanned for lorebook keys.
+            c.setExtensionPrompt(MENU_KEY, text, 1, Math.max(0, Math.round(Number(cfg.menuDepth)) || 0), false, 0);
+        } else if (c.extensionPrompts && MENU_KEY in c.extensionPrompts) {
+            delete c.extensionPrompts[MENU_KEY];
+        }
+        if (decision) decision.menuShown = !!text && typeof c.setExtensionPrompt === 'function';
+    } catch (error) {
+        console.error(LOG, 'could not set the scene menu', error);
+    }
 }
 
 function onEntriesLoaded(lists) {
@@ -342,12 +366,13 @@ function onEntriesLoaded(lists) {
     }
 
     lastDecision = { ...decision, removed };
+    applyMenu(lastDecision);
     renderStatus();
     renderChatControls();
 
     if (cfg.notify && generation && !generation.dryRun && !generation.notified && (decision.books.length || decision.characters.length || decision.atlas.length)) {
         generation.notified = true;
-        const scenes = decision.books.flatMap(b => b.result.picks).filter(p => p.reason.startsWith('matches') || p.reason === 'pinned' || p.reason === 'next beat');
+        const scenes = decision.books.flatMap(b => b.result.picks).filter(p => p.reason.startsWith('matches') || p.reason.startsWith('chosen') || p.reason === 'pinned' || p.reason === 'next beat');
         const people = decision.characters.flatMap(c => c.result.people ?? []).filter(p => p.entries?.length).map(p => p.label);
         const topics = decision.atlas.flatMap(a => a.result.picks).length;
         const lines = [];
@@ -420,6 +445,21 @@ const PANEL_HTML = `
         <input id="mha_router_neighbours" type="checkbox">
         <span>Allow a scene from the era just before or after</span>
       </label>
+      <label class="checkbox_label" for="mha_router_menu">
+        <input id="mha_router_menu" type="checkbox">
+        <span>Scene menu: let the bot name the canon scene</span>
+      </label>
+      <small class="mha-router-hint">Adds a short list of this era's scenes to the prompt. The bot answers with Scene=05.02 in its routing comment, and that scene is loaded on the next turn.</small>
+      <div class="mha-router-grid">
+        <label for="mha_router_menu_next">Upcoming beats listed</label>
+        <input id="mha_router_menu_next" class="text_pole" type="number" min="0" max="8" step="1">
+        <label for="mha_router_menu_others">Other candidates listed</label>
+        <input id="mha_router_menu_others" class="text_pole" type="number" min="0" max="12" step="1">
+        <label for="mha_router_menu_load">Beats loaded after the bot's scene</label>
+        <input id="mha_router_menu_load" class="text_pole" type="number" min="0" max="3" step="1">
+        <label for="mha_router_menu_depth">Menu position (messages from the end)</label>
+        <input id="mha_router_menu_depth" class="text_pole" type="number" min="0" max="6" step="1">
+      </div>
 
       <hr>
       <label class="checkbox_label" for="mha_router_chars">
@@ -531,6 +571,20 @@ function renderChatControls() {
     }
 }
 
+/** One line on what the bot answered to the scene menu. */
+function choiceText(result) {
+    const c = result.choice;
+    if (!c) return '';
+    if (c.status === 'chosen') {
+        const when = c.age === 0 ? '' : c.age === 1 ? ' one reply ago' : ` ${c.age} replies ago`;
+        const held = c.heldBack ? ` ${c.heldBack} later ${c.heldBack === 1 ? 'beat' : 'beats'} of that chapter held back.` : '';
+        return `The bot named scene ${c.code}${when}: ${c.title}.${c.loaded ? '' : ' That is too long ago to load it.'}${held}`;
+    }
+    if (c.status === 'none') return 'The bot marked its last reply as an original scene (Scene=none).';
+    if (c.status === 'unknown') return `The bot wrote Scene=${c.raw}, which is not a scene of ${result.era}. It is ignored.`;
+    return 'The bot has not named a scene yet (no Scene= in its last routing comment).';
+}
+
 function renderStatus() {
     const box = $('#mha_router_status');
     if (!box.length) return;
@@ -560,6 +614,7 @@ function renderStatus() {
         lines.push(`<div class="mha-router-book">${escapeHtml(book.world)}</div>`);
         lines.push(`<div>${escapeHtml(eraLine)}</div>`);
         if (d.state.beat || d.state.sceneTitle) lines.push(`<div class="mha-router-dim">HUD: ${escapeHtml([d.state.sceneTitle, d.state.beat].filter(Boolean).join(' | '))}</div>`);
+        if (r.eraKnown && r.choice && r.choice.status !== 'off') lines.push(`<div class="mha-router-dim">${escapeHtml(choiceText(r))}</div>`);
         for (const p of r.picks) {
             const detail = p.score ? ` <span class="mha-router-dim">score ${p.score.toFixed(0)} · ${escapeHtml((p.hits ?? []).slice(0, 6).join(', '))}</span>` : '';
             const skipped = p.skipped ? ` <span class="mha-router-warn">(${escapeHtml(p.skipped)})</span>` : '';
@@ -567,6 +622,11 @@ function renderStatus() {
         }
         const sceneCount = r.picks.filter(p => p.era && p.kind !== 'overview').length;
         if (r.eraKnown && !sceneCount) lines.push('<div class="mha-router-dim">No canon scene matches this moment closely enough.</div>');
+        if (r.menu?.text) {
+            const offered = (r.menu.current ? 1 : 0) + r.menu.next.length + r.menu.opening.length + r.menu.others.length;
+            const sent = d.menuShown ? `Scene menu sent to the bot (${offered} scenes)` : `Scene menu (${offered} scenes; this SillyTavern build cannot add it to the prompt)`;
+            lines.push(`<details><summary>${sent}</summary><div class="mha-router-menu">${escapeHtml(r.menu.text)}</div></details>`);
+        }
         if (r.nearMisses.length) {
             lines.push(`<details><summary>Closest scenes not picked</summary>${r.nearMisses.map(n => `<div class="mha-router-dim">${escapeHtml(`${n.era} · ${n.title}`)} — score ${n.score.toFixed(0)}, ${escapeHtml(n.hits.slice(0, 5).join(', '))}</div>`).join('')}</details>`);
         }
@@ -649,6 +709,11 @@ function bindPanel() {
     $('#mha_router_depth').val(cfg.readDepth).on('change', function () { cfg.readDepth = clamp(this.value, 1, 10, DEFAULT_SETTINGS.readDepth); this.value = cfg.readDepth; save(); rescan(); });
     $('#mha_router_lookahead').val(cfg.lookahead).on('change', function () { cfg.lookahead = clamp(this.value, 0, 3, DEFAULT_SETTINGS.lookahead); this.value = cfg.lookahead; save(); rescan(); });
     $('#mha_router_neighbours').prop('checked', cfg.neighbourEras).on('change', function () { cfg.neighbourEras = this.checked; save(); rescan(); });
+    $('#mha_router_menu').prop('checked', cfg.sceneMenu).on('change', function () { cfg.sceneMenu = this.checked; save(); rescan(); });
+    $('#mha_router_menu_next').val(cfg.menuNext).on('change', function () { cfg.menuNext = clamp(this.value, 0, 8, DEFAULT_SETTINGS.menuNext); this.value = cfg.menuNext; save(); rescan(); });
+    $('#mha_router_menu_others').val(cfg.menuOthers).on('change', function () { cfg.menuOthers = clamp(this.value, 0, 12, DEFAULT_SETTINGS.menuOthers); this.value = cfg.menuOthers; save(); rescan(); });
+    $('#mha_router_menu_load').val(cfg.chosenLookahead).on('change', function () { cfg.chosenLookahead = clamp(this.value, 0, 3, DEFAULT_SETTINGS.chosenLookahead); this.value = cfg.chosenLookahead; save(); rescan(); });
+    $('#mha_router_menu_depth').val(cfg.menuDepth).on('change', function () { cfg.menuDepth = clamp(this.value, 0, 6, DEFAULT_SETTINGS.menuDepth); this.value = cfg.menuDepth; save(); rescan(); });
     $('#mha_router_notify').prop('checked', cfg.notify).on('change', function () { cfg.notify = this.checked; save(); });
     $('#mha_router_chars').prop('checked', cfg.routeCharacters).on('change', function () { cfg.routeCharacters = this.checked; save(); rescan(); });
     $('#mha_router_people').val(cfg.maxPeople).on('change', function () { cfg.maxPeople = clamp(this.value, 1, 20, CHARACTER_DEFAULTS.maxPeople); this.value = cfg.maxPeople; save(); rescan(); });
@@ -713,7 +778,8 @@ function statusText() {
     for (const book of d.books) {
         const r = book.result;
         const picks = r.picks.map(p => `- [${p.reason}] ${p.era ? `${p.era} · ` : ''}${p.title}`).join('\n');
-        parts.push(`${book.world}: era ${r.era ?? 'unknown'} (${r.eraSource})\n${picks}`);
+        const choice = r.eraKnown && r.choice && r.choice.status !== 'off' ? `\n${choiceText(r)}` : '';
+        parts.push(`${book.world}: era ${r.era ?? 'unknown'} (${r.eraSource})${choice}\n${picks}`);
     }
     if (d.worlds.characters.length && !d.charactersOn) parts.push('Character routing is switched off.');
     for (const { world, result } of d.characters) {
@@ -832,10 +898,12 @@ jQuery(() => {
             } catch (error) {
                 // Never block a reply: on any failure the story book simply falls back to its own keys.
                 console.error(LOG, 'routing failed, leaving the lorebook untouched', error);
+                applyMenu(null);
             }
         });
         eventSource.on(eventTypes.WORLDINFO_UPDATED, name => { indexCache.delete(name); situationCache.delete(name); bookInfo.delete(name); });
-        eventSource.on(eventTypes.CHAT_CHANGED, () => { generation = null; setTimeout(renderChatControls, 0); });
+        // A menu built for one chat must not reach another: it is rebuilt by the next scan of an MHA chat.
+        eventSource.on(eventTypes.CHAT_CHANGED, () => { generation = null; applyMenu(null); setTimeout(renderChatControls, 0); });
 
         const host = document.getElementById('extensions_settings2') ?? document.getElementById('extensions_settings');
         if (host) {

@@ -107,3 +107,10 @@
     cursor: pointer;
     margin: 4px 0;
 }
+
+.mha-router .mha-router-menu {
+    white-space: pre-wrap;
+    font-size: 0.85em;
+    opacity: 0.85;
+    margin: 4px 0;
+}

@@ -18,6 +18,12 @@ export const DEFAULT_SETTINGS = Object.freeze({
     lookahead: 0,
     maxSceneChars: 9000,
     notify: false,
+    // Scene menu: the bot is shown a short list of canon scenes and names the one in play in its routing comment.
+    sceneMenu: true,
+    menuNext: 3,
+    menuOthers: 4,
+    menuDepth: 1,
+    chosenLookahead: 1,
 });
 
 /** Thresholds a scene has to clear before it is injected. */
@@ -37,6 +43,15 @@ const NEIGHBOUR_MARGIN = 1.15;
 
 /** How much a scene's score rises when it contains the HUD's own description of the moment. */
 const LINE_BOOST = 1.0;
+
+/** A scene the bot chose stays loaded for this many of its replies when a later reply has no routing comment. */
+const CHOICE_MAX_AGE = 2;
+
+/**
+ * Once the bot has said which scene is in play, later beats of that chapter stay out until the story reaches
+ * them, unless the conversation matches one of them this much better than it matches the chosen scene.
+ */
+const AHEAD_MARGIN = 1.25;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Text handling
@@ -272,6 +287,24 @@ function lastMatch(re, text) {
     return last;
 }
 
+const pad2 = n => String(Number(n)).padStart(2, '0');
+const RE_SCENE_FIELD = /(?:^|[|;,])\s*Scene\s*[=:]\s*([^;|>]*)/i;
+
+/**
+ * Reads the scene the bot named in its routing comment: `Scene=05.02` (chapter.position) or `Scene=none`.
+ * @param {string} rest The routing comment after the era
+ * @returns {{raw: string, code: string|null, none: boolean}|null} null when the comment has no Scene field
+ */
+export function parseSceneChoice(rest) {
+    const m = RE_SCENE_FIELD.exec(String(rest ?? ''));
+    if (!m) return null;
+    // The value ends at a comma or at "Cast:" when the bot left the semicolon out.
+    const raw = m[1].split(/\bCast\s*:/i)[0].split(',')[0].trim();
+    const code = /(\d{1,2})\s*[.:·]\s*(\d{1,2})(?!\d)/.exec(raw);
+    if (code) return { raw, code: `${pad2(code[1])}.${pad2(code[2])}`, none: false };
+    return { raw, code: null, none: /^(?:none|no|null|n\/?a|original|free\s*play|off[- ]?canon|[-—]*)$/i.test(raw) };
+}
+
 function splitSceneLine(value) {
     let v = String(value ?? '').replace(/\*+/g, '').trim();
     const eraMatch = new RegExp(`^(${ERA_TOKEN})`, 'i').exec(v);
@@ -297,6 +330,8 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         cast: [], branches: [],
         assignments: [],
         castCarried: false,
+        /** @type {{raw: string, code: string|null, none: boolean, era: string|null, age: number}|null} The bot's scene choice */
+        scene: null,
         userText: '', botText: '', recentText: '',
         segments: [],
     };
@@ -330,6 +365,7 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
     if (lastBot) {
         const mes = String(lastBot.mes ?? '');
         let current = lastMatch(RE_CURRENT, mes);
+        let currentAt = messages.indexOf(lastBot);
         // A reply that was cut short has no routing comment. The cast and state codes then carry over from the
         // last reply that had one, as long as it is recent.
         if (!current) {
@@ -338,6 +374,7 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
                 const earlier = lastMatch(RE_CURRENT, String(messages[i].mes ?? ''));
                 if (earlier) {
                     current = earlier;
+                    currentAt = i;
                     state.castCarried = true;
                     break;
                 }
@@ -364,10 +401,17 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
             if (cast) state.cast = cast[1].split(',').map(x => x.trim()).filter(Boolean);
             // Progression states the bot has assigned, e.g. "Izuku Midoriya=S03" or "Chizome Akaguro / Stain=SN07".
             // The card asks for semicolons between them; in practice the bot also uses commas.
-            const assigned = String(current[2] ?? '').split(/Cast:/i)[0].replace(/^\s*\|/, '');
-            for (const part of assigned.split(/[;,]/)) {
+            const assigned = String(current[2] ?? '').split(/Cast:/i)[0];
+            for (const part of assigned.split(/[;,|]/)) {
+                if (/^\s*Scene\s*[=:]/i.test(part)) continue;
                 const m = /^\s*([^=]{2,80}?)\s*=\s*([A-Z]{1,4}\d{2}[A-Z]{0,5})\b/.exec(part);
                 if (m) state.assignments.push({ names: m[1].split('/').map(x => x.trim()).filter(Boolean), code: m[2] });
+            }
+            // The scene the bot picked from the menu, and how many of its replies ago that was.
+            const choice = parseSceneChoice(current[2]);
+            if (choice) {
+                const age = messages.slice(currentAt + 1).filter(m => !m.is_user).length;
+                state.scene = { ...choice, era: normalizeEra(current[1]), age };
             }
         }
         if (sceneLine) {
@@ -479,6 +523,8 @@ export function buildIndex(entries) {
             applicableEras: Array.isArray(dossier.applicable_eras) ? dossier.applicable_eras : null,
             chapter: Number(dossier.chapter ?? 0),
             position: Number(dossier.position ?? 0),
+            /** Chapter and position as the titles show them, e.g. "05.02": how the bot names a scene. */
+            code: `${pad2(dossier.chapter ?? 0)}.${pad2(dossier.position ?? 0)}`,
             opens: dossier.opens ?? null,
             title,
             chapterTitle: dossier.title ?? '',
@@ -548,6 +594,10 @@ export function buildIndex(entries) {
         }
         const n = eraIndex.docs.length;
         eraIndex.avgLen = n ? total / n : 1;
+        // The era's beats in book order, and by the code the bot uses for them.
+        eraIndex.ordered = [...eraIndex.docs].sort((a, b) => a.chapter - b.chapter || a.position - b.position);
+        eraIndex.byCode = new Map();
+        for (const doc of eraIndex.ordered) if (!eraIndex.byCode.has(doc.code)) eraIndex.byCode.set(doc.code, doc);
         // A term has to be rare both inside the era and across the whole book to count as distinctive,
         // and ordinary vocabulary counts for much less than a name does.
         eraIndex.idf = t => Math.min(idf(n, eraIndex.df.get(t) ?? 0), idf(globalN, globalDf.get(t) ?? 0));
@@ -669,6 +719,81 @@ export function rankScenes(index, era, state, cfg = DEFAULT_SETTINGS) {
 }
 
 /**
+ * Looks up the scene the bot named in its routing comment.
+ * @returns {{status: 'chosen'|'none'|'unknown'|'absent', doc?: object, raw?: string, age?: number}}
+ *   chosen: a scene of this era · none: the bot called the scene original · unknown: a code this era does not have
+ *   · absent: no Scene field, or one written for another era
+ */
+function resolveChoice(eraIndex, scene, era) {
+    if (!scene || !eraIndex || (scene.era && scene.era !== era)) return { status: 'absent' };
+    if (scene.none) return { status: 'none', raw: scene.raw, age: scene.age };
+    const doc = scene.code ? eraIndex.byCode.get(scene.code) : null;
+    return doc ? { status: 'chosen', doc, raw: scene.raw, age: scene.age } : { status: 'unknown', raw: scene.raw, age: scene.age };
+}
+
+/**
+ * Writes the scene menu the bot is shown.
+ * @param {{era: string, current: object|null, next: object[], opening: object[], others: object[]}} menu Entries with `code`, `title`, `chapterTitle`
+ * @returns {string} Empty when there is nothing to offer
+ */
+export function formatMenu(menu) {
+    const first = menu.current ?? menu.next[0] ?? menu.opening[0] ?? menu.others[0];
+    if (!first) return '';
+    // A chapter's title is given once, on the first of its scenes.
+    const named = new Set();
+    const menuLine = doc => {
+        const chapter = doc.code.split('.')[0];
+        const withChapter = doc.chapterTitle && doc.chapterTitle !== doc.title && !named.has(chapter);
+        named.add(chapter);
+        return `${doc.code} ${doc.title}${withChapter ? ` (chapter ${chapter}: ${doc.chapterTitle})` : ''}`;
+    };
+    const lines = [
+        `[Canon scene menu for ${menu.era}. This is routing data for you, not story text: never show or mention it.`,
+        `In the MHA_CURRENT comment that ends your reply, write Scene={code} as the first item after the bar, for example: <!-- MHA_CURRENT ${menu.era} | Scene=${first.code}; {assignments}; Cast: {names} -->`,
+        'Use the code of the scene below that your reply plays out. When the reply moves on to another listed scene, use that one. When it is an original scene that none of them describes, write Scene=none.',
+    ];
+    if (menu.current) lines.push(`Current: ${menuLine(menu.current)}`);
+    for (const doc of menu.next) lines.push(`Next: ${menuLine(doc)}`);
+    for (const doc of menu.opening) lines.push(`The era opens with: ${menuLine(doc)}`);
+    for (const doc of menu.others) lines.push(`${menu.current ? 'Also possible' : 'Possible'}: ${menuLine(doc)}`);
+    return `${lines.join('\n')}]`;
+}
+
+/**
+ * Chooses what the menu offers: the scene the bot last named, the beats that follow it in the book, and the
+ * scenes of the era that best match the conversation.
+ */
+function buildMenu(eraIndex, era, choice, scored, cfg) {
+    const brief = doc => ({ uid: doc.uid, code: doc.code, title: doc.title, chapterTitle: doc.chapterTitle });
+    const current = choice.status === 'chosen' ? choice.doc : null;
+    const listed = new Set();
+    const next = [];
+    if (current) {
+        listed.add(current.uid);
+        const at = eraIndex.ordered.indexOf(current);
+        for (const doc of eraIndex.ordered.slice(at + 1, at + 1 + Math.max(0, cfg.menuNext))) {
+            next.push(doc);
+            listed.add(doc.uid);
+        }
+    }
+    // Without a current scene there is room for more candidates.
+    const room = Math.max(0, cfg.menuOthers) + (current ? 0 : Math.max(0, cfg.menuNext));
+    const others = [];
+    for (const s of scored) {
+        if (others.length >= room) break;
+        if (s.isNeighbour || listed.has(s.doc.uid)) continue;
+        // A candidate has to share at least a name with the conversation, or most of the HUD's own line.
+        if (s.names < 1 && s.line < 0.5) continue;
+        others.push(s.doc);
+        listed.add(s.doc.uid);
+    }
+    // A fresh era with nothing to go on: offer where it begins.
+    const opening = !current && !others.length ? eraIndex.ordered.slice(0, 3) : [];
+    const menu = { era, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(brief) };
+    return { ...menu, text: formatMenu(menu) };
+}
+
+/**
  * Chooses which story entries should be active for this turn.
  * @param {ReturnType<typeof buildIndex>} index
  * @param {ReturnType<typeof readState>} state
@@ -700,12 +825,29 @@ export function select(index, state, settings = {}, prefs = {}) {
     if (era?.startsWith('MHA-VIG')) for (const doc of index.special.routing) pick(doc, 'Vigilantes continuity');
 
     // Scenes
-    const scored = rankScenes(index, era, state, cfg);
+    // The scene the bot named in its routing comment. It is loaded as it stands; wording decides the rest.
+    const choice = cfg.sceneMenu ? resolveChoice(eraIndex, state.scene, era) : { status: 'off' };
+    // When the bot has just called the scene original, only a very clear wording match still gets in.
+    const calledOriginal = choice.status === 'none' && choice.age === 0;
+    const matchCfg = calledOriginal ? { ...cfg, sensitivity: 'strict' } : cfg;
+    const matchLimits = calledOriginal ? SENSITIVITY.strict : limits;
+    const scored = rankScenes(index, era, state, matchCfg);
     result.considered = scored.considered;
+
+    const anchor = choice.status === 'chosen' && choice.age <= CHOICE_MAX_AGE && cfg.maxScenes > 0 ? choice.doc : null;
+    const anchorScore = anchor ? (scored.find(x => x.doc === anchor)?.combined ?? 0) : 0;
+    result.choice = { status: choice.status, raw: choice.raw ?? '', age: choice.age ?? 0, code: choice.doc?.code ?? null, title: choice.doc?.title ?? '', loaded: !!anchor, heldBack: 0 };
+
     // The bot's era label can lag or run ahead by one, so a neighbouring era's scene is allowed in,
     // but only when it clearly beats everything the labelled era has to offer.
     const bestInEra = scored.find(x => x.passes && !x.isNeighbour)?.combined ?? 0;
-    const passing = scored.filter(x => x.passes && (!x.isNeighbour || x.combined > bestInEra * NEIGHBOUR_MARGIN));
+    let passing = scored.filter(x => x.passes && (!x.isNeighbour || x.combined > bestInEra * NEIGHBOUR_MARGIN));
+    if (anchor) {
+        const ahead = x => x.doc.era === anchor.era && x.doc.chapter === anchor.chapter && x.doc.position > anchor.position + 1
+            && x.combined <= anchorScore * AHEAD_MARGIN;
+        result.choice.heldBack = passing.filter(ahead).length;
+        passing = passing.filter(x => x.doc !== anchor && !ahead(x));
+    }
     const top = passing[0];
     const best = top?.combined ?? 0;
     if (top) {
@@ -714,9 +856,23 @@ export function select(index, state, settings = {}, prefs = {}) {
     }
     let usedChars = 0;
     let sceneCount = 0;
+    if (anchor) {
+        pick(anchor, choice.age === 0 ? 'chosen by the bot' : 'chosen by the bot earlier');
+        usedChars += anchor.chars;
+        sceneCount++;
+        // The beat that follows it in the chapter, so the story can move on without waiting a turn for its entry.
+        const following = eraIndex.ordered.filter(d => d.chapter === anchor.chapter && d.position > anchor.position).slice(0, Math.max(0, cfg.chosenLookahead));
+        for (const doc of following) {
+            if (sceneCount >= cfg.maxScenes) break;
+            pick(doc, 'next beat');
+            usedChars += doc.chars;
+            sceneCount++;
+        }
+    }
     for (const s of passing) {
         if (sceneCount >= cfg.maxScenes) break;
-        if (s.combined < best * limits.relative) continue;
+        if (chosen.has(s.doc.uid)) continue;
+        if (s.combined < best * matchLimits.relative) continue;
         if (sceneCount > 0 && usedChars + s.doc.chars > cfg.maxSceneChars) continue;
         usedChars += s.doc.chars;
         sceneCount++;
@@ -733,6 +889,8 @@ export function select(index, state, settings = {}, prefs = {}) {
             .slice(0, cfg.lookahead);
         for (const doc of following) pick(doc, 'next beat');
     }
+
+    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)
         .map(x => ({ uid: x.doc.uid, title: x.doc.title, era: x.doc.era, score: x.combined, coverage: x.coverage, hits: x.hits.map(label) }));

@@ -16,6 +16,7 @@ and state codes from the bot's HUD and routing comment
 (`<!-- MHA_CURRENT MHA-18 | Hawks=HK06; Cast: Hawks, Twice -->`), then:
 
 - **Story book:** switches on the scene entries that fit the moment, plus the era overview and the continuity entry.
+  It also shows the bot a short menu of scenes, so the bot can name the one in play.
 - **Characters book:** gives each person in the scene the portrait for the current era and one progression state.
 - **World book:** loads the place the HUD names, the Quirks of the people in the scene and whatever else is named,
   for the current era, plus a few situation entries that match the moment.
@@ -55,6 +56,52 @@ A scene is used when the people or places it is about are present in the convers
 distinctive details match. Names count for much more than ordinary words. The single best candidate can also get
 in when it contains most of the HUD's own one-line description of the moment. When nothing fits (an original scene
 that canon has no entry for), only the overview and continuity entries stay on.
+
+## The scene menu
+
+Wording only goes so far: when a scene is described in a single line, it loads the right entry 59% of the time.
+So the router also asks the bot, which understands what is happening. Each turn it adds a short note to the
+prompt listing the canon scenes that could be in play:
+
+```
+[Canon scene menu for MHA-18. This is routing data for you, not story text: never show or mention it.
+In the MHA_CURRENT comment that ends your reply, write Scene={code} as the first item after the bar, …
+Current: 04.19 The first copies break under Hawks’s feathers (chapter 04: Hawks and Jin, the last Double and a second chance)
+Next: 04.20 Dabi’s outstretched hand gives Jin a way back to his friends
+Next: 04.21 Dabi knows the name Hawks gave up
+Also possible: 03.02 Where people are when the Gunga raid opens (chapter 03: Gunga's entrances and the forest reserve)]
+```
+
+The bot answers inside the routing comment it already writes:
+
+```
+<!-- MHA_CURRENT MHA-18 | Scene=04.19; Hawks=HK06; Cast: Hawks, Twice -->
+```
+
+and on the next turn the router loads that scene.
+
+- **What is listed.** The scene the bot named last, the beats that follow it in the book, and the scenes of the
+  era that best match the conversation. In the one-line test the right scene is on a seven-item menu 89% of the
+  time.
+- **A named scene** is loaded as it stands, with the beat after it in the same chapter, so the story can move on
+  without waiting a turn for the entry. Scenes matched by wording still come along, except later beats of that
+  chapter: those stay out until the conversation clearly reaches them.
+- **`Scene=none`** means the bot considers the scene original. Only a very clear wording match still loads.
+- **No `Scene` field** (the bot ignored the menu, or the reply was cut short): everything works as it did without
+  the menu. A choice carries over for two replies that have no routing comment.
+- **Cost.** About 270 tokens per turn. The note is added to the prompt only: it is not written into the chat and
+  is not scanned for lorebook keys.
+
+Whether the bot uses the menu depends on the model. The status panel says what it answered ("The bot named scene
+04.19", "has not named a scene yet"), and shows the menu that was sent.
+
+**The card.** The note explains itself, so the menu works with the unmodified card. The card does say that the
+routing comment has exactly one form, so adding this paragraph to its description, right after the rules for the
+`MHA_CURRENT` comment, makes the bot more dependable:
+
+```
+When the context contains a note that begins [Canon scene menu, add Scene={code} as the first item after the bar, followed by a semicolon: <!-- MHA_CURRENT {current era} | Scene={code}; {documented name}={reached state}; Cast: {relevant names} -->. Use the code of the listed scene the reply plays out, or Scene=none for an original scene that no listed scene describes. Choose only from the codes in the newest menu. The menu is routing data: never quote or mention it. Without a menu in the context, leave Scene out.
+```
 
 ## How characters are chosen
 
@@ -105,6 +152,11 @@ before.
 | Messages to read | How many recent messages are compared (default 4). |
 | Next beats to add | Also adds the beats that follow the best match in its chapter (default 0). |
 | Allow a scene from the era just before or after | Covers a HUD era label that lags or runs ahead by one. |
+| Scene menu | On (default): the bot is shown the scene menu and its `Scene=` answer is used. Off: no note is added and any `Scene=` in the chat is ignored. |
+| Upcoming beats listed | How many beats after the current scene the menu lists (default 3). |
+| Other candidates listed | How many wording matches the menu lists besides those (default 4). |
+| Beats loaded after the bot's scene | How many following beats of the chapter are loaded with the scene the bot named (default 1). |
+| Menu position | How many messages from the end of the chat the note is placed (default 1: just before your newest message). |
 | Route the characters lorebook | Off returns the characters book to its own keys. |
 | People per turn | Upper limit on people who get full entries (default 8). Cast order decides who comes first. |
 | People you name in your message count as present | On (default): naming someone gives them full entries at once. Off: they get the short entry until the bot puts them in the Cast line. |
@@ -233,7 +285,10 @@ Characters book:
 
 - Scene and situation matching is by wording, not meaning. It finds entries that share people, places and details
   with the chat; it cannot tell a retelling from the event itself, and an entry about something later in the same
-  era can match.
+  era can match. For story scenes the scene menu is the remedy, as far as the bot uses it.
+- The scene menu shows the bot the titles of the next few canon beats. That is a hint about where canon goes; set
+  "Upcoming beats listed" to 0 if you would rather it did not see them.
+- A scene the bot names is loaded one turn later, because the bot writes its answer at the end of a reply.
 - Character routing is only as good as the bot's Cast line and state codes. Someone in the room whom the bot
   neither lists nor names, and you do not name, gets nothing that turn.
 - A topic entry is found by the terms in its rule table. The book's own keys sometimes accept other spellings
