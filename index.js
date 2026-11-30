@@ -1,12 +1,15 @@
 /**
  * MHA Story Router — SillyTavern glue.
  *
- * The MHA story lorebook gates each scene behind enormous regex keys that almost never match in real play.
- * This extension takes over that one book: just before every World Info scan it reads the era and scene from the
- * bot's HUD, picks the entries that fit (see core.js), switches those on and removes the rest from the scan.
- * Other lorebooks are left exactly as they are.
+ * The MHA lorebooks gate their entries behind enormous regex keys. Many never match in real play, and the rest
+ * cost seconds per scan. Just before every World Info scan this extension reads the era, scene, cast and state
+ * codes from the bot's HUD and routing comment, then:
+ *   - story book: picks the scene entries that fit (core.js);
+ *   - characters book: gives the people in the scene their portrait and state from a rule table (characters.js).
+ * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
 import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, select, searchTitles, normalizeEra } from './core.js';
+import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook } from './characters.js';
 
 const MODULE = 'mha_story_router';
 const LOG = '[MHA Story Router]';
@@ -17,6 +20,10 @@ const FRESH_MS = 120000;
 
 /** @type {Map<string, {index: ReturnType<typeof buildIndex>, count: number}>} */
 const indexCache = new Map();
+/** Rule table for the characters book, loaded from characters.facts.json. */
+let characterIndex = null;
+/** @type {Map<string, {count: number, kind: string, withCharacters: boolean}>} What each active lorebook is */
+const bookKinds = new Map();
 /** The generation currently in flight, so the scan can use exactly the messages SillyTavern will send. */
 let generation = null;
 /** What the last scan decided, for the status panel and /mha-story. */
@@ -32,7 +39,7 @@ function settings() {
     const store = ctx().extensionSettings;
     store[MODULE] ??= { version: SETTINGS_VERSION };
     const saved = store[MODULE];
-    for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
+    for (const [key, value] of Object.entries({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS })) {
         if (saved[key] === undefined) saved[key] = value;
     }
     if ((saved.version ?? 1) < 2) {
@@ -79,6 +86,17 @@ function getIndex(world, entries) {
     return index;
 }
 
+/** Works out what a lorebook is: the story book, the characters book, or something the router leaves alone. */
+function classify(world, entries) {
+    const cached = bookKinds.get(world);
+    if (cached && cached.count === entries.length && (cached.kind !== 'other' || cached.withCharacters === !!characterIndex)) return cached.kind;
+    let kind = 'other';
+    if (entries.some(isStoryEntry)) kind = 'story';
+    else if (characterIndex && isCharactersBook(characterIndex, entries)) kind = 'characters';
+    bookKinds.set(world, { count: entries.length, kind, withCharacters: !!characterIndex });
+    return kind;
+}
+
 /** The visible messages the next reply is based on, oldest first. */
 function currentMessages() {
     const fresh = generation && Date.now() - generation.at < FRESH_MS;
@@ -90,46 +108,76 @@ function currentMessages() {
 }
 
 /**
- * Decides which story entries fit the current moment, for every story book whose index is loaded.
- * @param {string[]} worlds Names of the active story lorebooks
+ * Decides what fits the current moment in the story and characters books.
+ * @param {string[]} storyWorlds Names of the active story lorebooks (their indexes must be loaded)
+ * @param {string[]} characterWorlds Names of the active characters lorebooks
  */
-function decide(worlds) {
+function decide(storyWorlds, characterWorlds) {
     const cfg = settings();
     const started = performance.now();
     const state = readState(currentMessages(), { readDepth: cfg.readDepth });
     const prefs = chatPrefs();
-    const seenIds = new Set();
+
     const books = [];
-    for (const world of worlds) {
-        const cached = indexCache.get(world);
-        if (!cached) continue;
-        const result = select(cached.index, state, cfg, prefs);
-        // Two copies of the story book active at once would inject every scene twice: the first book wins.
-        result.picks = result.picks.filter(p => !seenIds.has(p.id));
-        for (const p of result.picks) seenIds.add(p.id);
-        books.push({ world, result, total: cached.count });
+    if (cfg.enabled) {
+        const seenIds = new Set();
+        for (const world of storyWorlds) {
+            const cached = indexCache.get(world);
+            if (!cached) continue;
+            const result = select(cached.index, state, cfg, prefs);
+            // Two copies of the story book active at once would inject every scene twice: the first book wins.
+            result.picks = result.picks.filter(p => !seenIds.has(p.id));
+            for (const p of result.picks) seenIds.add(p.id);
+            books.push({ world, result, total: cached.count });
+        }
     }
+
+    const characters = [];
+    if (cfg.routeCharacters && characterIndex) {
+        const era = normalizeEra(prefs.eraOverride) ?? state.era;
+        const seen = new Set();
+        for (const world of characterWorlds) {
+            const result = selectCharacters(characterIndex, { ...state, era }, cfg);
+            result.picks = result.picks.filter(p => !seen.has(p.uid));
+            for (const p of result.picks) seen.add(p.uid);
+            characters.push({ world, result });
+        }
+    }
+
     return {
         at: Date.now(),
-        active: true,
         ms: performance.now() - started,
-        books,
+        storyWorlds, characterWorlds,
+        storyOn: !!cfg.enabled,
+        charactersOn: !!cfg.routeCharacters && !!characterIndex,
+        books, characters,
         removed: null,
         state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast },
-        duplicateBooks: worlds.length > 1,
+        duplicateBooks: storyWorlds.length > 1,
     };
 }
 
-/** Recomputes the status panel from the already loaded indexes, without touching SillyTavern's lorebook loading. */
+/** Recomputes the status panel from what is already loaded, without touching SillyTavern's lorebook loading. */
 function preview() {
-    const worlds = (lastDecision?.books ?? []).map(b => (typeof b === 'string' ? b : b.world)).filter(w => indexCache.has(w));
-    if (!worlds.length) return false;
-    lastDecision = settings().enabled
-        ? decide(worlds)
-        : { at: Date.now(), books: worlds, active: false, disabled: true };
+    const storyWorlds = lastDecision?.storyWorlds ?? [];
+    const characterWorlds = lastDecision?.characterWorlds ?? [];
+    if (!storyWorlds.length && !characterWorlds.length) return false;
+    // Story routing was just switched on but the book has not been indexed yet: a real rescan has to do that.
+    if (settings().enabled && storyWorlds.some(w => !indexCache.has(w))) return false;
+    lastDecision = decide(storyWorlds, characterWorlds);
     renderStatus();
     renderChatControls();
     return true;
+}
+
+/** Marks a chosen entry as always on for this scan. Its regex keys are dropped so nothing evaluates or copies them. */
+function switchOn(entry) {
+    entry.constant = true;
+    entry.selective = false;
+    entry.key = [];
+    entry.keysecondary = [];
+    entry.useProbability = false;
+    entry.group = '';
 }
 
 function onEntriesLoaded(lists) {
@@ -139,67 +187,77 @@ function onEntriesLoaded(lists) {
     const byWorld = new Map();
     for (const list of allLists) {
         for (const e of list) {
-            if (!isStoryEntry(e)) continue;
+            if (!e || typeof e !== 'object') continue;
             if (!byWorld.has(e.world)) byWorld.set(e.world, []);
             byWorld.get(e.world).push(e);
         }
     }
-    if (!byWorld.size) {
-        lastDecision = { at: Date.now(), books: [], active: false };
-        renderStatus();
-        return;
-    }
-    if (!cfg.enabled) {
-        lastDecision = { at: Date.now(), books: [...byWorld.keys()], active: false, disabled: true };
-        renderStatus();
-        return;
-    }
+    const kinds = new Map();
+    for (const [world, entries] of byWorld) kinds.set(world, classify(world, entries));
+    const storyWorlds = [...kinds].filter(([, kind]) => kind === 'story').map(([world]) => world);
+    const characterWorlds = [...kinds].filter(([, kind]) => kind === 'characters').map(([world]) => world);
 
-    for (const [world, entries] of byWorld) getIndex(world, entries);
-    const decision = decide([...byWorld.keys()]);
-    const { books } = decision;
+    if (cfg.enabled) for (const world of storyWorlds) getIndex(world, byWorld.get(world).filter(isStoryEntry));
+    const decision = decide(storyWorlds, characterWorlds);
 
-    /** @type {Map<string, object>} `${world}.${uid}` → pick */
-    const keep = new Map();
-    const keepNative = new Set();
-    let removed = 0;
-    for (const { world, result } of books) {
-        for (const p of result.picks) keep.set(`${world}.${p.uid}`, p);
-        // Reference pages answer explicit player commands; they keep their own keys.
-        for (const doc of indexCache.get(world).index.special.reference) keepNative.add(`${world}.${doc.uid}`);
+    // Story: chosen entries stay, reference pages keep their own keys, the rest leave the scan.
+    const storyKeep = new Map();
+    const storyNative = new Set();
+    for (const { world, result } of decision.books) {
+        for (const p of result.picks) storyKeep.set(`${world}.${p.uid}`, p);
+        for (const doc of indexCache.get(world).index.special.reference) storyNative.add(`${world}.${doc.uid}`);
     }
-
     const sceneRank = new Map();
-    [...keep.entries()].filter(([, p]) => p.era && p.kind !== 'overview').forEach(([key], i) => sceneRank.set(key, i));
+    [...storyKeep.entries()].filter(([, p]) => p.era && p.kind !== 'overview').forEach(([key], i) => sceneRank.set(key, i));
+    const storyRouted = new Set(decision.books.map(b => b.world));
 
+    // Characters: only entries the rule table covers are routed, and only once the era is known.
+    const characterKeep = new Map();
+    for (const { world, result } of decision.characters) {
+        if (result.active) characterKeep.set(world, new Map(result.picks.map(p => [p.uid, p])));
+    }
+
+    const removed = { story: 0, characters: 0 };
     for (const list of allLists) {
         let write = 0;
         for (let read = 0; read < list.length; read++) {
             const e = list[read];
-            if (!isStoryEntry(e)) {
+            const world = e?.world;
+            if (storyRouted.has(world) && isStoryEntry(e)) {
+                const key = `${world}.${e.uid}`;
+                if (storyNative.has(key)) {
+                    list[write++] = e;
+                    continue;
+                }
+                const pick = storyKeep.get(key);
+                if (!pick || e.disable) {
+                    if (pick) pick.skipped = 'disabled in the lorebook';
+                    removed.story++;
+                    continue;
+                }
+                switchOn(e);
+                // Later beats sit closer to the chat than earlier ones.
+                if (sceneRank.has(key)) e.order = SCENE_BASE_ORDER + sceneRank.get(key) / 100;
                 list[write++] = e;
                 continue;
             }
-            const key = `${e.world}.${e.uid}`;
-            if (keepNative.has(key)) {
+            const keep = characterKeep.get(world);
+            if (keep) {
+                const fact = characterIndex.byUid.get(e.uid);
+                if (!fact || fact.comment !== e.comment || !characterIndex.routable.has(e.uid)) {
+                    list[write++] = e; // not covered by the rule table: keeps its own keys
+                    continue;
+                }
+                const pick = keep.get(e.uid);
+                if (!pick || e.disable) {
+                    if (pick) pick.skipped = 'disabled in the lorebook';
+                    removed.characters++;
+                    continue;
+                }
+                switchOn(e);
                 list[write++] = e;
                 continue;
             }
-            const pick = keep.get(key);
-            if (!pick || e.disable) {
-                if (pick) pick.skipped = 'disabled in the lorebook';
-                removed++;
-                continue;
-            }
-            // Selected: always on for this scan. The heavy regex keys are dropped so nothing evaluates or copies them.
-            e.constant = true;
-            e.selective = false;
-            e.key = [];
-            e.keysecondary = [];
-            e.useProbability = false;
-            e.group = '';
-            // Later beats sit closer to the chat than earlier ones.
-            if (sceneRank.has(key)) e.order = SCENE_BASE_ORDER + sceneRank.get(key) / 100;
             list[write++] = e;
         }
         list.length = write;
@@ -209,11 +267,26 @@ function onEntriesLoaded(lists) {
     renderStatus();
     renderChatControls();
 
-    if (cfg.notify && generation && !generation.dryRun && !generation.notified) {
+    if (cfg.notify && generation && !generation.dryRun && !generation.notified && (decision.books.length || decision.characters.length)) {
         generation.notified = true;
-        const scenes = books.flatMap(b => b.result.picks).filter(p => p.reason.startsWith('matches') || p.reason === 'pinned' || p.reason === 'next beat');
-        const era = books[0]?.result.era ?? 'no era';
-        globalThis.toastr?.info(scenes.length ? scenes.map(p => escapeHtml(p.title)).join('<br>') : 'No canon scene matches this moment.', `Story router · ${era}`, { escapeHtml: false, timeOut: 6000 });
+        const scenes = decision.books.flatMap(b => b.result.picks).filter(p => p.reason.startsWith('matches') || p.reason === 'pinned' || p.reason === 'next beat');
+        const people = decision.characters.flatMap(c => c.result.people).filter(p => p.entries?.length).map(p => p.label);
+        const lines = [];
+        if (decision.books.length) lines.push(scenes.length ? scenes.map(p => escapeHtml(p.title)).join('<br>') : 'No canon scene matches this moment.');
+        if (people.length) lines.push(`<i>${escapeHtml(people.join(', '))}</i>`);
+        globalThis.toastr?.info(lines.join('<br>'), `Story router · ${decision.books[0]?.result.era ?? decision.state.era ?? 'no era'}`, { escapeHtml: false, timeOut: 6000 });
+    }
+}
+
+/** Loads the rule table for the characters book that ships with the extension. */
+async function loadCharacterFacts() {
+    try {
+        const response = await fetch(new URL('./characters.facts.json', import.meta.url));
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        characterIndex = buildCharacterIndex(await response.json());
+        console.log(LOG, `character rules loaded: ${characterIndex.routable.size} of ${characterIndex.size} entries routable`);
+    } catch (error) {
+        console.error(LOG, 'could not load the character rules; the characters book keeps its own keys', error);
     }
 }
 
@@ -258,6 +331,23 @@ const PANEL_HTML = `
         <input id="mha_router_neighbours" type="checkbox">
         <span>Allow a scene from the era just before or after</span>
       </label>
+
+      <hr>
+      <label class="checkbox_label" for="mha_router_chars">
+        <input id="mha_router_chars" type="checkbox">
+        <span>Route the characters lorebook</span>
+      </label>
+      <small class="mha-router-hint">People in the scene get the portrait for the current era and the state the bot assigned. People only talked about get their short entry.</small>
+      <div class="mha-router-grid">
+        <label for="mha_router_people">People per turn</label>
+        <input id="mha_router_people" class="text_pole" type="number" min="1" max="20" step="1">
+      </div>
+      <label class="checkbox_label" for="mha_router_mentions">
+        <input id="mha_router_mentions" type="checkbox">
+        <span>Short entries for people only mentioned</span>
+      </label>
+
+      <hr>
       <label class="checkbox_label" for="mha_router_notify">
         <input id="mha_router_notify" type="checkbox">
         <span>Show what was picked on each reply</span>
@@ -290,8 +380,9 @@ const PANEL_HTML = `
   </div>
 </div>`;
 
+/** The story index behind the pin search and the what-if list. */
 function firstIndex() {
-    return lastDecision?.books?.length ? indexCache.get(lastDecision.books[0].world ?? lastDecision.books[0])?.index : [...indexCache.values()][0]?.index;
+    return indexCache.get(lastDecision?.storyWorlds?.[0])?.index ?? [...indexCache.values()][0]?.index;
 }
 
 function renderChatControls() {
@@ -346,15 +437,16 @@ function renderStatus() {
         box.text('Open an MHA chat to see what the router picks.');
         return;
     }
-    if (!d.books.length) {
-        box.text('No story lorebook is active here, so there is nothing to route.');
-        return;
-    }
-    if (d.disabled) {
-        box.text('Routing is switched off. The story lorebook is using its own keys.');
+    if (!d.storyWorlds.length && !d.characterWorlds.length) {
+        box.text('No MHA story or characters lorebook is active here, so there is nothing to route.');
         return;
     }
     const lines = [];
+
+    // ---- story ----
+    if (d.storyWorlds.length && !d.storyOn) {
+        lines.push(`<div class="mha-router-book">${escapeHtml(d.storyWorlds.join(', '))}</div><div class="mha-router-dim">Story routing is off. The book is using its own keys.</div>`);
+    }
     for (const book of d.books) {
         const r = book.result;
         const eraLine = r.era
@@ -375,11 +467,45 @@ function renderStatus() {
         }
     }
     if (d.duplicateBooks) lines.push('<div class="mha-router-warn">More than one story lorebook is active. Scenes are taken from the first; switch the other off to save memory.</div>');
-    lines.push(`<div class="mha-router-dim">${d.removed === null ? 'Preview' : `${d.removed} story entries left out of the scan`} · decided in ${d.ms.toFixed(0)} ms</div>`);
+
+    // ---- characters ----
+    if (d.characterWorlds.length && !d.charactersOn) {
+        lines.push(`<div class="mha-router-book">${escapeHtml(d.characterWorlds.join(', '))}</div><div class="mha-router-dim">Character routing is off. The book is using its own keys.</div>`);
+    }
+    for (const { world, result } of d.characters) {
+        lines.push(`<div class="mha-router-book">${escapeHtml(world)}</div>`);
+        if (!result.active) {
+            lines.push('<div class="mha-router-dim">No era yet, so the characters book is using its own keys for now.</div>');
+            continue;
+        }
+        const byUid = new Map(result.picks.map(p => [p.uid, p]));
+        const listed = new Set();
+        for (const person of result.people) {
+            const note = person.skipped ? ` <span class="mha-router-warn">(${escapeHtml(person.skipped)})</span>` : '';
+            lines.push(`<div class="mha-router-pick"><b>${escapeHtml(person.label)}</b> <span class="mha-router-dim">${escapeHtml(person.source)}</span>${note}</div>`);
+            for (const uid of person.entries ?? []) {
+                const p = byUid.get(uid);
+                if (!p) continue;
+                listed.add(uid);
+                const skipped = p.skipped ? ` <span class="mha-router-warn">(${escapeHtml(p.skipped)})</span>` : '';
+                lines.push(`<div class="mha-router-sub"><span class="mha-router-tag">${escapeHtml(p.reason)}</span> ${escapeHtml(p.title)}${skipped}</div>`);
+            }
+        }
+        const mentioned = result.picks.filter(p => !listed.has(p.uid));
+        if (mentioned.length) {
+            lines.push('<div class="mha-router-pick"><b>Only mentioned</b></div>');
+            for (const p of mentioned) lines.push(`<div class="mha-router-sub">${escapeHtml(p.title)}</div>`);
+        }
+        if (!result.people.length && !mentioned.length) lines.push('<div class="mha-router-dim">Nobody from the book is in this scene.</div>');
+        if (result.unknown.length) lines.push(`<div class="mha-router-dim">Not in the book: ${escapeHtml(result.unknown.join(', '))}</div>`);
+    }
+
+    const left = d.removed === null ? 'Preview' : `${d.removed.story} story and ${d.removed.characters} character entries left out of the scan`;
+    lines.push(`<div class="mha-router-dim">${left} · decided in ${d.ms.toFixed(0)} ms</div>`);
     box.html(lines.join(''));
 }
 
-/** Refreshes the status panel. Only asks SillyTavern to reload its lorebooks when no story book has been seen yet. */
+/** Refreshes the status panel. Only asks SillyTavern to reload its lorebooks when no MHA book has been seen yet. */
 async function rescan() {
     if (preview()) return;
     try {
@@ -404,6 +530,9 @@ function bindPanel() {
     $('#mha_router_lookahead').val(cfg.lookahead).on('change', function () { cfg.lookahead = clamp(this.value, 0, 3, DEFAULT_SETTINGS.lookahead); this.value = cfg.lookahead; save(); rescan(); });
     $('#mha_router_neighbours').prop('checked', cfg.neighbourEras).on('change', function () { cfg.neighbourEras = this.checked; save(); rescan(); });
     $('#mha_router_notify').prop('checked', cfg.notify).on('change', function () { cfg.notify = this.checked; save(); });
+    $('#mha_router_chars').prop('checked', cfg.routeCharacters).on('change', function () { cfg.routeCharacters = this.checked; save(); rescan(); });
+    $('#mha_router_people').val(cfg.maxPeople).on('change', function () { cfg.maxPeople = clamp(this.value, 1, 20, CHARACTER_DEFAULTS.maxPeople); this.value = cfg.maxPeople; save(); rescan(); });
+    $('#mha_router_mentions').prop('checked', cfg.mentionEntries).on('change', function () { cfg.mentionEntries = this.checked; save(); rescan(); });
 
     $('#mha_router_era').on('change', function () {
         const raw = String(this.value).trim();
@@ -454,13 +583,24 @@ function bindPanel() {
 function statusText() {
     const d = lastDecision;
     if (!supported) return 'MHA Story Router: this SillyTavern version is too old (no WORLDINFO_ENTRIES_LOADED event).';
-    if (!d?.books?.length) return 'MHA Story Router: no story lorebook is active in this chat.';
-    if (d.disabled) return 'MHA Story Router: routing is switched off.';
-    return d.books.map(book => {
+    if (!d || (!d.storyWorlds.length && !d.characterWorlds.length)) return 'MHA Story Router: no MHA story or characters lorebook is active in this chat.';
+    const parts = [];
+    if (d.storyWorlds.length && !d.storyOn) parts.push('Story routing is switched off.');
+    for (const book of d.books) {
         const r = book.result;
         const picks = r.picks.map(p => `- [${p.reason}] ${p.era ? `${p.era} · ` : ''}${p.title}`).join('\n');
-        return `${book.world}: era ${r.era ?? 'unknown'} (${r.eraSource})\n${picks}`;
-    }).join('\n\n');
+        parts.push(`${book.world}: era ${r.era ?? 'unknown'} (${r.eraSource})\n${picks}`);
+    }
+    if (d.characterWorlds.length && !d.charactersOn) parts.push('Character routing is switched off.');
+    for (const { world, result } of d.characters) {
+        if (!result.active) {
+            parts.push(`${world}: no era yet, using its own keys.`);
+            continue;
+        }
+        const picks = result.picks.map(p => `- [${p.reason}] ${p.title}`).join('\n');
+        parts.push(`${world}: ${result.people.filter(p => p.entries?.length).map(p => p.label).join(', ') || 'nobody from the book in the scene'}\n${picks}`);
+    }
+    return parts.join('\n\n');
 }
 
 function registerCommands() {
@@ -471,8 +611,8 @@ function registerCommands() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'mha-story',
         callback: async () => { await rescan(); return statusText(); },
-        returns: 'the era and story entries the router has active',
-        helpString: 'Shows which MHA story entries the router has switched on for the current moment.',
+        returns: 'the era, story entries and character entries the router has active',
+        helpString: 'Shows which MHA story and character entries the router has switched on for the current moment.',
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'mha-pin',
@@ -573,6 +713,7 @@ jQuery(() => {
             renderStatus();
         }
         registerCommands();
+        loadCharacterFacts();
         // Write upgraded settings back once SillyTavern has finished starting (it ignores saves before that).
         eventSource.on(eventTypes.APP_READY, () => {
             if (!settingsUpgraded) return;

@@ -295,6 +295,9 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         era: null, eraSource: 'none',
         sceneTitle: '', beat: '', location: '',
         cast: [], branches: [],
+        assignments: [],
+        castCarried: false,
+        userText: '', botText: '', recentText: '',
         segments: [],
     };
     if (!Array.isArray(messages) || !messages.length) return state;
@@ -326,22 +329,46 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
 
     if (lastBot) {
         const mes = String(lastBot.mes ?? '');
-        const current = lastMatch(RE_CURRENT, mes);
+        let current = lastMatch(RE_CURRENT, mes);
+        // A reply that was cut short has no routing comment. The cast and state codes then carry over from the
+        // last reply that had one, as long as it is recent.
+        if (!current) {
+            for (let i = messages.length - 1; i >= 0 && i >= messages.length - 8; i--) {
+                if (messages[i].is_user) continue;
+                const earlier = lastMatch(RE_CURRENT, String(messages[i].mes ?? ''));
+                if (earlier) {
+                    current = earlier;
+                    state.castCarried = true;
+                    break;
+                }
+            }
+        }
         const hud = parseHud(mes);
         const sceneLine = hud ? splitSceneLine(hud.fields.scene ?? hud.fields.stage) : null;
 
         if (!state.era) {
-            if (current) {
+            // The newest HUD outranks a routing comment carried over from an earlier reply.
+            if (current && !state.castCarried) {
                 state.era = normalizeEra(current[1]);
                 state.eraSource = 'routing comment';
             } else if (sceneLine?.era) {
                 state.era = sceneLine.era;
                 state.eraSource = 'HUD scene line';
+            } else if (current) {
+                state.era = normalizeEra(current[1]);
+                state.eraSource = 'earlier routing comment';
             }
         }
         if (current) {
             const cast = /Cast:\s*([^;>]*)/i.exec(current[2] ?? '');
             if (cast) state.cast = cast[1].split(',').map(x => x.trim()).filter(Boolean);
+            // Progression states the bot has assigned, e.g. "Izuku Midoriya=S03" or "Chizome Akaguro / Stain=SN07".
+            // The card asks for semicolons between them; in practice the bot also uses commas.
+            const assigned = String(current[2] ?? '').split(/Cast:/i)[0].replace(/^\s*\|/, '');
+            for (const part of assigned.split(/[;,]/)) {
+                const m = /^\s*([^=]{2,80}?)\s*=\s*([A-Z]{1,4}\d{2}[A-Z]{0,5})\b/.exec(part);
+                if (m) state.assignments.push({ names: m[1].split('/').map(x => x.trim()).filter(Boolean), code: m[2] });
+            }
         }
         if (sceneLine) {
             state.sceneTitle = sceneLine.title;
@@ -359,6 +386,7 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
     if (state.cast.length) state.segments.push({ label: 'cast', weight: 1.5, text: state.cast.join(', ') });
 
     const recent = messages.slice(-Math.max(1, readDepth)).reverse();
+    const texts = [];
     recent.forEach((m, i) => {
         let mes = String(m.mes ?? '');
         if (!m.is_user) {
@@ -367,7 +395,12 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         }
         const text = stripMarkup(mes).slice(0, 8000);
         if (text.trim()) state.segments.push({ label: m.is_user ? 'your message' : 'bot message', weight: RECENCY[i] ?? 0.15, text });
+        texts.push(text);
+        if (i === 0 && m.is_user) state.userText = text;
+        if (!m.is_user && !state.botText) state.botText = text;
     });
+
+    state.recentText = texts.join('\n');
 
     return state;
 }

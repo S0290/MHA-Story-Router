@@ -82,6 +82,10 @@
     margin: 3px 0;
 }
 
+.mha-router .mha-router-sub {
+    margin: 2px 0 2px 12px;
+}
+
 .mha-router .mha-router-tag {
     display: inline-block;
     font-size: 0.8em;
