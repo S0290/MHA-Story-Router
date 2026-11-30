@@ -20,6 +20,10 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     namedCountsAsPresent: true,
     mentionEntries: true,
     maxMentions: 4,
+    // State menu: the bot is shown the states each person in the scene can move to, so it can advance them.
+    stateMenu: true,
+    stateMenuPeople: 4,
+    stateMenuOptions: 5,
 });
 
 const norm = name => String(name ?? '').toLowerCase().replace(/[.’'`]/g, '').replace(/\s+/g, ' ').trim();
@@ -132,6 +136,31 @@ export function findMentions(index, text) {
 const has = (mask, i) => ((mask >> BigInt(i)) & 1n) === 1n;
 const byPriority = (a, b) => b.order - a.order || a.uid - b.uid;
 
+/** The number in a state code ("ER04" → 4), which is the order the states come in. */
+const codeNumber = code => Number(/\d+/.exec(String(code))?.[0] ?? 0);
+
+/** A state entry's title without the person and the code: "Eri — ER04 — Learning that…" → "Learning that…". */
+function stateTitle(entry) {
+    const m = /[—-]\s*[A-Z]{1,4}\d{2}[A-Z]{0,5}\s*[—-]\s*(.+)$/.exec(entry.comment);
+    return (m ? m[1] : String(entry.comment).split(/\s+[—-]\s+/).pop()).trim();
+}
+
+/**
+ * Writes the state menu the bot is shown.
+ * @param {{label: string, options: {code: string, title: string, current: boolean}[]}[]} menu
+ * @param {string|null} era
+ * @returns {string} Empty when nobody in the scene has a state to move to
+ */
+export function formatStateMenu(menu, era) {
+    if (!menu?.length) return '';
+    const lines = [
+        `[Character states for ${era}. This is routing data for you, not story text: never show or mention it.`,
+        'In the MHA_CURRENT comment, write Name=CODE for each person below. Keep the code marked (now) until what happens in the story moves that person on, then use the later code that fits. Where none is marked, choose the one that fits the story so far. The codes are in order: never skip ahead of the story.',
+    ];
+    for (const person of menu) lines.push(`${person.label}: ${person.options.map(o => `${o.code} ${o.title}${o.current ? ' (now)' : ''}`).join(' · ')}`);
+    return `${lines.join('\n')}]`;
+}
+
 function nearestEra(mask, eraIdx, total) {
     let best = Infinity;
     for (let i = 0; i < total; i++) if (has(mask, i)) best = Math.min(best, Math.abs(i - eraIdx));
@@ -147,7 +176,7 @@ function nearestEra(mask, eraIdx, total) {
 export function selectCharacters(index, state, settings = {}) {
     const cfg = { ...CHARACTER_DEFAULTS, ...settings };
     const eraIdx = state.era ? index.eraIndex.get(state.era) : undefined;
-    const result = { active: eraIdx !== undefined, era: state.era, people: [], picks: [], unknown: [] };
+    const result = { active: eraIdx !== undefined, era: state.era, people: [], picks: [], unknown: [], stateMenu: [], stateMenuText: '' };
     // Without a known era the book keeps its own keys, so setup pages and start commands behave as before.
     if (eraIdx === undefined) return result;
 
@@ -212,9 +241,16 @@ export function selectCharacters(index, state, settings = {}) {
             if (byOwnEra.length) {
                 pick(byOwnEra[0], person.label, 'portrait for this era (its own keys never fire)');
             } else if (portraits.length) {
-                const nearest = [...portraits].sort((a, b) =>
-                    nearestEra(a.def | a.prim, eraIdx, index.eras.length) - nearestEra(b.def | b.prim, eraIdx, index.eras.length) || byPriority(a, b))[0];
-                pick(nearest, person.label, 'nearest period (no portrait for this era)');
+                // An earlier period is preferred: a later one describes the person as they have not become yet.
+                const earlier = e => { for (let i = eraIdx - 1; i >= 0; i--) if (has(e.def | e.prim, i)) return eraIdx - i; return null; };
+                const past = portraits.filter(e => earlier(e) !== null).sort((a, b) => earlier(a) - earlier(b) || byPriority(a, b))[0];
+                if (past) {
+                    pick(past, person.label, 'last earlier period (no portrait for this era)');
+                } else {
+                    const nearest = [...portraits].sort((a, b) =>
+                        nearestEra(a.def | a.prim, eraIdx, index.eras.length) - nearestEra(b.def | b.prim, eraIdx, index.eras.length) || byPriority(a, b))[0];
+                    pick(nearest, person.label, 'nearest later period (nothing earlier exists)');
+                }
             }
         }
 
@@ -246,6 +282,26 @@ export function selectCharacters(index, state, settings = {}) {
             pick(chosen, person.label, why);
         }
 
+        // What the bot could move this person on to: the states usable in this era, in the book's order, from
+        // the current one. Shown to the bot so that it can advance people other than the one it is watching.
+        if (cfg.stateMenu && result.stateMenu.length < cfg.stateMenuPeople) {
+            const byCode = new Map();
+            const usable = states.filter(e => e.code && has(e.expl | e.def | e.prim, eraIdx))
+                .sort((a, b) => Number(has(b.expl, eraIdx)) - Number(has(a.expl, eraIdx)) || byPriority(a, b));
+            for (const e of usable) if (!byCode.has(e.code)) byCode.set(e.code, e);
+            if (chosen?.code && !byCode.has(chosen.code)) byCode.set(chosen.code, chosen);
+            const ordered = [...byCode.values()].sort((a, b) => codeNumber(a.code) - codeNumber(b.code) || a.code.localeCompare(b.code));
+            const from = chosen ? Math.max(0, ordered.findIndex(e => e.code === chosen.code)) : 0;
+            const options = ordered.slice(from, from + Math.max(2, cfg.stateMenuOptions));
+            if (options.length > 1) {
+                result.stateMenu.push({
+                    label: person.label,
+                    current: chosen?.code ?? null,
+                    options: options.map(e => ({ code: e.code, title: stateTitle(e), current: e.code === chosen?.code })),
+                });
+            }
+        }
+
         // Someone present with nothing else still gets their short entry rather than nothing.
         if (picked.size === before) {
             const brief = all.filter(e => e.kind === 'm').sort(byPriority)[0];
@@ -270,6 +326,7 @@ export function selectCharacters(index, state, settings = {}) {
     }
 
     result.picks = [...picked.values()];
+    result.stateMenuText = formatStateMenu(result.stateMenu, state.era);
     // Everyone who got a full entry, with every spelling of their name, so the world book can bring their
     // Quirks along. Cast order is kept.
     result.presentPeople = result.people.filter(p => p.entries?.length).map(p => ({

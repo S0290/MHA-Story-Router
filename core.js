@@ -750,6 +750,7 @@ export function formatMenu(menu) {
     const lines = [
         `[Canon scene menu for ${menu.era}. This is routing data for you, not story text: never show or mention it.`,
         `In the MHA_CURRENT comment that ends your reply, write Scene={code} as the first item after the bar, for example: <!-- MHA_CURRENT ${menu.era} | Scene=${first.code}; {assignments}; Cast: {names} -->`,
+        'The code belongs in that comment only: keep it out of the HUD\'s Scene line and out of the story.',
         'Use the code of the scene below that your reply plays out. When the reply moves on to another listed scene, use that one. When it is an original scene that none of them describes, write Scene=none.',
     ];
     if (menu.current) lines.push(`Current: ${menuLine(menu.current)}`);

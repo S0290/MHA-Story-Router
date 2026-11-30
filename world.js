@@ -13,12 +13,21 @@
  * Pure logic, no SillyTavern or DOM dependencies.
  */
 
+import { tokenize } from './core.js';
+
 export const WORLD_DEFAULTS = Object.freeze({
     routeWorld: true,
     maxWorld: 10,
     maxQuirks: 4,
     maxSituations: 2,
 });
+
+/** Sections of the world book whose entries describe somewhere a scene can be. */
+const PLACE_SECTIONS = /^(?:Places?|Facility|Agency|Hero agencies|U\.A\.|Custody|School|Attraction)$/i;
+/** How much of the HUD's location line an entry has to account for before it is taken as that place. */
+const LOCATION_MIN_COVERAGE = 0.5;
+/** Main story, films and the two Vigilantes strands each run on their own clock. */
+const eraFamily = era => /^MHA-(FILM|VIG-FB|VIG)?/.exec(era ?? '')?.[1] ?? 'MAIN';
 
 const norm = term => String(term ?? '').toLowerCase().replace(/[’`]/g, '\'').replace(/\s+/g, ' ').trim();
 const escapeRegex = s => s.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
@@ -103,8 +112,9 @@ function countTerms(index, text, into, source) {
  * @param {ReturnType<typeof buildWorldIndex>} index
  * @param {{era: string|null, location: string, userText: string, botText: string, recentText: string}} state
  * @param {Partial<typeof WORLD_DEFAULTS>} [settings]
- * @param {{presentPeople?: {label: string, aliases: string[]}[]}} [extra] The people in the scene with every
- *   normalised spelling of their names, so their Quirks come along
+ * @param {{presentPeople?: {label: string, aliases: string[]}[], places?: ReturnType<typeof buildPlaceIndex>}} [extra]
+ *   The people in the scene with every normalised spelling of their names, so their Quirks come along, and the
+ *   wording index of the place entries, so the HUD location can find a place it does not name
  */
 export function selectWorld(index, state, settings = {}, extra = {}) {
     const cfg = { ...WORLD_DEFAULTS, ...settings };
@@ -143,12 +153,15 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
         const candidates = index.byTerm.get(term);
         let valid = candidates.filter(e => has(e.def, eraIdx));
         let note = '';
-        // A place the HUD says the scene is in always gets an entry: the nearest period if none fits this era.
+        // A place the HUD says the scene is in gets an entry even when none is written for this era: the last
+        // earlier period stands in. A later period never does, because it describes what has not happened yet.
         if (!valid.length && where.location) {
-            const nearest = [...candidates].sort((a, b) => distance(a.def, eraIdx, index.eras.length) - distance(b.def, eraIdx, index.eras.length) || b.order - a.order)[0];
-            if (nearest) {
-                valid = [nearest];
-                note = ' (nearest period)';
+            const earlier = candidates.map(e => ({ e, gap: gapBefore(e.def, eraIdx, index.eras) }))
+                .filter(x => x.gap !== null)
+                .sort((a, b) => a.gap - b.gap || b.e.order - a.e.order)[0];
+            if (earlier) {
+                valid = [earlier.e];
+                note = ' (last earlier period)';
             }
         }
         // Several period variants can share a term; the two highest in the book's own order are enough.
@@ -156,6 +169,14 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
             const previous = scored.get(e.uid);
             if (!previous || previous.score < score) scored.set(e.uid, { entry: e, score, term, reason: source.label + note });
         }
+    }
+
+    // The HUD's location line can describe a place without using any of its listed names.
+    if (extra.places && state.location) {
+        const covered = new Set();
+        for (const [term, where] of seen) if (where.location) for (const t of tokenize(term)) covered.add(t);
+        const found = matchLocation(extra.places, state.location, eraIdx, new Set(scored.keys()), covered)[0];
+        if (found) scored.set(found.uid, { entry: index.byUid.get(found.uid), score: 3.5, term: found.words.join(' '), reason: 'described by the HUD location' });
     }
 
     result.picks = [...scored.values()]
@@ -171,10 +192,82 @@ function width(mask) {
     return n;
 }
 
-function distance(mask, eraIdx, total) {
-    let best = Infinity;
-    for (let i = 0; i < total; i++) if (has(mask, i)) best = Math.min(best, Math.abs(i - eraIdx));
-    return best;
+/**
+ * How many eras back the entry's latest period before the current era lies, within the same strand of the story.
+ * @returns {number|null} null when the entry has no earlier period
+ */
+function gapBefore(mask, eraIdx, eras) {
+    const family = eraFamily(eras[eraIdx]);
+    for (let i = eraIdx - 1; i >= 0; i--) {
+        if (eraFamily(eras[i]) !== family) break;
+        if (has(mask, i)) return eraIdx - i;
+    }
+    return null;
+}
+
+/**
+ * Indexes the wording of the entries that describe a location, so the HUD's location line can find a place
+ * whose listed names it does not contain ("underground capsule room" for the concealed laboratory).
+ * @param {ReturnType<typeof buildWorldIndex>} index
+ * @param {{uid: number, comment: string, content: string}[]} entries The world book's entries
+ */
+export function buildPlaceIndex(index, entries) {
+    const docs = [];
+    const df = new Map();
+    for (const e of entries) {
+        const fact = index.byUid.get(e.uid);
+        if (!fact || fact.kind !== 't' || fact.comment !== e.comment) continue;
+        const [section, ...title] = String(e.comment).split(' — ');
+        if (!PLACE_SECTIONS.test(section.trim())) continue;
+        const name = new Set(tokenize(`${title.join(' ')} ${fact.terms.join(' ')}`));
+        const body = new Set(tokenize(e.content));
+        for (const t of new Set([...name, ...body])) df.set(t, (df.get(t) ?? 0) + 1);
+        docs.push({ uid: e.uid, fact, name, body });
+    }
+    const n = docs.length || 1;
+    const idf = t => Math.log(1 + (n - (df.get(t) ?? 0) + 0.5) / ((df.get(t) ?? 0) + 0.5));
+    return { docs, idf, size: docs.length };
+}
+
+/**
+ * Finds the place entries of the current era that the HUD's location line describes.
+ * @param {ReturnType<typeof buildPlaceIndex>} places
+ * @param {string} location The HUD's location line
+ * @param {number} eraIdx
+ * @param {Set<number>} [exclude] Entries already chosen
+ * @param {Set<string>} [covered] Words of the line that a place found by name already accounts for
+ * @returns {{uid: number, title: string, chars: number, coverage: number, words: string[]}[]} Best first
+ */
+export function matchLocation(places, location, eraIdx, exclude = new Set(), covered = new Set()) {
+    const words = [...new Set(tokenize(location))];
+    if (words.length < 2 || eraIdx === undefined) return [];
+    const total = words.reduce((sum, t) => sum + places.idf(t), 0) || 1;
+    const out = [];
+    for (const doc of places.docs) {
+        if (exclude.has(doc.uid) || !has(doc.fact.def, eraIdx)) continue;
+        let score = 0;
+        const hits = [];
+        let inName = 0;
+        let fresh = 0;
+        for (const t of words) {
+            if (doc.name.has(t)) {
+                score += places.idf(t);
+                inName++;
+                if (!covered.has(t)) fresh++;
+                hits.push(t);
+            } else if (doc.body.has(t)) {
+                // A word only in the description counts for less than one in the entry's own names.
+                score += places.idf(t) * 0.6;
+                hits.push(t);
+            }
+        }
+        // The line has to share two words with the entry's own names, and one of them has to be a word that no
+        // place found by name already explains. Otherwise a neighbour of the right place would get in.
+        if (inName < 2 || !fresh) continue;
+        const coverage = score / total;
+        if (coverage >= LOCATION_MIN_COVERAGE) out.push({ uid: doc.uid, title: doc.fact.comment, chars: doc.fact.chars, coverage, words: hits });
+    }
+    return out.sort((a, b) => b.coverage - a.coverage);
 }
 
 /**

@@ -13,7 +13,7 @@
  */
 import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, select, rankScenes, searchTitles, normalizeEra } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook } from './characters.js';
-import { WORLD_DEFAULTS, buildWorldIndex, selectWorld, isWorldBook } from './world.js';
+import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook } from './world.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 
 const MODULE = 'mha_story_router';
@@ -30,6 +30,8 @@ const shipped = { characters: null, world: null };
 /** @type {Map<string, {index: ReturnType<typeof buildIndex>, count: number}>} Wording index of each world book's situation entries */
 const situationCache = new Map();
 const SITUATION_ERA = 'WORLD';
+/** @type {Map<string, {index: ReturnType<typeof buildPlaceIndex>, count: number}>} Wording index of each world book's place entries */
+const placeCache = new Map();
 /** A situation entry is extra colour, so it has to match clearly before it is used. */
 const SITUATION_MIN_SCORE = 35;
 /** @type {Map<string, {count: number, kind: string, index: any, source: string, loaded: string}>} What each active lorebook is, and its rules */
@@ -111,6 +113,15 @@ function getSituationIndex(world, entries) {
     const index = buildIndex(docs);
     situationCache.set(world, { index, count: entries.length });
     console.log(LOG, `indexed "${world}": ${docs.length} situation entries in ${Math.round(performance.now() - started)} ms`);
+    return index;
+}
+
+/** The wording of the world book's place entries, so the HUD location can find a place it does not name. */
+function getPlaceIndex(world, entries) {
+    const cached = placeCache.get(world);
+    if (cached && cached.count === entries.length) return cached.index;
+    const index = buildPlaceIndex(bookInfo.get(world).index, entries);
+    placeCache.set(world, { index, count: entries.length });
     return index;
 }
 
@@ -199,7 +210,7 @@ function decide(worlds) {
             const rules = rulesOf(world);
             if (!rules) return;
             const eraIdx = era ? rules.eraIndex.get(era) : undefined;
-            const result = selectWorld(rules, routed, cfg, { presentPeople: cast?.presentPeople ?? [] });
+            const result = selectWorld(rules, routed, cfg, { presentPeople: cast?.presentPeople ?? [], places: placeCache.get(world)?.index });
             const situations = situationCache.get(world)?.index;
             if (result.active && situations && cfg.maxSituations > 0) {
                 const fits = rankScenes(situations, SITUATION_ERA, state, { ...cfg, neighbourEras: false })
@@ -261,7 +272,9 @@ const MENU_KEY = 'mha_story_router_menu';
 function applyMenu(decision) {
     const cfg = settings();
     const menu = cfg.enabled && cfg.sceneMenu ? decision?.books?.[0]?.result?.menu : null;
-    const text = menu?.text ?? '';
+    // The state menu rides in the same note: one list of scenes, one list of the states people can move to.
+    const states = cfg.routeCharacters && cfg.stateMenu ? decision?.characters?.[0]?.result?.stateMenuText : '';
+    const text = [menu?.text, states].filter(Boolean).join('\n');
     try {
         const c = ctx();
         if (text && typeof c.setExtensionPrompt === 'function') {
@@ -295,7 +308,12 @@ function onEntriesLoaded(lists) {
     }
 
     if (cfg.enabled) for (const world of worlds.story) getIndex(world, byWorld.get(world).filter(isStoryEntry));
-    if (cfg.routeWorld) for (const world of worlds.world) getSituationIndex(world, byWorld.get(world));
+    if (cfg.routeWorld) {
+        for (const world of worlds.world) {
+            getSituationIndex(world, byWorld.get(world));
+            getPlaceIndex(world, byWorld.get(world));
+        }
+    }
     const decision = decide(worlds);
 
     // Story: chosen entries stay, reference pages keep their own keys, the rest leave the scan.
@@ -479,6 +497,11 @@ const PANEL_HTML = `
         <input id="mha_router_mentions" type="checkbox">
         <span>Short entries for people only mentioned</span>
       </label>
+      <label class="checkbox_label" for="mha_router_states">
+        <input id="mha_router_states" type="checkbox">
+        <span>State menu: let the bot move people on to their next state</span>
+      </label>
+      <small class="mha-router-hint">Lists, for up to four people in the scene, the states they can reach in this era. Without it the bot only advances people whose codes it happens to know.</small>
 
       <hr>
       <label class="checkbox_label" for="mha_router_world">
@@ -661,6 +684,10 @@ function renderStatus() {
         }
         if (!(result.people ?? []).length && !mentioned.length) lines.push('<div class="mha-router-dim">Nobody from the book is in this scene.</div>');
         if ((result.unknown ?? []).length) lines.push(`<div class="mha-router-dim">Not in the book: ${escapeHtml(result.unknown.join(', '))}</div>`);
+        if (settings().stateMenu && result.stateMenuText) {
+            const n = result.stateMenu.length;
+            lines.push(`<details><summary>State menu sent to the bot (${n} ${n === 1 ? 'person' : 'people'})</summary><div class="mha-router-menu">${escapeHtml(result.stateMenuText)}</div></details>`);
+        }
     }
 
     // ---- world ----
@@ -718,6 +745,7 @@ function bindPanel() {
     $('#mha_router_chars').prop('checked', cfg.routeCharacters).on('change', function () { cfg.routeCharacters = this.checked; save(); rescan(); });
     $('#mha_router_people').val(cfg.maxPeople).on('change', function () { cfg.maxPeople = clamp(this.value, 1, 20, CHARACTER_DEFAULTS.maxPeople); this.value = cfg.maxPeople; save(); rescan(); });
     $('#mha_router_mentions').prop('checked', cfg.mentionEntries).on('change', function () { cfg.mentionEntries = this.checked; save(); rescan(); });
+    $('#mha_router_states').prop('checked', cfg.stateMenu).on('change', function () { cfg.stateMenu = this.checked; save(); rescan(); });
     $('#mha_router_named').prop('checked', cfg.namedCountsAsPresent).on('change', function () { cfg.namedCountsAsPresent = this.checked; save(); rescan(); });
     $('#mha_router_world').prop('checked', cfg.routeWorld).on('change', function () { cfg.routeWorld = this.checked; save(); rescan(); });
     $('#mha_router_world_max').val(cfg.maxWorld).on('change', function () { cfg.maxWorld = clamp(this.value, 0, 30, WORLD_DEFAULTS.maxWorld); this.value = cfg.maxWorld; save(); rescan(); });
@@ -901,7 +929,7 @@ jQuery(() => {
                 applyMenu(null);
             }
         });
-        eventSource.on(eventTypes.WORLDINFO_UPDATED, name => { indexCache.delete(name); situationCache.delete(name); bookInfo.delete(name); });
+        eventSource.on(eventTypes.WORLDINFO_UPDATED, name => { indexCache.delete(name); situationCache.delete(name); placeCache.delete(name); bookInfo.delete(name); });
         // A menu built for one chat must not reach another: it is rebuilt by the next scan of an MHA chat.
         eventSource.on(eventTypes.CHAT_CHANGED, () => { generation = null; applyMenu(null); setTimeout(renderChatControls, 0); });
 

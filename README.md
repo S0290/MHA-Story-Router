@@ -112,8 +112,23 @@ entry's own keys against small synthetic scenes for every era, so it follows the
 Someone counts as **in the scene** when they are in the bot's Cast line, are named in your newest message, or are
 tracked with a state code and named in the bot's latest reply. They get:
 
-- the portrait or portraits written for the current era. If the book has none for this era, the nearest period;
+- the portrait or portraits written for the current era. If the book has none for this era, the last earlier
+  period, and a later one only when nothing earlier exists;
 - one progression state: the code the bot assigned (`Izuku Midoriya=S06`), otherwise the book's default for the era.
+
+**The state menu.** Inside one era a person can pass through several states (Eri during the Hassaikai raid goes
+from "living under close control" to "Rewind active beyond her control" to "depleted hospital patient"). The
+default is only the era's starting state, and the bot can only move someone on if it knows the codes. So the
+router adds a second list to the note that carries the scene menu: for up to four people in the scene, the
+state they are in and the next ones they can reach in this era.
+
+```
+[Character states for MHA-11. …
+Eri: ER02 Living under close control (now) · ER04 Learning that protection can endure · ER05 Rewind active beyond her control · …
+Overhaul: OH03 Underboss before a League bargain (now) · OH04 An open line to the League · OH05 His compound is under threat · …]
+```
+
+The bot answers with the `Name=CODE` items it already writes. This costs about 200 tokens per turn.
 
 Someone who is only talked about gets their short "character when mentioned" entry, if they have one. Everyone
 else gets nothing. If a reply was cut short and has no routing comment, the cast carries over from the last reply
@@ -129,7 +144,9 @@ reference") and a few entries the table has no rule for.
 **Topic entries** (a place, Quirk, organisation, item or institution; 1,358 of them) have a term and an era
 window. One is loaded when the era fits and its term turns up, strongest evidence first:
 
-1. in the HUD's Location line. A place the scene is in always gets an entry, the nearest period if none fits;
+1. in the HUD's Location line. If a place has no entry for this era, the last earlier period stands in; a later
+   period never does, because it describes what has not happened yet. The line is also matched by wording, so a
+   place it describes without naming ("underground capsule room" for the concealed laboratory) is found;
 2. in your newest message;
 3. as the Quirk of someone in the scene, one per person, for the first four people;
 4. in the bot's latest reply;
@@ -161,6 +178,7 @@ before.
 | People per turn | Upper limit on people who get full entries (default 8). Cast order decides who comes first. |
 | People you name in your message count as present | On (default): naming someone gives them full entries at once. Off: they get the short entry until the bot puts them in the Cast line. |
 | Short entries for people only mentioned | Off loads nothing for people who are not in the scene. |
+| State menu | On (default): the bot is shown the states the people in the scene can move to. Off: people stay in the era's starting state unless the bot happens to know a code. |
 | Route the world lorebook | Off returns the world book to its own keys. |
 | Topic entries per turn | Upper limit on places, Quirks, organisations and the like (default 10). |
 | Situation entries per turn | Upper limit on situation entries (default 2). Zero switches them off. |
@@ -287,7 +305,8 @@ Characters book:
   with the chat; it cannot tell a retelling from the event itself, and an entry about something later in the same
   era can match. For story scenes the scene menu is the remedy, as far as the bot uses it.
 - The scene menu shows the bot the titles of the next few canon beats. That is a hint about where canon goes; set
-  "Upcoming beats listed" to 0 if you would rather it did not see them.
+  "Upcoming beats listed" to 0 if you would rather it did not see them. The state menu does the same with the
+  titles of a person's next states.
 - A scene the bot names is loaded one turn later, because the bot writes its answer at the end of a reply.
 - Character routing is only as good as the bot's Cast line and state codes. Someone in the room whom the bot
   neither lists nor names, and you do not name, gets nothing that turn.
