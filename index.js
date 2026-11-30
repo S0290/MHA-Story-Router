@@ -5,11 +5,14 @@
  * cost seconds per scan. Just before every World Info scan this extension reads the era, scene, cast and state
  * codes from the bot's HUD and routing comment, then:
  *   - story book: picks the scene entries that fit (core.js);
- *   - characters book: gives the people in the scene their portrait and state from a rule table (characters.js).
+ *   - characters book: gives the people in the scene their portrait and state from a rule table (characters.js);
+ *   - world book: loads the places, Quirks and organisations in play from a rule table, and matches its
+ *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, select, searchTitles, normalizeEra } from './core.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, select, rankScenes, searchTitles, normalizeEra } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook } from './characters.js';
+import { WORLD_DEFAULTS, buildWorldIndex, selectWorld, isWorldBook } from './world.js';
 
 const MODULE = 'mha_story_router';
 const LOG = '[MHA Story Router]';
@@ -22,7 +25,14 @@ const FRESH_MS = 120000;
 const indexCache = new Map();
 /** Rule table for the characters book, loaded from characters.facts.json. */
 let characterIndex = null;
-/** @type {Map<string, {count: number, kind: string, withCharacters: boolean}>} What each active lorebook is */
+/** Rule table for the world book, loaded from world.facts.json. */
+let worldIndex = null;
+/** @type {Map<string, {index: ReturnType<typeof buildIndex>, count: number}>} Wording index of each world book's situation entries */
+const situationCache = new Map();
+const SITUATION_ERA = 'WORLD';
+/** A situation entry is extra colour, so it has to match clearly before it is used. */
+const SITUATION_MIN_SCORE = 35;
+/** @type {Map<string, {count: number, kind: string, loaded: string}>} What each active lorebook is */
 const bookKinds = new Map();
 /** The generation currently in flight, so the scan can use exactly the messages SillyTavern will send. */
 let generation = null;
@@ -39,7 +49,7 @@ function settings() {
     const store = ctx().extensionSettings;
     store[MODULE] ??= { version: SETTINGS_VERSION };
     const saved = store[MODULE];
-    for (const [key, value] of Object.entries({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS })) {
+    for (const [key, value] of Object.entries({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS })) {
         if (saved[key] === undefined) saved[key] = value;
     }
     if ((saved.version ?? 1) < 2) {
@@ -86,14 +96,33 @@ function getIndex(world, entries) {
     return index;
 }
 
-/** Works out what a lorebook is: the story book, the characters book, or something the router leaves alone. */
+/**
+ * The world book's situation entries have keys that never fire, so they are matched by wording like story scenes.
+ * They all go into one index under a single pseudo-era.
+ */
+function getSituationIndex(world, entries) {
+    const cached = situationCache.get(world);
+    if (cached && cached.count === entries.length) return cached.index;
+    const started = performance.now();
+    const docs = entries
+        .filter(e => { const fact = worldIndex.byUid.get(e.uid); return fact && fact.kind === 's' && fact.comment === e.comment; })
+        .map(e => ({ uid: e.uid, comment: e.comment, content: e.content, meta: { id: `world-${e.uid}`, era: SITUATION_ERA, kind: 'scene', dossier: { chapter: 0, title: '', position: 0 } } }));
+    const index = buildIndex(docs);
+    situationCache.set(world, { index, count: entries.length });
+    console.log(LOG, `indexed "${world}": ${docs.length} situation entries in ${Math.round(performance.now() - started)} ms`);
+    return index;
+}
+
+/** Works out what a lorebook is: one of the three MHA books, or something the router leaves alone. */
 function classify(world, entries) {
+    const loaded = `${!!characterIndex}${!!worldIndex}`;
     const cached = bookKinds.get(world);
-    if (cached && cached.count === entries.length && (cached.kind !== 'other' || cached.withCharacters === !!characterIndex)) return cached.kind;
+    if (cached && cached.count === entries.length && (cached.kind !== 'other' || cached.loaded === loaded)) return cached.kind;
     let kind = 'other';
     if (entries.some(isStoryEntry)) kind = 'story';
     else if (characterIndex && isCharactersBook(characterIndex, entries)) kind = 'characters';
-    bookKinds.set(world, { count: entries.length, kind, withCharacters: !!characterIndex });
+    else if (worldIndex && isWorldBook(worldIndex, entries)) kind = 'world';
+    bookKinds.set(world, { count: entries.length, kind, loaded });
     return kind;
 }
 
@@ -108,20 +137,21 @@ function currentMessages() {
 }
 
 /**
- * Decides what fits the current moment in the story and characters books.
- * @param {string[]} storyWorlds Names of the active story lorebooks (their indexes must be loaded)
- * @param {string[]} characterWorlds Names of the active characters lorebooks
+ * Decides what fits the current moment in each MHA book.
+ * @param {{story: string[], characters: string[], world: string[]}} worlds Names of the active books of each kind
  */
-function decide(storyWorlds, characterWorlds) {
+function decide(worlds) {
     const cfg = settings();
     const started = performance.now();
     const state = readState(currentMessages(), { readDepth: cfg.readDepth });
     const prefs = chatPrefs();
+    const era = normalizeEra(prefs.eraOverride) ?? state.era;
+    const routed = { ...state, era };
 
     const books = [];
     if (cfg.enabled) {
         const seenIds = new Set();
-        for (const world of storyWorlds) {
+        for (const world of worlds.story) {
             const cached = indexCache.get(world);
             if (!cached) continue;
             const result = select(cached.index, state, cfg, prefs);
@@ -132,39 +162,62 @@ function decide(storyWorlds, characterWorlds) {
         }
     }
 
+    // Who is in the scene is worked out even when character routing is off: the world book needs it for Quirks.
+    const cast = characterIndex ? selectCharacters(characterIndex, routed, cfg) : null;
     const characters = [];
-    if (cfg.routeCharacters && characterIndex) {
-        const era = normalizeEra(prefs.eraOverride) ?? state.era;
+    if (cfg.routeCharacters && cast) {
         const seen = new Set();
-        for (const world of characterWorlds) {
-            const result = selectCharacters(characterIndex, { ...state, era }, cfg);
-            result.picks = result.picks.filter(p => !seen.has(p.uid));
+        for (const world of worlds.characters) {
+            const result = { ...cast, picks: cast.picks.filter(p => !seen.has(p.uid)) };
             for (const p of result.picks) seen.add(p.uid);
             characters.push({ world, result });
+        }
+    }
+
+    const atlas = [];
+    if (cfg.routeWorld && worldIndex) {
+        const eraIdx = era ? worldIndex.eraIndex.get(era) : undefined;
+        const seen = new Set();
+        for (const world of worlds.world) {
+            const result = selectWorld(worldIndex, routed, cfg, { presentPeople: cast?.presentPeople ?? [] });
+            const situations = situationCache.get(world)?.index;
+            if (result.active && situations && cfg.maxSituations > 0) {
+                const fits = rankScenes(situations, SITUATION_ERA, state, { ...cfg, neighbourEras: false })
+                    .filter(x => x.passes && x.combined >= SITUATION_MIN_SCORE && ((worldIndex.byUid.get(x.doc.uid).def >> BigInt(eraIdx)) & 1n) === 1n)
+                    .slice(0, cfg.maxSituations);
+                for (const x of fits) {
+                    result.picks.push({ uid: x.doc.uid, title: x.doc.title, chars: x.doc.chars, reason: 'matches the moment', score: x.combined, hits: x.hits.map(t => situations.labels.get(t) ?? t) });
+                }
+            }
+            result.picks = result.picks.filter(p => !seen.has(p.uid));
+            for (const p of result.picks) seen.add(p.uid);
+            atlas.push({ world, result });
         }
     }
 
     return {
         at: Date.now(),
         ms: performance.now() - started,
-        storyWorlds, characterWorlds,
+        worlds,
         storyOn: !!cfg.enabled,
         charactersOn: !!cfg.routeCharacters && !!characterIndex,
-        books, characters,
+        worldOn: !!cfg.routeWorld && !!worldIndex,
+        books, characters, atlas,
         removed: null,
         state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast },
-        duplicateBooks: storyWorlds.length > 1,
+        duplicateBooks: worlds.story.length > 1,
     };
 }
 
 /** Recomputes the status panel from what is already loaded, without touching SillyTavern's lorebook loading. */
 function preview() {
-    const storyWorlds = lastDecision?.storyWorlds ?? [];
-    const characterWorlds = lastDecision?.characterWorlds ?? [];
-    if (!storyWorlds.length && !characterWorlds.length) return false;
-    // Story routing was just switched on but the book has not been indexed yet: a real rescan has to do that.
-    if (settings().enabled && storyWorlds.some(w => !indexCache.has(w))) return false;
-    lastDecision = decide(storyWorlds, characterWorlds);
+    const worlds = lastDecision?.worlds;
+    if (!worlds || !(worlds.story.length + worlds.characters.length + worlds.world.length)) return false;
+    // A book that was just switched on but has not been indexed yet needs a real rescan.
+    const cfg = settings();
+    if (cfg.enabled && worlds.story.some(w => !indexCache.has(w))) return false;
+    if (cfg.routeWorld && worldIndex && worlds.world.some(w => !situationCache.has(w))) return false;
+    lastDecision = decide(worlds);
     renderStatus();
     renderChatControls();
     return true;
@@ -192,13 +245,15 @@ function onEntriesLoaded(lists) {
             byWorld.get(e.world).push(e);
         }
     }
-    const kinds = new Map();
-    for (const [world, entries] of byWorld) kinds.set(world, classify(world, entries));
-    const storyWorlds = [...kinds].filter(([, kind]) => kind === 'story').map(([world]) => world);
-    const characterWorlds = [...kinds].filter(([, kind]) => kind === 'characters').map(([world]) => world);
+    const worlds = { story: [], characters: [], world: [] };
+    for (const [world, entries] of byWorld) {
+        const kind = classify(world, entries);
+        if (worlds[kind]) worlds[kind].push(world);
+    }
 
-    if (cfg.enabled) for (const world of storyWorlds) getIndex(world, byWorld.get(world).filter(isStoryEntry));
-    const decision = decide(storyWorlds, characterWorlds);
+    if (cfg.enabled) for (const world of worlds.story) getIndex(world, byWorld.get(world).filter(isStoryEntry));
+    if (cfg.routeWorld && worldIndex) for (const world of worlds.world) getSituationIndex(world, byWorld.get(world));
+    const decision = decide(worlds);
 
     // Story: chosen entries stay, reference pages keep their own keys, the rest leave the scan.
     const storyKeep = new Map();
@@ -211,13 +266,16 @@ function onEntriesLoaded(lists) {
     [...storyKeep.entries()].filter(([, p]) => p.era && p.kind !== 'overview').forEach(([key], i) => sceneRank.set(key, i));
     const storyRouted = new Set(decision.books.map(b => b.world));
 
-    // Characters: only entries the rule table covers are routed, and only once the era is known.
-    const characterKeep = new Map();
+    // Characters and world: only entries their rule table covers are routed, and only once the era is known.
+    const tableKeep = new Map();
     for (const { world, result } of decision.characters) {
-        if (result.active) characterKeep.set(world, new Map(result.picks.map(p => [p.uid, p])));
+        if (result.active) tableKeep.set(world, { picks: new Map(result.picks.map(p => [p.uid, p])), covers: e => characterIndex.byUid.get(e.uid)?.comment === e.comment && characterIndex.routable.has(e.uid), counter: 'characters' });
+    }
+    for (const { world, result } of decision.atlas) {
+        if (result.active) tableKeep.set(world, { picks: new Map(result.picks.map(p => [p.uid, p])), covers: e => worldIndex.byUid.get(e.uid)?.comment === e.comment, counter: 'world' });
     }
 
-    const removed = { story: 0, characters: 0 };
+    const removed = { story: 0, characters: 0, world: 0 };
     for (const list of allLists) {
         let write = 0;
         for (let read = 0; read < list.length; read++) {
@@ -241,17 +299,16 @@ function onEntriesLoaded(lists) {
                 list[write++] = e;
                 continue;
             }
-            const keep = characterKeep.get(world);
-            if (keep) {
-                const fact = characterIndex.byUid.get(e.uid);
-                if (!fact || fact.comment !== e.comment || !characterIndex.routable.has(e.uid)) {
+            const table = tableKeep.get(world);
+            if (table) {
+                if (!table.covers(e)) {
                     list[write++] = e; // not covered by the rule table: keeps its own keys
                     continue;
                 }
-                const pick = keep.get(e.uid);
+                const pick = table.picks.get(e.uid);
                 if (!pick || e.disable) {
                     if (pick) pick.skipped = 'disabled in the lorebook';
-                    removed.characters++;
+                    removed[table.counter]++;
                     continue;
                 }
                 switchOn(e);
@@ -267,26 +324,37 @@ function onEntriesLoaded(lists) {
     renderStatus();
     renderChatControls();
 
-    if (cfg.notify && generation && !generation.dryRun && !generation.notified && (decision.books.length || decision.characters.length)) {
+    if (cfg.notify && generation && !generation.dryRun && !generation.notified && (decision.books.length || decision.characters.length || decision.atlas.length)) {
         generation.notified = true;
         const scenes = decision.books.flatMap(b => b.result.picks).filter(p => p.reason.startsWith('matches') || p.reason === 'pinned' || p.reason === 'next beat');
         const people = decision.characters.flatMap(c => c.result.people).filter(p => p.entries?.length).map(p => p.label);
+        const topics = decision.atlas.flatMap(a => a.result.picks).length;
         const lines = [];
         if (decision.books.length) lines.push(scenes.length ? scenes.map(p => escapeHtml(p.title)).join('<br>') : 'No canon scene matches this moment.');
         if (people.length) lines.push(`<i>${escapeHtml(people.join(', '))}</i>`);
+        if (topics) lines.push(`${topics} world ${topics === 1 ? 'entry' : 'entries'}`);
         globalThis.toastr?.info(lines.join('<br>'), `Story router · ${decision.books[0]?.result.era ?? decision.state.era ?? 'no era'}`, { escapeHtml: false, timeOut: 6000 });
     }
 }
 
-/** Loads the rule table for the characters book that ships with the extension. */
-async function loadCharacterFacts() {
+/** Loads the rule tables that ship with the extension. */
+async function loadFacts() {
+    const load = async (file, build) => {
+        const response = await fetch(new URL(`./${file}`, import.meta.url));
+        if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
+        return build(await response.json());
+    };
     try {
-        const response = await fetch(new URL('./characters.facts.json', import.meta.url));
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        characterIndex = buildCharacterIndex(await response.json());
+        characterIndex = await load('characters.facts.json', buildCharacterIndex);
         console.log(LOG, `character rules loaded: ${characterIndex.routable.size} of ${characterIndex.size} entries routable`);
     } catch (error) {
         console.error(LOG, 'could not load the character rules; the characters book keeps its own keys', error);
+    }
+    try {
+        worldIndex = await load('world.facts.json', buildWorldIndex);
+        console.log(LOG, `world rules loaded: ${worldIndex.size} entries, ${worldIndex.byTerm.size} terms`);
+    } catch (error) {
+        console.error(LOG, 'could not load the world rules; the world book keeps its own keys', error);
     }
 }
 
@@ -342,10 +410,27 @@ const PANEL_HTML = `
         <label for="mha_router_people">People per turn</label>
         <input id="mha_router_people" class="text_pole" type="number" min="1" max="20" step="1">
       </div>
+      <label class="checkbox_label" for="mha_router_named">
+        <input id="mha_router_named" type="checkbox">
+        <span>People you name in your message count as present</span>
+      </label>
       <label class="checkbox_label" for="mha_router_mentions">
         <input id="mha_router_mentions" type="checkbox">
         <span>Short entries for people only mentioned</span>
       </label>
+
+      <hr>
+      <label class="checkbox_label" for="mha_router_world">
+        <input id="mha_router_world" type="checkbox">
+        <span>Route the world lorebook</span>
+      </label>
+      <small class="mha-router-hint">Loads the place the HUD names, the Quirks of the people in the scene, and whatever else is named, for the current era. Situation entries describe one particular moment and are matched by wording.</small>
+      <div class="mha-router-grid">
+        <label for="mha_router_world_max">Topic entries per turn</label>
+        <input id="mha_router_world_max" class="text_pole" type="number" min="0" max="30" step="1">
+        <label for="mha_router_world_sit">Situation entries per turn</label>
+        <input id="mha_router_world_sit" class="text_pole" type="number" min="0" max="6" step="1">
+      </div>
 
       <hr>
       <label class="checkbox_label" for="mha_router_notify">
@@ -382,7 +467,7 @@ const PANEL_HTML = `
 
 /** The story index behind the pin search and the what-if list. */
 function firstIndex() {
-    return indexCache.get(lastDecision?.storyWorlds?.[0])?.index ?? [...indexCache.values()][0]?.index;
+    return indexCache.get(lastDecision?.worlds?.story?.[0])?.index ?? [...indexCache.values()][0]?.index;
 }
 
 function renderChatControls() {
@@ -437,16 +522,15 @@ function renderStatus() {
         box.text('Open an MHA chat to see what the router picks.');
         return;
     }
-    if (!d.storyWorlds.length && !d.characterWorlds.length) {
-        box.text('No MHA story or characters lorebook is active here, so there is nothing to route.');
+    if (!(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length)) {
+        box.text('No MHA story, characters or world lorebook is active here, so there is nothing to route.');
         return;
     }
     const lines = [];
+    const off = (names, what) => `<div class="mha-router-book">${escapeHtml(names.join(', '))}</div><div class="mha-router-dim">${what} routing is off. The book is using its own keys.</div>`;
 
     // ---- story ----
-    if (d.storyWorlds.length && !d.storyOn) {
-        lines.push(`<div class="mha-router-book">${escapeHtml(d.storyWorlds.join(', '))}</div><div class="mha-router-dim">Story routing is off. The book is using its own keys.</div>`);
-    }
+    if (d.worlds.story.length && !d.storyOn) lines.push(off(d.worlds.story, 'Story'));
     for (const book of d.books) {
         const r = book.result;
         const eraLine = r.era
@@ -469,9 +553,7 @@ function renderStatus() {
     if (d.duplicateBooks) lines.push('<div class="mha-router-warn">More than one story lorebook is active. Scenes are taken from the first; switch the other off to save memory.</div>');
 
     // ---- characters ----
-    if (d.characterWorlds.length && !d.charactersOn) {
-        lines.push(`<div class="mha-router-book">${escapeHtml(d.characterWorlds.join(', '))}</div><div class="mha-router-dim">Character routing is off. The book is using its own keys.</div>`);
-    }
+    if (d.worlds.characters.length && !d.charactersOn) lines.push(off(d.worlds.characters, 'Character'));
     for (const { world, result } of d.characters) {
         lines.push(`<div class="mha-router-book">${escapeHtml(world)}</div>`);
         if (!result.active) {
@@ -500,7 +582,24 @@ function renderStatus() {
         if (result.unknown.length) lines.push(`<div class="mha-router-dim">Not in the book: ${escapeHtml(result.unknown.join(', '))}</div>`);
     }
 
-    const left = d.removed === null ? 'Preview' : `${d.removed.story} story and ${d.removed.characters} character entries left out of the scan`;
+    // ---- world ----
+    if (d.worlds.world.length && !d.worldOn) lines.push(off(d.worlds.world, 'World'));
+    for (const { world, result } of d.atlas) {
+        lines.push(`<div class="mha-router-book">${escapeHtml(world)}</div>`);
+        if (!result.active) {
+            lines.push('<div class="mha-router-dim">No era yet, so the world book is using its own keys for now.</div>');
+            continue;
+        }
+        for (const p of result.picks) {
+            const why = p.term && p.reason !== 'Quirk of someone in the scene' ? `${p.reason}: ${p.term}` : p.term ? `${p.reason}: ${p.term}` : p.reason;
+            const detail = p.hits ? ` <span class="mha-router-dim">score ${p.score.toFixed(0)} · ${escapeHtml(p.hits.slice(0, 5).join(', '))}</span>` : '';
+            const skipped = p.skipped ? ` <span class="mha-router-warn">(${escapeHtml(p.skipped)})</span>` : '';
+            lines.push(`<div class="mha-router-pick"><span class="mha-router-tag">${escapeHtml(why)}</span> ${escapeHtml(p.title)}${detail}${skipped}</div>`);
+        }
+        if (!result.picks.length) lines.push('<div class="mha-router-dim">Nothing from the world book is in play right now.</div>');
+    }
+
+    const left = d.removed === null ? 'Preview' : `Left out of the scan: ${d.removed.story} story, ${d.removed.characters} character and ${d.removed.world} world entries`;
     lines.push(`<div class="mha-router-dim">${left} · decided in ${d.ms.toFixed(0)} ms</div>`);
     box.html(lines.join(''));
 }
@@ -533,6 +632,10 @@ function bindPanel() {
     $('#mha_router_chars').prop('checked', cfg.routeCharacters).on('change', function () { cfg.routeCharacters = this.checked; save(); rescan(); });
     $('#mha_router_people').val(cfg.maxPeople).on('change', function () { cfg.maxPeople = clamp(this.value, 1, 20, CHARACTER_DEFAULTS.maxPeople); this.value = cfg.maxPeople; save(); rescan(); });
     $('#mha_router_mentions').prop('checked', cfg.mentionEntries).on('change', function () { cfg.mentionEntries = this.checked; save(); rescan(); });
+    $('#mha_router_named').prop('checked', cfg.namedCountsAsPresent).on('change', function () { cfg.namedCountsAsPresent = this.checked; save(); rescan(); });
+    $('#mha_router_world').prop('checked', cfg.routeWorld).on('change', function () { cfg.routeWorld = this.checked; save(); rescan(); });
+    $('#mha_router_world_max').val(cfg.maxWorld).on('change', function () { cfg.maxWorld = clamp(this.value, 0, 30, WORLD_DEFAULTS.maxWorld); this.value = cfg.maxWorld; save(); rescan(); });
+    $('#mha_router_world_sit').val(cfg.maxSituations).on('change', function () { cfg.maxSituations = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxSituations); this.value = cfg.maxSituations; save(); rescan(); });
 
     $('#mha_router_era').on('change', function () {
         const raw = String(this.value).trim();
@@ -583,15 +686,15 @@ function bindPanel() {
 function statusText() {
     const d = lastDecision;
     if (!supported) return 'MHA Story Router: this SillyTavern version is too old (no WORLDINFO_ENTRIES_LOADED event).';
-    if (!d || (!d.storyWorlds.length && !d.characterWorlds.length)) return 'MHA Story Router: no MHA story or characters lorebook is active in this chat.';
+    if (!d || !(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length)) return 'MHA Story Router: no MHA story, characters or world lorebook is active in this chat.';
     const parts = [];
-    if (d.storyWorlds.length && !d.storyOn) parts.push('Story routing is switched off.');
+    if (d.worlds.story.length && !d.storyOn) parts.push('Story routing is switched off.');
     for (const book of d.books) {
         const r = book.result;
         const picks = r.picks.map(p => `- [${p.reason}] ${p.era ? `${p.era} · ` : ''}${p.title}`).join('\n');
         parts.push(`${book.world}: era ${r.era ?? 'unknown'} (${r.eraSource})\n${picks}`);
     }
-    if (d.characterWorlds.length && !d.charactersOn) parts.push('Character routing is switched off.');
+    if (d.worlds.characters.length && !d.charactersOn) parts.push('Character routing is switched off.');
     for (const { world, result } of d.characters) {
         if (!result.active) {
             parts.push(`${world}: no era yet, using its own keys.`);
@@ -599,6 +702,14 @@ function statusText() {
         }
         const picks = result.picks.map(p => `- [${p.reason}] ${p.title}`).join('\n');
         parts.push(`${world}: ${result.people.filter(p => p.entries?.length).map(p => p.label).join(', ') || 'nobody from the book in the scene'}\n${picks}`);
+    }
+    if (d.worlds.world.length && !d.worldOn) parts.push('World routing is switched off.');
+    for (const { world, result } of d.atlas) {
+        if (!result.active) {
+            parts.push(`${world}: no era yet, using its own keys.`);
+            continue;
+        }
+        parts.push(`${world}:\n${result.picks.map(p => `- [${p.reason}${p.term ? `: ${p.term}` : ''}] ${p.title}`).join('\n') || '- nothing in play'}`);
     }
     return parts.join('\n\n');
 }
@@ -611,8 +722,8 @@ function registerCommands() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'mha-story',
         callback: async () => { await rescan(); return statusText(); },
-        returns: 'the era, story entries and character entries the router has active',
-        helpString: 'Shows which MHA story and character entries the router has switched on for the current moment.',
+        returns: 'the era and the story, character and world entries the router has active',
+        helpString: 'Shows which MHA story, character and world entries the router has switched on for the current moment.',
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'mha-pin',
@@ -702,7 +813,7 @@ jQuery(() => {
                 console.error(LOG, 'routing failed, leaving the lorebook untouched', error);
             }
         });
-        eventSource.on(eventTypes.WORLDINFO_UPDATED, name => { indexCache.delete(name); });
+        eventSource.on(eventTypes.WORLDINFO_UPDATED, name => { indexCache.delete(name); situationCache.delete(name); bookKinds.delete(name); });
         eventSource.on(eventTypes.CHAT_CHANGED, () => { generation = null; setTimeout(renderChatControls, 0); });
 
         const host = document.getElementById('extensions_settings2') ?? document.getElementById('extensions_settings');
@@ -713,7 +824,7 @@ jQuery(() => {
             renderStatus();
         }
         registerCommands();
-        loadCharacterFacts();
+        loadFacts();
         // Write upgraded settings back once SillyTavern has finished starting (it ignores saves before that).
         eventSource.on(eventTypes.APP_READY, () => {
             if (!settingsUpgraded) return;

@@ -17,12 +17,15 @@
 export const CHARACTER_DEFAULTS = Object.freeze({
     routeCharacters: true,
     maxPeople: 8,
+    namedCountsAsPresent: true,
     mentionEntries: true,
     maxMentions: 4,
 });
 
 const norm = name => String(name ?? '').toLowerCase().replace(/[.’'`]/g, '').replace(/\s+/g, ' ').trim();
 const escapeRegex = s => s.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
+/** Lower-cased, punctuation-free form of a name, used wherever two spellings have to be compared. */
+export const normalizeName = norm;
 
 /** Ordinary words that also appear as a name or alias; never treated as a mention on their own. */
 const NOT_A_MENTION = new Set(['all', 'one', 'the', 'man', 'kid', 'boy', 'girl', 'big', 'sis', 'second', 'third', 'first',
@@ -173,7 +176,7 @@ export function selectCharacters(index, state, settings = {}) {
         present.push({ label: names.join(' / '), names, source, code });
     };
     for (const name of state.cast ?? []) addPerson(name, 'in the Cast line');
-    for (const name of findMentions(index, state.userText ?? '')) addPerson(name, 'named in your message');
+    if (cfg.namedCountsAsPresent) for (const name of findMentions(index, state.userText ?? '')) addPerson(name, 'named in your message');
     // The bot keeps state codes for people it is tracking. A tracked person who also appears in its latest
     // reply is in the scene even when the Cast line (kept short by the card) leaves them out.
     const inLatestReply = new Set(findMentions(index, state.botText ?? '').map(norm));
@@ -267,6 +270,12 @@ export function selectCharacters(index, state, settings = {}) {
     }
 
     result.picks = [...picked.values()];
+    // Everyone who got a full entry, with every spelling of their name, so the world book can bring their
+    // Quirks along. Cast order is kept.
+    result.presentPeople = result.people.filter(p => p.entries?.length).map(p => ({
+        label: p.label,
+        aliases: [...new Set(p.entries.flatMap(uid => index.byUid.get(uid).names.map(norm)))],
+    }));
     return result;
 }
 
