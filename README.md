@@ -170,7 +170,8 @@ law. Nobody names such things in a scene, so a card cannot wait for its name. An
 `"kind": "rule"` lists signs of its situation (`"cues": ["punch*", "dodg*", "blast*", …]`, where a trailing `*`
 also accepts longer forms) and how many different ones must show (`"min": 4`). The router looks for them in your
 newest message and the bot's latest reply only. The two best-matched cards are loaded, on top of the limit on
-named entries. On the chats this was tested with, a card loads on about one turn in three.
+named entries. How often a card loads depends on the book's lists of signs and on how long the replies are: with
+the tiered world book and replies of about 500 words, a card loads on roughly three turns in four.
 
 **Situation entries** (what someone knows or how something works at one particular moment; 1,500 of them) have
 keys that never fire in play. They are matched by wording, the same way story scenes are, held to the eras their
