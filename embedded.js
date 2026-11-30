@@ -127,11 +127,16 @@ export function worldFactsFromEntries(entries) {
             s: String(r.section ?? e.extensions?.mha_atlas?.section ?? ''),
             o: Number(e.order ?? 0),
             z: String(e.content ?? '').length,
-            k: r.kind === 'situation' ? 's' : 't',
+            k: r.kind === 'situation' ? 's' : r.kind === 'rule' ? 'r' : 't',
             e: hex(r.eras),
             p: '0',
         };
         if (fact.k === 't') fact.n = list(r.terms);
+        // Rule cards: the signs of the situation they are about, and how many of them have to be present.
+        if (fact.k === 'r') {
+            fact.q = list(r.cues);
+            fact.m = Number(r.min ?? 3);
+        }
         if (r.owner) fact.w = list(Array.isArray(r.owner) ? r.owner : [r.owner]);
         // Tiered places: zoom level, the place this one lies inside, and whether its name needs that parent.
         if (r.tier) fact.t = Number(r.tier);

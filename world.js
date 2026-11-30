@@ -21,6 +21,8 @@ export const WORLD_DEFAULTS = Object.freeze({
     maxWorld: 10,
     // Upper limit on Quirk entries brought by the people in the scene. 0 means no limit: one for each of them.
     maxQuirks: 0,
+    // Upper limit on rule cards (how fights, injuries, arrests and the like work), loaded by what is happening.
+    maxRules: 2,
     maxSituations: 2,
     // A place the scene is in brings the places it lies inside with it: this many levels up.
     maxAncestors: 3,
@@ -69,6 +71,9 @@ export function buildWorldIndex(facts) {
         // Single names of the place that are general, where its other names are not ("capsule room" beside
         // "Garaki's laboratory").
         scopedTerms: new Set((f.st ?? []).map(norm)),
+        // Rule cards: signs of the situation, and how many separate ones have to show before the card loads.
+        cues: compileCues(f.q),
+        minCues: Number(f.m ?? 3),
     }));
     const byUid = new Map(entries.map(e => [e.uid, e]));
     const byTerm = new Map();
@@ -133,7 +138,21 @@ export function buildWorldIndex(facts) {
     }
     // Names that belong to at least one tiered place.
     const tieredTerms = new Set([...byTerm].filter(([, list]) => list.some(e => e.tier > 0)).map(([key]) => key));
-    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byOwner, byAdoption, tieredTerms, strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: entries.length };
+    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byOwner, byAdoption, tieredTerms, rules: entries.filter(e => e.kind === 'r'), strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: entries.length };
+}
+
+/**
+ * A cue is a word or phrase. A trailing * also accepts longer forms: "punch*" finds punched and punches.
+ * @param {string[]} [list]
+ */
+function compileCues(list) {
+    return (list ?? []).map(raw => {
+        const cue = norm(raw);
+        const open = cue.endsWith('*');
+        const word = open ? cue.slice(0, -1) : cue;
+        const body = escapeRegex(word).replace(/ /g, '\\s+');
+        return { cue: word, re: new RegExp(`(?<![a-z0-9])${body}${open ? '[a-z]*' : ''}(?![a-z0-9])`, 'i') };
+    });
 }
 
 function countTerms(index, text, into, source) {
@@ -278,11 +297,25 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
         }
     }
 
+    // Rule cards say how something works in this world: a fight, an injury, an arrest, a rescue. Nobody names
+    // such things in a scene, so a card is loaded by what is happening, read from your newest message and the
+    // bot's latest reply. It needs several separate signs, and only the best-matched few are taken.
+    let called = [];
+    if (cfg.maxRules > 0 && index.rules?.length) {
+        const now = [state.userText, state.botText].join(' \n ').replace(/[’`]/g, '\'');
+        for (const e of index.rules) {
+            if (!has(e.def, eraIdx)) continue;
+            const hits = e.cues.filter(c => c.re.test(now)).map(c => c.cue);
+            if (hits.length >= e.minCues) called.push({ entry: e, score: 1.5, term: hits.slice(0, 5).join(', '), reason: 'the scene calls for it', hits: hits.length });
+        }
+        called = called.sort((a, b) => b.hits - a.hits || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid).slice(0, cfg.maxRules);
+    }
+
     // An entry that is someone's Quirk and was also named is listed once, as the Quirk.
     for (const uid of brought.keys()) { scored.delete(uid); chain.delete(uid); }
     result.picks = [...[...scored.values()]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
-        .slice(0, Math.max(0, cfg.maxWorld)), ...brought.values(), ...chain.values()]
+        .slice(0, Math.max(0, cfg.maxWorld)), ...brought.values(), ...chain.values(), ...called]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
         .map(x => ({ uid: x.entry.uid, title: x.entry.comment, chars: x.entry.chars, section: x.entry.section, term: x.term, reason: x.reason, score: x.score }));
     return result;

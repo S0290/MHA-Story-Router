@@ -165,6 +165,13 @@ loses anyone's Quirk nor pushes out the place. The entry is chosen in this order
    extended reference"). It has to sit in the Quirk section or have the Quirk's name in its title;
 3. failing that, the person's entry for the last earlier period. A later period never stands in.
 
+**Rule cards** say how something works in the world: a fight, an injury, an arrest, a rescue, hero work, the
+law. Nobody names such things in a scene, so a card cannot wait for its name. An entry whose rule has
+`"kind": "rule"` lists signs of its situation (`"cues": ["punch*", "dodg*", "blast*", …]`, where a trailing `*`
+also accepts longer forms) and how many different ones must show (`"min": 4`). The router looks for them in your
+newest message and the bot's latest reply only. The two best-matched cards are loaded, on top of the limit on
+named entries. On the chats this was tested with, a card loads on about one turn in three.
+
 **Situation entries** (what someone knows or how something works at one particular moment; 1,500 of them) have
 keys that never fire in play. They are matched by wording, the same way story scenes are, held to the eras their
 keys name, and have to match clearly. At most two are added per turn.
@@ -215,6 +222,7 @@ before.
 | Named entries per turn | Upper limit on places, organisations, Quirks and the like that are loaded because they were named (default 10). |
 | Quirks of people in the scene | Upper limit on the Quirk entries the people in the scene bring with them. 0 (default) means one for everyone. They do not count towards the limit above. |
 | Situation entries per turn | Upper limit on situation entries (default 2). Zero switches them off. |
+| Rule cards per turn | Upper limit on rule cards loaded from signs in the scene (default 2). Zero switches them off. |
 | Show what was picked on each reply | A small notice listing the chosen scenes and people. |
 
 Matching levels, measured on the story book (4,521 entries) and 52 turns from real play:
