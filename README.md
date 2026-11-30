@@ -30,7 +30,8 @@ the choice is made again on every scan.
 - The Living World card, which writes the World State HUD and the `MHA_CURRENT` routing comment.
 - The Living World **story**, **characters** and **world** lorebooks, active as usual (global, character or chat
   lore). The story book is recognised by the `mha_story` information on each entry, the other two by their entry
-  titles. A book the router does not recognise is left alone.
+  titles or by the rules stored on their entries (see [Slim lorebooks](#slim-lorebooks-optional)). A book the
+  router does not recognise is left alone.
 
 ## Install
 
@@ -147,6 +148,87 @@ picked, and who was treated as present.
 - `/mha-unpin` — remove all pins
 - `/mha-era <code>` or `/mha-era auto` — fix the era for this chat, or read it from the HUD again
 
+## Slim lorebooks (optional)
+
+With the router in charge, the regex keys are dead weight: about 110 MB of the 160 MB in the three books.
+`tools/slim-lorebooks.mjs` writes a copy of each book without them and stores each entry's rule on the entry
+itself, as plain data you can read and edit. It needs Node.js 18 or newer:
+
+```
+node tools/slim-lorebooks.mjs --characters <characters.json> --world <world.json> --story <story.json> --out <folder>
+```
+
+Each copy is written as `<name>_slim.json`; the originals are not changed. The three books go from 57 + 45 + 60 MB
+to 24 + 7 + 8 MB, SillyTavern loads them in about 4 seconds instead of 10, and the router picks exactly the same
+entries from either form.
+
+To use them, put the slim files in `SillyTavern/data/default-user/worlds/` (or import them in World Info) and
+activate them **instead of** the originals, not next to them.
+
+**A slim book only works with this extension.** Its routed entries have no keys, so without the router, with
+routing for that book switched off in the panel, or before the chat has an era, they do not activate. Keep the
+originals if you may want to go back. The on-request reference pages and the always-on continuity entries keep
+their keys and behave as before.
+
+### The rule on an entry
+
+World book:
+
+```json
+"extensions": {
+  "mha_router": {
+    "book": "world",
+    "kind": "topic",
+    "eras": "MHA-18",
+    "terms": ["Fierce Wings", "feather blades", "Hawks's feathers", "Hawks's wings"],
+    "owner": ["hawks"]
+  }
+}
+```
+
+- `kind` — `topic` (found by its terms) or `situation` (found by wording, like a story scene; it has no terms)
+- `terms` — the names that bring a topic in when the HUD location, your message, the bot's reply or the recent
+  messages contain one of them
+- `eras` — when the entry is valid: codes and ranges separated by commas (`MHA-01..MHA-11, MHA-16, MHA-FILM-01`),
+  or `all`
+- `owner` — for a Quirk entry, the person whose presence in the scene loads it (lower-case name)
+
+Characters book:
+
+```json
+"extensions": {
+  "mha_router": {
+    "book": "characters",
+    "kind": "state",
+    "names": ["Himiko Toga", "Toga", "Himiko"],
+    "eras": "MHA-18, MHA-FILM-02..MHA-FILM-03",
+    "fallback_eras": "MHA-17..MHA-18, MHA-FILM-02..MHA-FILM-03",
+    "code": "TG07",
+    "code_eras": "MHA-16..MHA-18, MHA-FILM-02..MHA-FILM-03",
+    "group": "mha_native_progression_toga"
+  }
+}
+```
+
+- `kind` — `portrait` (who the person is in a period), `state` (a progression state), `mention` (the short entry
+  for someone who is only talked about) or `reference` (an on-request page, which keeps its keys)
+- `names` — the names and aliases of the person
+- `eras` — when this entry is the normal choice; `fallback_eras` — the entry's wider period, used when nothing
+  is the normal choice for the current era
+- `code`, `code_eras` — the state code, and the eras in which the bot may assign it
+- `group` — entries with the same group belong to one progression line; a state replaces that line's period notes
+
+### Editing and adding entries
+
+- Change the text or the title of an entry freely, in SillyTavern's own editor.
+- To change when or how an entry is found, edit its `mha_router` block in the file with a text editor (SillyTavern's
+  editor does not show it), then reload the page.
+- To add a routed entry, give the new entry a `mha_router` block like the ones above. The quickest way is to
+  duplicate a similar entry in SillyTavern's editor (the copy keeps the block), rewrite its text, then adjust the
+  block in the file. A story entry needs `mha_story` instead, as in the story book.
+- A new entry with ordinary SillyTavern keywords and no `mha_router` block is left to SillyTavern and works the
+  usual way.
+
 ## Limits
 
 - Scene and situation matching is by wording, not meaning. It finds entries that share people, places and details
@@ -156,19 +238,22 @@ picked, and who was treated as present.
   neither lists nor names, and you do not name, gets nothing that turn.
 - A topic entry is found by the terms in its rule table. The book's own keys sometimes accept other spellings
   that the table does not have.
-- The rule tables match one version of the characters and world books by entry number and title. Entries that
-  were renamed or added since are left on their own keys.
-- If the routing step ever fails, it logs the error to the browser console and the books fall back to their own keys.
+- The shipped rule tables match one version of the original characters and world books by entry number and title.
+  Entries that were renamed or added since are left on their own keys. Slim books carry their rules themselves
+  and do not have this limit.
+- If the routing step ever fails, it logs the error to the browser console and the books fall back to their own
+  keys. A slim book has none to fall back to, so on that turn only its always-on entries load.
 
 ## Files
 
 - `core.js` — reading the HUD, the story index and scene selection (no SillyTavern dependencies)
 - `characters.js` — character selection from the rule table (no SillyTavern dependencies)
 - `world.js` — world topic selection from the rule table (no SillyTavern dependencies)
-- `characters.facts.json`, `world.facts.json` — the rule tables
+- `characters.facts.json`, `world.facts.json` — the rule tables for the original books
+- `embedded.js` — reading rules stored on the entries of a slim book (no SillyTavern dependencies)
 - `index.js` — the SillyTavern hook, settings panel and commands
 - `style.css`, `manifest.json`
-- `tools/` — the scripts that produce the rule tables (not loaded by SillyTavern)
+- `tools/` — the scripts that produce the rule tables and the slim books (not loaded by SillyTavern)
 
 ## Rebuilding the rule tables
 
