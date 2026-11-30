@@ -133,6 +133,11 @@ export function worldFactsFromEntries(entries) {
         };
         if (fact.k === 't') fact.n = list(r.terms);
         if (r.owner) fact.w = list(Array.isArray(r.owner) ? r.owner : [r.owner]);
+        // Tiered places: zoom level, the place this one lies inside, and whether its name needs that parent.
+        if (r.tier) fact.t = Number(r.tier);
+        if (r.parent) fact.a = String(r.parent);
+        if (r.scoped) fact.sc = true;
+        if (r.scoped_terms) fact.st = list(r.scoped_terms);
         out.push(fact);
     }
     return { version: 1, source: 'rules stored on the entries', eras: [...ERAS], entries: out };

@@ -20,6 +20,8 @@ export const WORLD_DEFAULTS = Object.freeze({
     maxWorld: 10,
     maxQuirks: 4,
     maxSituations: 2,
+    // A place the scene is in brings the places it lies inside with it: this many levels up.
+    maxAncestors: 3,
 });
 
 /** Sections of the world book whose entries describe somewhere a scene can be. */
@@ -57,6 +59,14 @@ export function buildWorldIndex(facts) {
         prim: BigInt('0x' + f.p),
         terms: f.n ?? [],
         owners: f.w ?? [],
+        // Tiered places: how zoomed in the place is, the place it lies inside, and whether its name is too
+        // general to count unless that parent is in play ("Shopping District", "Central Tower").
+        tier: Number(f.t ?? 0),
+        parent: f.a ?? '',
+        scoped: !!f.sc,
+        // Single names of the place that are general, where its other names are not ("capsule room" beside
+        // "Garaki's laboratory").
+        scopedTerms: new Set((f.st ?? []).map(norm)),
     }));
     const byUid = new Map(entries.map(e => [e.uid, e]));
     const byTerm = new Map();
@@ -87,7 +97,9 @@ export function buildWorldIndex(facts) {
             byOwner.get(owner).push(e);
         }
     }
-    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byOwner, strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: entries.length };
+    // Names that belong to at least one tiered place.
+    const tieredTerms = new Set([...byTerm].filter(([, list]) => list.some(e => e.tier > 0)).map(([key]) => key));
+    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byOwner, tieredTerms, strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: entries.length };
 }
 
 function countTerms(index, text, into, source) {
@@ -97,12 +109,25 @@ function countTerms(index, text, into, source) {
         if (!re) continue;
         re.lastIndex = 0;
         let m;
-        while ((m = re.exec(clean)) !== null) {
-            const key = norm(m[0]);
-            if (!index.byTerm.has(key)) continue;
+        const add = key => {
+            if (!index.byTerm.has(key)) return;
             if (!into.has(key)) into.set(key, {});
             const seen = into.get(key);
             seen[source] = (seen[source] ?? 0) + 1;
+        };
+        while ((m = re.exec(clean)) !== null) {
+            add(norm(m[0]));
+            // The longest name wins the match, and it can contain the name of a tiered place: "the Shimura
+            // family home" holds "Shimura family home". Those inner names are counted as well.
+            const words = m[0].split(/\s+/);
+            if (words.length < 2 || !index.tieredTerms?.size) continue;
+            for (let a = 0; a < words.length; a++) {
+                for (let b = words.length; b > a; b--) {
+                    if (a === 0 && b === words.length) continue;
+                    const inner = norm(words.slice(a, b).join(' '));
+                    if (index.tieredTerms.has(inner)) add(inner);
+                }
+            }
         }
     }
 }
@@ -146,11 +171,18 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
         quirks++;
         scored.set(best.uid, { entry: best, score: 2.2, term: person.label, reason: 'Quirk of someone in the scene' });
     }
+    // A place with a general name ("Shopping District") only counts while one of the places it lies inside
+    // is named somewhere this turn.
+    // The whole text is searched for the ancestor's names, because a longer name can swallow a shorter one
+    // ("Gunga Mountain Foothills" contains "Gunga Mountain").
+    const everything = norm([state.location, state.userText, state.botText, state.recentText].join(' \n '));
+    const inPlay = (e, term) => !(e.scoped || (term ? e.scopedTerms.has(term) : e.scopedTerms.size > 0))
+        || ancestorsOf(index, e, eraIdx, 8).some(a => a.terms.some(t => everything.includes(norm(t))));
     for (const [term, where] of seen) {
         const source = SOURCES.find(s => where[s.key]);
         const total = Object.values(where).reduce((a, b) => a + b, 0);
         const score = source.weight + Math.min(1, (total - 1) * 0.25);
-        const candidates = index.byTerm.get(term);
+        const candidates = index.byTerm.get(term).filter(e => inPlay(e, term));
         let valid = candidates.filter(e => has(e.def, eraIdx));
         let note = '';
         // A place the HUD says the scene is in gets an entry even when none is written for this era: the last
@@ -164,8 +196,10 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
                 note = ' (last earlier period)';
             }
         }
-        // Several period variants can share a term; the two highest in the book's own order are enough.
-        for (const e of valid.sort((a, b) => b.order - a.order || a.uid - b.uid).slice(0, 2)) {
+        // Several entries can share a term; two are enough, in the book's own order. Where a tiered place
+        // answers to the name, older entries with the same name step aside: the tiered one replaces them.
+        const tiered = valid.filter(e => e.tier > 0);
+        for (const e of (tiered.length ? tiered : valid).sort((a, b) => b.order - a.order || a.uid - b.uid).slice(0, 2)) {
             const previous = scored.get(e.uid);
             if (!previous || previous.score < score) scored.set(e.uid, { entry: e, score, term, reason: source.label + note });
         }
@@ -175,13 +209,26 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     if (extra.places && state.location) {
         const covered = new Set();
         for (const [term, where] of seen) if (where.location) for (const t of tokenize(term)) covered.add(t);
-        const found = matchLocation(extra.places, state.location, eraIdx, new Set(scored.keys()), covered)[0];
+        const found = matchLocation(extra.places, state.location, eraIdx, new Set(scored.keys()), covered).find(x => inPlay(index.byUid.get(x.uid)));
         if (found) scored.set(found.uid, { entry: index.byUid.get(found.uid), score: 3.5, term: found.words.join(' '), reason: 'described by the HUD location' });
     }
 
-    result.picks = [...scored.values()]
+    // Inheritance: a place the scene is in obeys the places it lies inside, so those are loaded with it. They
+    // come on top of the per-turn limit, so that they never push out what the scene itself called for.
+    const chain = new Map();
+    if (cfg.maxAncestors > 0) {
+        for (const found of [...scored.values()].filter(x => /HUD location/.test(x.reason))) {
+            ancestorsOf(index, found.entry, eraIdx, cfg.maxAncestors).forEach((ancestor, k) => {
+                if (scored.has(ancestor.uid) || chain.has(ancestor.uid)) return;
+                chain.set(ancestor.uid, { entry: ancestor, score: found.score - 0.05 * (k + 1), term: found.entry.comment.split(' — ').slice(1).join(' — '), reason: 'contains the place in the HUD location' });
+            });
+        }
+    }
+
+    result.picks = [...[...scored.values()]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
-        .slice(0, Math.max(0, cfg.maxWorld))
+        .slice(0, Math.max(0, cfg.maxWorld)), ...chain.values()]
+        .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
         .map(x => ({ uid: x.entry.uid, title: x.entry.comment, chars: x.entry.chars, section: x.entry.section, term: x.term, reason: x.reason, score: x.score }));
     return result;
 }
@@ -190,6 +237,30 @@ function width(mask) {
     let n = 0;
     for (let m = mask; m > 0n; m >>= 1n) if (m & 1n) n++;
     return n;
+}
+
+/**
+ * The places an entry lies inside, nearest first: its parent, the parent's parent, and so on. Each is the
+ * version written for the current era, or failing that the last earlier one.
+ * @param {ReturnType<typeof buildWorldIndex>} index
+ * @param {object} entry
+ * @param {number} eraIdx
+ * @param {number} limit How many levels to climb
+ */
+function ancestorsOf(index, entry, eraIdx, limit) {
+    const out = [];
+    const visited = new Set([entry.uid]);
+    let current = entry;
+    while (current.parent && out.length < limit) {
+        const candidates = (index.byTerm.get(norm(current.parent)) ?? []).filter(e => !visited.has(e.uid));
+        const live = candidates.filter(e => has(e.def, eraIdx)).sort((a, b) => b.order - a.order || a.uid - b.uid)[0];
+        const parent = live ?? candidates.map(e => ({ e, gap: gapBefore(e.def, eraIdx, index.eras) })).filter(x => x.gap !== null).sort((a, b) => a.gap - b.gap)[0]?.e;
+        if (!parent) break;
+        out.push(parent);
+        visited.add(parent.uid);
+        current = parent;
+    }
+    return out;
 }
 
 /**

@@ -156,6 +156,24 @@ window. One is loaded when the era fits and its term turns up, strongest evidenc
 keys that never fire in play. They are matched by wording, the same way story scenes are, held to the eras their
 keys name, and have to match clearly. At most two are added per turn.
 
+**Tiered places.** A place entry can say where it sits in a hierarchy: world, nation, location, exact spot.
+
+```json
+"mha_router": { "book": "world", "kind": "topic", "terms": ["Central Tower", "Deika's Central Tower"],
+                "eras": "MHA-00..MHA-16", "tier": 4, "parent": "Deika City", "scoped": true }
+```
+
+- `parent` names the place this one lies inside, by one of that place's terms. When the HUD location finds a
+  place, the router also loads up to three of its ancestors (the tower brings Deika City, Japan and the world),
+  each in the version written for the current era. Ancestors come on top of the per-turn limit.
+- `scoped` marks a name that is too general to stand alone. "Shopping District" or "Central Tower" only counts
+  while one of the places it lies inside is named somewhere that turn. To mark single names of an entry that way
+  and leave its other names free, list them under `scoped_terms` (`"terms": ["Garaki's laboratory", "capsule
+  room"], "scoped_terms": ["capsule room"]`).
+- Where a tiered place answers to a name, older untiered entries with the same name are not loaded beside it.
+- `tier` is the zoom level, 1 to 4. A tiered entry is preferred over an older entry that answers to the same name.
+- A spot the HUD names that has no entry still gets the nearest ancestor that has one.
+
 Until the bot has written an era, the characters and world books stay on their own keys so start pages behave as
 before.
 
@@ -262,6 +280,7 @@ World book:
 - `eras` — when the entry is valid: codes and ranges separated by commas (`MHA-01..MHA-11, MHA-16, MHA-FILM-01`),
   or `all`
 - `owner` — for a Quirk entry, the person whose presence in the scene loads it (lower-case name)
+- `tier`, `parent`, `scoped` — for a place written as part of a hierarchy (see "Tiered places" below)
 
 Characters book:
 
