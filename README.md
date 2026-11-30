@@ -116,6 +116,10 @@ tracked with a state code and named in the bot's latest reply. They get:
   period, and a later one only when nothing earlier exists;
 - one progression state: the code the bot assigned (`Izuku Midoriya=S06`), otherwise the book's default for the era.
 
+There is no limit on how many people this covers: a class of twenty in one room is twenty people with full
+entries. That is deliberate, so that nobody in a full room is left out, and it is expensive (see Limits). A limit
+can be set in the settings.
+
 **The state menu.** Inside one era a person can pass through several states (Eri during the Hassaikai raid goes
 from "living under close control" to "Rewind active beyond her control" to "depleted hospital patient"). The
 default is only the era's starting state, and the bot can only move someone on if it knows the codes. So the
@@ -148,9 +152,18 @@ window. One is loaded when the era fits and its term turns up, strongest evidenc
    period never does, because it describes what has not happened yet. The line is also matched by wording, so a
    place it describes without naming ("underground capsule room" for the concealed laboratory) is found;
 2. in your newest message;
-3. as the Quirk of someone in the scene, one per person, for the first four people;
-4. in the bot's latest reply;
-5. in the other recent messages.
+3. in the bot's latest reply;
+4. in the other recent messages.
+
+At most ten of these are loaded per turn.
+
+**Quirks of the people in the scene** come on top of that limit, one entry for each person, so a full room neither
+loses anyone's Quirk nor pushes out the place. The entry is chosen in this order:
+
+1. the person's own Quirk entry for the current era, the most narrowly dated one;
+2. failing that, a period note that carries the Quirk's names but was filed without an owner ("Explosion —
+   extended reference"). It has to sit in the Quirk section or have the Quirk's name in its title;
+3. failing that, the person's entry for the last earlier period. A later period never stands in.
 
 **Situation entries** (what someone knows or how something works at one particular moment; 1,500 of them) have
 keys that never fire in play. They are matched by wording, the same way story scenes are, held to the eras their
@@ -193,12 +206,14 @@ before.
 | Beats loaded after the bot's scene | How many following beats of the chapter are loaded with the scene the bot named (default 1). |
 | Menu position | How many messages from the end of the chat the note is placed (default 1: just before your newest message). |
 | Route the characters lorebook | Off returns the characters book to its own keys. |
-| People per turn | Upper limit on people who get full entries (default 8). Cast order decides who comes first. |
+| People per turn | Upper limit on people who get full entries. 0 (default) means everyone in the scene. With a limit, Cast order decides who comes first. |
+| Short entries per turn | Upper limit on short entries for people who are only talked about. 0 (default) means everyone mentioned. |
 | People you name in your message count as present | On (default): naming someone gives them full entries at once. Off: they get the short entry until the bot puts them in the Cast line. |
 | Short entries for people only mentioned | Off loads nothing for people who are not in the scene. |
 | State menu | On (default): the bot is shown the states the people in the scene can move to. Off: people stay in the era's starting state unless the bot happens to know a code. |
 | Route the world lorebook | Off returns the world book to its own keys. |
-| Topic entries per turn | Upper limit on places, Quirks, organisations and the like (default 10). |
+| Named entries per turn | Upper limit on places, organisations, Quirks and the like that are loaded because they were named (default 10). |
+| Quirks of people in the scene | Upper limit on the Quirk entries the people in the scene bring with them. 0 (default) means one for everyone. They do not count towards the limit above. |
 | Situation entries per turn | Upper limit on situation entries (default 2). Zero switches them off. |
 | Show what was picked on each reply | A small notice listing the chosen scenes and people. |
 
@@ -327,6 +342,10 @@ Characters book:
   "Upcoming beats listed" to 0 if you would rather it did not see them. The state menu does the same with the
   titles of a person's next states.
 - A scene the bot names is loaded one turn later, because the bot writes its answer at the end of a reply.
+- With no limit on people, a full room is expensive. In the books this was tested with, each person in the scene
+  costs about 2,500 tokens per turn, so Class 1-A and its teacher in one room come to roughly 59,000 tokens where
+  an ordinary turn is about 17,000. SillyTavern's own World Info budget still applies and drops whatever does not
+  fit, so set it high enough for your largest scenes, or set "People per turn" to a number.
 - Character routing is only as good as the bot's Cast line and state codes. Someone in the room whom the bot
   neither lists nor names, and you do not name, gets nothing that turn.
 - A topic entry is found by the terms in its rule table. The book's own keys sometimes accept other spellings

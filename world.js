@@ -17,8 +17,10 @@ import { tokenize } from './core.js';
 
 export const WORLD_DEFAULTS = Object.freeze({
     routeWorld: true,
+    // Upper limit on entries that are loaded because something was named.
     maxWorld: 10,
-    maxQuirks: 4,
+    // Upper limit on Quirk entries brought by the people in the scene. 0 means no limit: one for each of them.
+    maxQuirks: 0,
     maxSituations: 2,
     // A place the scene is in brings the places it lies inside with it: this many levels up.
     maxAncestors: 3,
@@ -97,9 +99,41 @@ export function buildWorldIndex(facts) {
             byOwner.get(owner).push(e);
         }
     }
+    // A period note about someone's Quirk is often filed without an owner ("Explosion — extended reference",
+    // "Hero System — Fierce Wings during a public patrol"), which would leave that person without a Quirk entry
+    // in that period. Such a note carries the Quirk's names, so it can stand in for that person when none of
+    // their own entries covers the period. It has to sit in the Quirk section or have the Quirk's name in its
+    // title: sharing a name alone is not enough ("Search Quirk" also finds a page about the Pussycats).
+    const byAdoption = new Map();
+    const quirkName = e => norm(e.comment.split(' — ')[1] ?? '').split(' / ')[0];
+    const ownersOfTerm = new Map();
+    for (const e of entries) {
+        if (!e.owners.length) continue;
+        const name = quirkName(e);
+        for (const t of e.terms) {
+            const key = norm(t);
+            if (!ownersOfTerm.has(key)) ownersOfTerm.set(key, new Map());
+            for (const owner of e.owners) ownersOfTerm.get(key).set(owner, name);
+        }
+    }
+    for (const e of entries) {
+        if (e.owners.length || e.kind !== 't' || e.tier > 0) continue;
+        const title = norm(e.comment);
+        const inQuirkSection = /^Quirk$/i.test(e.comment.split(' — ')[0]);
+        const adopted = new Set();
+        for (const t of e.terms) {
+            for (const [owner, name] of ownersOfTerm.get(norm(t)) ?? []) {
+                if (inQuirkSection || (name.length > 2 && title.includes(name))) adopted.add(owner);
+            }
+        }
+        for (const owner of adopted) {
+            if (!byAdoption.has(owner)) byAdoption.set(owner, []);
+            byAdoption.get(owner).push(e);
+        }
+    }
     // Names that belong to at least one tiered place.
     const tieredTerms = new Set([...byTerm].filter(([, list]) => list.some(e => e.tier > 0)).map(([key]) => key));
-    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byOwner, tieredTerms, strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: entries.length };
+    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byOwner, byAdoption, tieredTerms, strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: entries.length };
 }
 
 function countTerms(index, text, into, source) {
@@ -156,20 +190,39 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     const scored = new Map();
     // Someone in the scene brings their Quirk with them: one entry per person, the one written most narrowly
     // for this era.
-    // The Cast line lists the most relevant people first, so the limit keeps theirs.
-    let quirks = 0;
+    // These come on top of the limit on named entries, so a full room never pushes out the place or loses
+    // anyone's Quirk. A limit above zero keeps the first people of the Cast line, which lists the most relevant
+    // first.
+    const brought = new Map();
     for (const person of extra.presentPeople ?? []) {
-        if (quirks >= cfg.maxQuirks) break;
-        let best = null;
-        for (const alias of person.aliases) {
-            for (const e of index.byOwner.get(alias) ?? []) {
-                if (!has(e.def, eraIdx) || scored.has(e.uid)) continue;
-                if (!best || width(e.def) < width(best.def) || (width(e.def) === width(best.def) && e.order > best.order)) best = e;
+        if (cfg.maxQuirks > 0 && brought.size >= cfg.maxQuirks) break;
+        const gather = map => [...new Set(person.aliases.flatMap(alias => map?.get(alias) ?? []))].filter(e => !brought.has(e.uid));
+        const narrowest = list => {
+            let found = null;
+            for (const e of list) {
+                if (!has(e.def, eraIdx)) continue;
+                if (!found || width(e.def) < width(found.def) || (width(e.def) === width(found.def) && e.order > found.order)) found = e;
             }
+            return found;
+        };
+        const owned = gather(index.byOwner);
+        // Period notes filed without an owner fill in where the person's own entries have a gap. Among those,
+        // one from the Quirk section describes the Quirk itself and is preferred to a side note.
+        const adopted = gather(index.byAdoption);
+        let best = narrowest(owned)
+            ?? narrowest(adopted.filter(e => /^Quirk$/i.test(e.comment.split(' — ')[0])))
+            ?? narrowest(adopted);
+        let note = '';
+        // Nothing written for this era: the last earlier period stands in, as it does for places. A later one
+        // never does.
+        if (!best) {
+            best = owned.map(e => ({ e, gap: gapBefore(e.def, eraIdx, index.eras) }))
+                .filter(x => x.gap !== null)
+                .sort((a, b) => a.gap - b.gap || b.e.order - a.e.order)[0]?.e ?? null;
+            note = ' (last earlier period)';
         }
         if (!best) continue;
-        quirks++;
-        scored.set(best.uid, { entry: best, score: 2.2, term: person.label, reason: 'Quirk of someone in the scene' });
+        brought.set(best.uid, { entry: best, score: 2.2, term: person.label, reason: 'Quirk of someone in the scene' + note });
     }
     // A place with a general name ("Shopping District") only counts while one of the places it lies inside
     // is named somewhere this turn.
@@ -225,9 +278,11 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
         }
     }
 
+    // An entry that is someone's Quirk and was also named is listed once, as the Quirk.
+    for (const uid of brought.keys()) { scored.delete(uid); chain.delete(uid); }
     result.picks = [...[...scored.values()]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
-        .slice(0, Math.max(0, cfg.maxWorld)), ...chain.values()]
+        .slice(0, Math.max(0, cfg.maxWorld)), ...brought.values(), ...chain.values()]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
         .map(x => ({ uid: x.entry.uid, title: x.entry.comment, chars: x.entry.chars, section: x.entry.section, term: x.term, reason: x.reason, score: x.score }));
     return result;

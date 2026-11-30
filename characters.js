@@ -16,10 +16,12 @@
 
 export const CHARACTER_DEFAULTS = Object.freeze({
     routeCharacters: true,
-    maxPeople: 8,
+    // Upper limits on people per turn. 0 means no limit: everyone in the scene gets their entries, and everyone
+    // only talked about gets their short one. A class of twenty in one room is twenty people.
+    maxPeople: 0,
     namedCountsAsPresent: true,
     mentionEntries: true,
-    maxMentions: 4,
+    maxMentions: 0,
     // State menu: the bot is shown the states each person in the scene can move to, so it can advance them.
     stateMenu: true,
     stateMenuPeople: 4,
@@ -223,7 +225,7 @@ export function selectCharacters(index, state, settings = {}) {
             result.unknown.push(person.label);
             continue;
         }
-        if (counted >= cfg.maxPeople) {
+        if (cfg.maxPeople > 0 && counted >= cfg.maxPeople) {
             result.people.push({ label: person.label, source: person.source, skipped: 'over the people-per-turn limit', entries: [] });
             continue;
         }
@@ -315,7 +317,7 @@ export function selectCharacters(index, state, settings = {}) {
     if (cfg.mentionEntries) {
         let mentions = 0;
         for (const name of findMentions(index, state.recentText ?? '')) {
-            if (mentions >= cfg.maxMentions) break;
+            if (cfg.maxMentions > 0 && mentions >= cfg.maxMentions) break;
             if (claimed.has(norm(name))) continue;
             claimed.add(norm(name));
             const brief = entriesFor([name]).filter(e => e.kind === 'm' && !presentUids.has(e.uid) && has(e.def | e.prim, eraIdx)).sort(byPriority)[0];

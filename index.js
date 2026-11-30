@@ -20,7 +20,7 @@ const MODULE = 'mha_story_router';
 const LOG = '[MHA Story Router]';
 const SCENE_BASE_ORDER = 210;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
-const SETTINGS_VERSION = 2;
+const SETTINGS_VERSION = 3;
 const FRESH_MS = 120000;
 
 /** @type {Map<string, {index: ReturnType<typeof buildIndex>, count: number}>} */
@@ -57,6 +57,13 @@ function settings() {
     if ((saved.version ?? 1) < 2) {
         // Version 1 defaulted to "balanced"; the default is now the higher-success level.
         if (saved.sensitivity === 'balanced') saved.sensitivity = DEFAULT_SETTINGS.sensitivity;
+    }
+    if ((saved.version ?? 1) < 3) {
+        // Versions 1 and 2 capped a turn at 8 people, 4 short entries for people mentioned and 4 Quirks, which
+        // buried people in a full room. The defaults are now "everyone"; a limit someone chose is kept.
+        if (saved.maxPeople === 8) saved.maxPeople = CHARACTER_DEFAULTS.maxPeople;
+        if (saved.maxMentions === 4) saved.maxMentions = CHARACTER_DEFAULTS.maxMentions;
+        if (saved.maxQuirks === 4) saved.maxQuirks = WORLD_DEFAULTS.maxQuirks;
     }
     if (saved.version !== SETTINGS_VERSION) {
         saved.version = SETTINGS_VERSION;
@@ -484,10 +491,12 @@ const PANEL_HTML = `
         <input id="mha_router_chars" type="checkbox">
         <span>Route the characters lorebook</span>
       </label>
-      <small class="mha-router-hint">People in the scene get the portrait for the current era and the state the bot assigned. People only talked about get their short entry.</small>
+      <small class="mha-router-hint">People in the scene get the portrait for the current era and the state the bot assigned. People only talked about get their short entry. A limit of 0 means everyone.</small>
       <div class="mha-router-grid">
-        <label for="mha_router_people">People per turn</label>
-        <input id="mha_router_people" class="text_pole" type="number" min="1" max="20" step="1">
+        <label for="mha_router_people">People per turn (0 = everyone)</label>
+        <input id="mha_router_people" class="text_pole" type="number" min="0" max="60" step="1">
+        <label for="mha_router_mention_max">Short entries per turn (0 = everyone)</label>
+        <input id="mha_router_mention_max" class="text_pole" type="number" min="0" max="60" step="1">
       </div>
       <label class="checkbox_label" for="mha_router_named">
         <input id="mha_router_named" type="checkbox">
@@ -510,8 +519,10 @@ const PANEL_HTML = `
       </label>
       <small class="mha-router-hint">Loads the place the HUD names, the Quirks of the people in the scene, and whatever else is named, for the current era. Situation entries describe one particular moment and are matched by wording.</small>
       <div class="mha-router-grid">
-        <label for="mha_router_world_max">Topic entries per turn</label>
+        <label for="mha_router_world_max">Named entries per turn</label>
         <input id="mha_router_world_max" class="text_pole" type="number" min="0" max="30" step="1">
+        <label for="mha_router_world_quirks">Quirks of people in the scene (0 = everyone)</label>
+        <input id="mha_router_world_quirks" class="text_pole" type="number" min="0" max="60" step="1">
         <label for="mha_router_world_sit">Situation entries per turn</label>
         <input id="mha_router_world_sit" class="text_pole" type="number" min="0" max="6" step="1">
       </div>
@@ -743,7 +754,9 @@ function bindPanel() {
     $('#mha_router_menu_depth').val(cfg.menuDepth).on('change', function () { cfg.menuDepth = clamp(this.value, 0, 6, DEFAULT_SETTINGS.menuDepth); this.value = cfg.menuDepth; save(); rescan(); });
     $('#mha_router_notify').prop('checked', cfg.notify).on('change', function () { cfg.notify = this.checked; save(); });
     $('#mha_router_chars').prop('checked', cfg.routeCharacters).on('change', function () { cfg.routeCharacters = this.checked; save(); rescan(); });
-    $('#mha_router_people').val(cfg.maxPeople).on('change', function () { cfg.maxPeople = clamp(this.value, 1, 20, CHARACTER_DEFAULTS.maxPeople); this.value = cfg.maxPeople; save(); rescan(); });
+    $('#mha_router_people').val(cfg.maxPeople).on('change', function () { cfg.maxPeople = clamp(this.value, 0, 60, CHARACTER_DEFAULTS.maxPeople); this.value = cfg.maxPeople; save(); rescan(); });
+    $('#mha_router_mention_max').val(cfg.maxMentions).on('change', function () { cfg.maxMentions = clamp(this.value, 0, 60, CHARACTER_DEFAULTS.maxMentions); this.value = cfg.maxMentions; save(); rescan(); });
+    $('#mha_router_world_quirks').val(cfg.maxQuirks).on('change', function () { cfg.maxQuirks = clamp(this.value, 0, 60, WORLD_DEFAULTS.maxQuirks); this.value = cfg.maxQuirks; save(); rescan(); });
     $('#mha_router_mentions').prop('checked', cfg.mentionEntries).on('change', function () { cfg.mentionEntries = this.checked; save(); rescan(); });
     $('#mha_router_states').prop('checked', cfg.stateMenu).on('change', function () { cfg.stateMenu = this.checked; save(); rescan(); });
     $('#mha_router_named').prop('checked', cfg.namedCountsAsPresent).on('change', function () { cfg.namedCountsAsPresent = this.checked; save(); rescan(); });
