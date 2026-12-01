@@ -34,6 +34,33 @@ const SITUATION_ERA = 'WORLD';
 const placeCache = new Map();
 /** A situation entry is extra colour, so it has to match clearly before it is used. */
 const SITUATION_MIN_SCORE = 35;
+/**
+ * The full text of each world book's dated entries, as last scanned, by entry number. The status panel is also
+ * redrawn between scans, and needs it to say how much of the chosen entries is dated later than the period.
+ * @type {Map<string, Map<number, string>>}
+ */
+const datedText = new Map();
+
+/** How much of the chosen world entries is dated later than the story's period, and so left out of what is sent. */
+function countLater(decision, cfg) {
+    const later = { lines: 0, entries: 0 };
+    const period = cfg.hideLater ? periodNumber(decision.state?.era) : null;
+    if (period === null) return later;
+    for (const { world, result } of decision.atlas ?? []) {
+        const texts = datedText.get(world);
+        if (!texts || !result.active) continue;
+        for (const p of result.picks) {
+            const text = texts.get(p.uid);
+            if (text === undefined) continue;
+            const hidden = hideLaterLines(text, period).hidden;
+            if (!hidden) continue;
+            p.hidden = hidden;
+            later.lines += hidden;
+            later.entries++;
+        }
+    }
+    return later;
+}
 /** @type {Map<string, {count: number, kind: string, index: any, source: string, loaded: string}>} What each active lorebook is, and its rules */
 const bookInfo = new Map();
 /** The generation currently in flight, so the scan can use exactly the messages SillyTavern will send. */
@@ -276,6 +303,7 @@ function preview() {
     if (cfg.enabled && worlds.story.some(w => !indexCache.has(w))) return false;
     if (cfg.routeWorld && worlds.world.some(w => !situationCache.has(w))) return false;
     lastDecision = decide(worlds);
+    lastDecision.later = countLater(lastDecision, cfg);
     applyMenu(lastDecision);
     renderStatus();
     renderChatControls();
@@ -341,6 +369,10 @@ function onEntriesLoaded(lists) {
             getPlaceIndex(world, byWorld.get(world));
         }
     }
+    // Remember the full text of the dated world entries before anything is cut from the copies below.
+    for (const world of worlds.world) {
+        datedText.set(world, new Map(byWorld.get(world).filter(e => e.extensions?.mha_router?.dated === true).map(e => [e.uid, String(e.content ?? '')])));
+    }
     const decision = decide(worlds);
 
     // Story: chosen entries stay, reference pages keep their own keys, the rest leave the scan.
@@ -369,7 +401,7 @@ function onEntriesLoaded(lists) {
     // World entries written for several periods ("dated" in their rule) lose what is dated later than now. The
     // entries in these lists are SillyTavern's copies for this scan, so the lorebook itself stays as it is.
     const period = cfg.hideLater ? periodNumber(decision.state?.era) : null;
-    const later = { lines: 0, entries: 0 };
+    const later = countLater(decision, cfg);
     for (const list of allLists) {
         let write = 0;
         for (let read = 0; read < list.length; read++) {
@@ -411,9 +443,6 @@ function onEntriesLoaded(lists) {
                     if (cut.hidden) {
                         e.content = cut.text;
                         pick.chars = cut.text.length;
-                        pick.hidden = cut.hidden;
-                        later.lines += cut.hidden;
-                        later.entries++;
                     }
                 }
                 list[write++] = e;
@@ -1016,7 +1045,7 @@ jQuery(() => {
                 applyMenu(null);
             }
         });
-        eventSource.on(eventTypes.WORLDINFO_UPDATED, name => { indexCache.delete(name); situationCache.delete(name); placeCache.delete(name); bookInfo.delete(name); });
+        eventSource.on(eventTypes.WORLDINFO_UPDATED, name => { indexCache.delete(name); situationCache.delete(name); placeCache.delete(name); bookInfo.delete(name); datedText.delete(name); });
         // A menu built for one chat must not reach another: it is rebuilt by the next scan of an MHA chat.
         eventSource.on(eventTypes.CHAT_CHANGED, () => { generation = null; applyMenu(null); setTimeout(renderChatControls, 0); });
 
