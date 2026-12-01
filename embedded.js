@@ -136,6 +136,9 @@ export function worldFactsFromEntries(entries) {
         if (fact.k === 'r') {
             fact.q = list(r.cues);
             fact.m = Number(r.min ?? 3);
+            // Signs that settle it alone, and the pool the card is counted in ("theory" for background cards).
+            if (r.strong) fact.qs = list(r.strong);
+            if (r.pool) fact.g = String(r.pool);
         }
         if (r.owner) fact.w = list(Array.isArray(r.owner) ? r.owner : [r.owner]);
         // Tiered places: zoom level, the place this one lies inside, and whether its name needs that parent.

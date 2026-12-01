@@ -23,6 +23,9 @@ export const WORLD_DEFAULTS = Object.freeze({
     maxQuirks: 0,
     // Upper limit on rule cards (how fights, injuries, arrests and the like work), loaded by what is happening.
     maxRules: 2,
+    // Upper limit on background cards (how Quirks work in general), which are rule cards filed in the "theory"
+    // pool. They are counted apart so that a fight never pushes them out, nor they a fight.
+    maxTheory: 2,
     maxSituations: 2,
     // A place the scene is in brings the places it lies inside with it: this many levels up.
     maxAncestors: 3,
@@ -74,6 +77,10 @@ export function buildWorldIndex(facts) {
         // Rule cards: signs of the situation, and how many separate ones have to show before the card loads.
         cues: compileCues(f.q),
         minCues: Number(f.m ?? 3),
+        // Signs that settle it alone ("Quirk factor" for the page about the Quirk factor), and the pool the card
+        // is counted in: none for a situation card, "theory" for background on how Quirks work.
+        strong: compileCues(f.qs),
+        pool: String(f.g ?? ''),
     }));
     const byUid = new Map(entries.map(e => [e.uid, e]));
     const byTerm = new Map();
@@ -300,15 +307,37 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     // Rule cards say how something works in this world: a fight, an injury, an arrest, a rescue. Nobody names
     // such things in a scene, so a card is loaded by what is happening, read from your newest message and the
     // bot's latest reply. It needs several separate signs, and only the best-matched few are taken.
+    //
+    // Background cards (the "theory" pool: how Quirks work in general) are found the same way and counted apart.
+    // A card may also name signs that settle it alone, where one phrase says it all ("Quirk factor").
     let called = [];
-    if (cfg.maxRules > 0 && index.rules?.length) {
+    if ((cfg.maxRules > 0 || cfg.maxTheory > 0) && index.rules?.length) {
         const now = [state.userText, state.botText].join(' \n ').replace(/[’`]/g, '\'');
+        const situation = [];
+        const theory = [];
         for (const e of index.rules) {
-            if (!has(e.def, eraIdx)) continue;
+            const background = e.pool === 'theory';
+            if (!((background ? cfg.maxTheory : cfg.maxRules) > 0) || !has(e.def, eraIdx)) continue;
+            const strong = e.strong.filter(c => c.re.test(now)).map(c => c.cue);
             const hits = e.cues.filter(c => c.re.test(now)).map(c => c.cue);
-            if (hits.length >= e.minCues) called.push({ entry: e, score: 1.5, term: hits.slice(0, 5).join(', '), reason: 'the scene calls for it', hits: hits.length });
+            if (!strong.length && hits.length < e.minCues) continue;
+            const signs = [...new Set([...strong, ...hits])];
+            (background ? theory : situation).push({
+                entry: e,
+                score: background ? 1.4 : 1.5,
+                term: signs.slice(0, 5).join(', '),
+                reason: background ? 'background the scene touches on' : 'the scene calls for it',
+                hits: hits.length,
+                // How far past its own bar the card is: a sign that settles it alone counts as the whole bar.
+                margin: (hits.length + strong.length * Math.max(1, e.minCues)) / Math.max(1, e.minCues),
+            });
         }
-        called = called.sort((a, b) => b.hits - a.hits || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid).slice(0, cfg.maxRules);
+        const tail = (a, b) => b.entry.order - a.entry.order || a.entry.uid - b.entry.uid;
+        called = [
+            ...situation.sort((a, b) => b.hits - a.hits || tail(a, b)).slice(0, Math.max(0, cfg.maxRules)),
+            // Background cards have bars of different heights, so they are ranked by how far past the bar they are.
+            ...theory.sort((a, b) => b.margin - a.margin || b.hits - a.hits || tail(a, b)).slice(0, Math.max(0, cfg.maxTheory)),
+        ];
     }
 
     // An entry that is someone's Quirk and was also named is listed once, as the Quirk.

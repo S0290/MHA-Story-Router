@@ -517,7 +517,7 @@ const PANEL_HTML = `
         <input id="mha_router_world" type="checkbox">
         <span>Route the world lorebook</span>
       </label>
-      <small class="mha-router-hint">Loads the place the HUD names, the Quirks of the people in the scene, and whatever else is named, for the current era. Situation entries describe one particular moment and are matched by wording. Rule cards say how fights, injuries, arrests and the like work, and load when the scene shows several signs of one.</small>
+      <small class="mha-router-hint">Loads the place the HUD names, the Quirks of the people in the scene, and whatever else is named, for the current era. Situation entries describe one particular moment and are matched by wording. Rule cards say how fights, injuries, arrests and the like work, and load when the scene shows several signs of one. Quirk theory cards (types, limits, awakening and so on) load the same way and are counted apart.</small>
       <div class="mha-router-grid">
         <label for="mha_router_world_max">Named entries per turn</label>
         <input id="mha_router_world_max" class="text_pole" type="number" min="0" max="30" step="1">
@@ -527,6 +527,8 @@ const PANEL_HTML = `
         <input id="mha_router_world_sit" class="text_pole" type="number" min="0" max="6" step="1">
         <label for="mha_router_world_rules">Rule cards per turn (0 = off)</label>
         <input id="mha_router_world_rules" class="text_pole" type="number" min="0" max="6" step="1">
+        <label for="mha_router_world_theory">Quirk theory cards per turn (0 = off)</label>
+        <input id="mha_router_world_theory" class="text_pole" type="number" min="0" max="6" step="1">
       </div>
 
       <hr>
@@ -766,6 +768,7 @@ function bindPanel() {
     $('#mha_router_world_max').val(cfg.maxWorld).on('change', function () { cfg.maxWorld = clamp(this.value, 0, 30, WORLD_DEFAULTS.maxWorld); this.value = cfg.maxWorld; save(); rescan(); });
     $('#mha_router_world_sit').val(cfg.maxSituations).on('change', function () { cfg.maxSituations = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxSituations); this.value = cfg.maxSituations; save(); rescan(); });
     $('#mha_router_world_rules').val(cfg.maxRules).on('change', function () { cfg.maxRules = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxRules); this.value = cfg.maxRules; save(); rescan(); });
+    $('#mha_router_world_theory').val(cfg.maxTheory).on('change', function () { cfg.maxTheory = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxTheory); this.value = cfg.maxTheory; save(); rescan(); });
 
     $('#mha_router_era').on('change', function () {
         const raw = String(this.value).trim();

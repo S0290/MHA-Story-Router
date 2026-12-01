@@ -173,6 +173,15 @@ newest message and the bot's latest reply only. The two best-matched cards are l
 named entries. How often a card loads depends on the book's lists of signs and on how long the replies are: with
 the tiered world book and replies of about 500 words, a card loads on roughly three turns in four.
 
+**Quirk theory cards** are rule cards about how Quirks work in general: types, limits and costs, manifestation
+and awakening, the Quirk factor, how Quirks meet, suppression and loss, copied and stolen Quirks, training. A
+rule that also says `"pool": "theory"` is counted apart from the other rule cards (two per turn by default), so
+a fight never pushes the background out and the background never pushes out the fight card. Any rule card can
+also list signs that settle it alone (`"strong": ["quirk factor*"]`): one of those loads the card whatever the
+count. With the tiered world book a theory card loads on about four turns in ten, most often the one on limits
+and costs. An extension older than 1.10.0 ignores `pool` and `strong`: the cards still load, sharing the two
+places of the ordinary rule cards.
+
 **Situation entries** (what someone knows or how something works at one particular moment; 1,500 of them) have
 keys that never fire in play. They are matched by wording, the same way story scenes are, held to the eras their
 keys name, and have to match clearly. At most two are added per turn.
@@ -224,6 +233,7 @@ before.
 | Quirks of people in the scene | Upper limit on the Quirk entries the people in the scene bring with them. 0 (default) means one for everyone. They do not count towards the limit above. |
 | Situation entries per turn | Upper limit on situation entries (default 2). Zero switches them off. |
 | Rule cards per turn | Upper limit on rule cards loaded from signs in the scene (default 2). Zero switches them off. |
+| Quirk theory cards per turn | Upper limit on Quirk theory cards, counted apart from the rule cards (default 2). Zero switches them off. |
 | Show what was picked on each reply | A small notice listing the chosen scenes and people. |
 
 Matching levels, measured on the story book (4,521 entries) and 52 turns from real play:
