@@ -11,7 +11,7 @@
  *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, select, rankScenes, searchTitles, normalizeEra } from './core.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, select, rankScenes, searchTitles, normalizeEra } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook } from './world.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
@@ -168,6 +168,18 @@ function currentMessages() {
 }
 
 /**
+ * Every message of the chat, hidden ones included: where the story has been, as opposed to what is being read
+ * for the next reply. Used to see how far the bot has taken the story in the current era.
+ */
+function wholeChat() {
+    let messages = (ctx().chat ?? []).filter(m => m && typeof m === 'object');
+    const fresh = generation && Date.now() - generation.at < FRESH_MS;
+    // On a swipe the reply being replaced does not count: it is about to be discarded.
+    if (fresh && generation.type === 'swipe' && messages.length && !messages[messages.length - 1].is_user) messages = messages.slice(0, -1);
+    return messages;
+}
+
+/**
  * Decides what fits the current moment in each MHA book.
  * @param {{story: string[], characters: string[], world: string[]}} worlds Names of the active books of each kind
  */
@@ -186,7 +198,9 @@ function decide(worlds) {
         for (const world of worlds.story) {
             const cached = indexCache.get(world);
             if (!cached) continue;
-            const result = select(cached.index, state, cfg, prefs);
+            // How far the bot has taken the story in this era, so that scenes from well past it stay out.
+            const progress = cfg.sceneMenu && cfg.holdAhead ? readProgress(wholeChat(), era) : null;
+            const result = select(cached.index, state, cfg, { ...prefs, progress });
             // Two copies of the story book active at once would inject every scene twice: the first book wins.
             result.picks = result.picks.filter(p => !seenIds.has(p.id));
             for (const p of result.picks) seenIds.add(p.id);
@@ -485,6 +499,15 @@ const PANEL_HTML = `
         <label for="mha_router_menu_depth">Menu position (messages from the end)</label>
         <input id="mha_router_menu_depth" class="text_pole" type="number" min="0" max="6" step="1">
       </div>
+      <label class="checkbox_label" for="mha_router_hold_ahead">
+        <input id="mha_router_hold_ahead" type="checkbox">
+        <span>Hold back scenes from chapters the story has not reached</span>
+      </label>
+      <small class="mha-router-hint">The furthest chapter the bot has named in this era counts as where the story is. Scenes found by wording from further on than the leeway below stay out, so the bot is not shown how an arc ends while it is beginning. Needs the scene menu.</small>
+      <div class="mha-router-grid">
+        <label for="mha_router_ahead_chapters">Chapters of leeway</label>
+        <input id="mha_router_ahead_chapters" class="text_pole" type="number" min="0" max="20" step="1">
+      </div>
 
       <hr>
       <label class="checkbox_label" for="mha_router_chars">
@@ -609,8 +632,22 @@ function renderChatControls() {
     }
 }
 
-/** One line on what the bot answered to the scene menu. */
+/** Where the chapter guard puts the story, and what it kept out this turn. */
+function progressText(result) {
+    const p = result.progress;
+    if (!p) return '';
+    const where = p.named ? `the story has reached chapter ${p.chapter}` : `the bot has named no scene in ${result.era} yet, so the story counts as at its start (chapter ${p.chapter})`;
+    const held = p.heldBack ? ` ${p.heldBack} ${p.heldBack === 1 ? 'scene' : 'scenes'} from later chapters held back.` : '';
+    return ` Chapter guard: ${where}; scenes found by wording load up to chapter ${p.limit}.${held}`;
+}
+
+/** What the bot answered to the scene menu, and where that puts the story. */
 function choiceText(result) {
+    const line = choiceLine(result);
+    return line ? line + progressText(result) : line;
+}
+
+function choiceLine(result) {
     const c = result.choice;
     if (!c) return '';
     if (c.status === 'chosen') {
@@ -756,6 +793,8 @@ function bindPanel() {
     $('#mha_router_menu_others').val(cfg.menuOthers).on('change', function () { cfg.menuOthers = clamp(this.value, 0, 12, DEFAULT_SETTINGS.menuOthers); this.value = cfg.menuOthers; save(); rescan(); });
     $('#mha_router_menu_load').val(cfg.chosenLookahead).on('change', function () { cfg.chosenLookahead = clamp(this.value, 0, 3, DEFAULT_SETTINGS.chosenLookahead); this.value = cfg.chosenLookahead; save(); rescan(); });
     $('#mha_router_menu_depth').val(cfg.menuDepth).on('change', function () { cfg.menuDepth = clamp(this.value, 0, 6, DEFAULT_SETTINGS.menuDepth); this.value = cfg.menuDepth; save(); rescan(); });
+    $('#mha_router_hold_ahead').prop('checked', cfg.holdAhead).on('change', function () { cfg.holdAhead = this.checked; save(); rescan(); });
+    $('#mha_router_ahead_chapters').val(cfg.aheadChapters).on('change', function () { cfg.aheadChapters = clamp(this.value, 0, 20, DEFAULT_SETTINGS.aheadChapters); this.value = cfg.aheadChapters; save(); rescan(); });
     $('#mha_router_notify').prop('checked', cfg.notify).on('change', function () { cfg.notify = this.checked; save(); });
     $('#mha_router_chars').prop('checked', cfg.routeCharacters).on('change', function () { cfg.routeCharacters = this.checked; save(); rescan(); });
     $('#mha_router_people').val(cfg.maxPeople).on('change', function () { cfg.maxPeople = clamp(this.value, 0, 60, CHARACTER_DEFAULTS.maxPeople); this.value = cfg.maxPeople; save(); rescan(); });

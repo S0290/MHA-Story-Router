@@ -86,6 +86,15 @@ and on the next turn the router loads that scene.
 - **A named scene** is loaded as it stands, with the beat after it in the same chapter, so the story can move on
   without waiting a turn for the entry. Scenes matched by wording still come along, except later beats of that
   chapter: those stay out until the conversation clearly reaches them.
+- **The chapter guard.** Wording cannot tell how far the story has got inside an era: a scene from the end of an
+  arc names the same people and places as one from its start, so "Looking back on the completed operation" could
+  load while the operation was beginning. The furthest chapter the bot has named in the current era therefore
+  counts as where the story is, read from every routing comment in the chat. A scene found by wording loads only
+  up to one chapter past it (the leeway is a setting, because chapters inside an arc often run side by side).
+  A scene the HUD's own scene line describes is let through, and the bot can always name a later scene from the
+  menu, which moves the story on. Before the bot has named anything in a new era, the era counts as just begun.
+  In a chat where the bot has never written a `Scene` field, the guard does nothing. In the test chat it kept out
+  17 scenes from later chapters over 26 turns and changed nothing else.
 - **`Scene=none`** means the bot considers the scene original. Only a very clear wording match still loads.
 - **No `Scene` field** (the bot ignored the menu, or the reply was cut short): everything works as it did without
   the menu. A choice carries over for two replies that have no routing comment.
@@ -222,6 +231,8 @@ before.
 | Other candidates listed | How many wording matches the menu lists besides those (default 4). |
 | Beats loaded after the bot's scene | How many following beats of the chapter are loaded with the scene the bot named (default 1). |
 | Menu position | How many messages from the end of the chat the note is placed (default 1: just before your newest message). |
+| Hold back scenes from chapters the story has not reached | The chapter guard (default on). Off returns to loading any scene of the era that matches by wording. |
+| Chapters of leeway | How many chapters past the furthest one the bot has named may still load by wording (default 1). |
 | Route the characters lorebook | Off returns the characters book to its own keys. |
 | People per turn | Upper limit on people who get full entries. 0 (default) means everyone in the scene. With a limit, Cast order decides who comes first. |
 | Short entries per turn | Upper limit on short entries for people who are only talked about. 0 (default) means everyone mentioned. |

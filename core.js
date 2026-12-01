@@ -24,6 +24,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
     menuOthers: 4,
     menuDepth: 1,
     chosenLookahead: 1,
+    // Chapter guard: a scene found by wording stays out while it lies more than this many chapters past the
+    // furthest chapter the bot has named in the current era. It needs the scene menu, which is how the bot names.
+    holdAhead: true,
+    aheadChapters: 1,
 });
 
 /** Thresholds a scene has to clear before it is injected. */
@@ -303,6 +307,35 @@ export function parseSceneChoice(rest) {
     const code = /(\d{1,2})\s*[.:·]\s*(\d{1,2})(?!\d)/.exec(raw);
     if (code) return { raw, code: `${pad2(code[1])}.${pad2(code[2])}`, none: false };
     return { raw, code: null, none: /^(?:none|no|null|n\/?a|original|free\s*play|off[- ]?canon|[-—]*)$/i.test(raw) };
+}
+
+/**
+ * How far the bot has taken the story inside an era, read from every routing comment in the chat: the highest
+ * chapter it has named with a Scene code. Scenes it named in other eras do not count.
+ * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
+ * @param {string|null} era The current era
+ * @returns {{chapter: number, code: string|null, named: number}|null} null when no routing comment in the chat
+ *   has a Scene field, which means the bot is not using the scene menu and nothing can be said about progress
+ */
+export function readProgress(messages, era) {
+    let chapter = 0, code = null, named = 0, usesMenu = false;
+    for (const m of messages ?? []) {
+        if (!m || m.is_user) continue;
+        const mes = String(m.mes ?? '');
+        if (!mes.includes('MHA_CURRENT')) continue;
+        const current = lastMatch(RE_CURRENT, mes);
+        const choice = current ? parseSceneChoice(current[2]) : null;
+        if (!choice) continue;
+        usesMenu = true;
+        if (!choice.code || normalizeEra(current[1]) !== era) continue;
+        named++;
+        const ch = Number(choice.code.split('.')[0]);
+        if (ch > chapter) {
+            chapter = ch;
+            code = choice.code;
+        }
+    }
+    return usesMenu ? { chapter, code, named } : null;
 }
 
 function splitSceneLine(value) {
@@ -799,7 +832,8 @@ function buildMenu(eraIndex, era, choice, scored, cfg) {
  * @param {ReturnType<typeof buildIndex>} index
  * @param {ReturnType<typeof readState>} state
  * @param {Partial<typeof DEFAULT_SETTINGS>} [settings]
- * @param {{eraOverride?: string|null, pins?: number[], branches?: string[]}} [prefs] Per-chat choices
+ * @param {{eraOverride?: string|null, pins?: number[], branches?: string[], progress?: ReturnType<typeof readProgress>}} [prefs]
+ *   Per-chat choices, and how far the bot has taken the story in this era (see readProgress)
  */
 export function select(index, state, settings = {}, prefs = {}) {
     const cfg = { ...DEFAULT_SETTINGS, ...settings };
@@ -848,6 +882,24 @@ export function select(index, state, settings = {}, prefs = {}) {
             && x.combined <= anchorScore * AHEAD_MARGIN;
         result.choice.heldBack = passing.filter(ahead).length;
         passing = passing.filter(x => x.doc !== anchor && !ahead(x));
+    }
+
+    // Chapter guard. Wording cannot tell how far the story has got inside an era: a scene from the end of an arc
+    // names the same people and places as one from its start. Once the bot uses the scene menu, the furthest
+    // chapter it has named is where the story is, and scenes found by wording from well past that stay out.
+    // A scene the HUD's own scene line describes is let through, and the bot can always name a later scene
+    // from the menu, which moves the story on.
+    const progress = cfg.sceneMenu && cfg.holdAhead && eraIndex ? (prefs.progress ?? null) : null;
+    if (progress) {
+        const chapters = [...new Set(eraIndex.ordered.map(d => d.chapter))].sort((a, b) => a - b);
+        const named = Math.max(Number(progress.chapter) || 0, anchor ? anchor.chapter : 0);
+        // A chapter number the era does not have counts as the nearest one below it. Nothing named yet in this
+        // era means the era has only just begun.
+        const reached = chapters.filter(c => c <= named).pop() ?? chapters[0] ?? 0;
+        const limit = reached + Math.max(0, Math.round(Number(cfg.aheadChapters)) || 0);
+        const tooFar = x => !x.isNeighbour && !x.viaLine && x.doc.era === era && x.doc.chapter > limit;
+        result.progress = { chapter: reached, limit, named: named > 0, heldBack: passing.filter(tooFar).length };
+        passing = passing.filter(x => !tooFar(x));
     }
     const top = passing[0];
     const best = top?.combined ?? 0;
