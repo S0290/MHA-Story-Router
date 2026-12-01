@@ -95,6 +95,10 @@ and on the next turn the router loads that scene.
   menu, which moves the story on. Before the bot has named anything in a new era, the era counts as just begun.
   In a chat where the bot has never written a `Scene` field, the guard does nothing. In the test chat it kept out
   17 scenes from later chapters over 26 turns and changed nothing else.
+  The world book's situation entries (notes about one particular moment) are held back the same way when the
+  book says which chapter a note belongs to: a rule with `"chapters": {"MHA-16": 8}` stays out in MHA-16 until
+  the story is within reach of chapter 8. In the same test chat 10 of the 41 notes that loaded came from later
+  chapters. A note without that field loads as before.
 - **`Scene=none`** means the bot considers the scene original. Only a very clear wording match still loads.
 - **No `Scene` field** (the bot ignored the menu, or the reply was cut short): everything works as it did without
   the menu. A choice carries over for two replies that have no routing comment.

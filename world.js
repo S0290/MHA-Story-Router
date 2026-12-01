@@ -81,6 +81,8 @@ export function buildWorldIndex(facts) {
         // is counted in: none for a situation card, "theory" for background on how Quirks work.
         strong: compileCues(f.qs),
         pool: String(f.g ?? ''),
+        // Moment notes: the story chapter the note belongs to, by era ({ "MHA-16": 8 }), where one was found.
+        chapters: f.ch ?? null,
     }));
     const byUid = new Map(entries.map(e => [e.uid, e]));
     const byTerm = new Map();

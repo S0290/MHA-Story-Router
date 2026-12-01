@@ -234,9 +234,14 @@ function decide(worlds) {
             const result = selectWorld(rules, routed, cfg, { presentPeople: cast?.presentPeople ?? [], places: placeCache.get(world)?.index });
             const situations = situationCache.get(world)?.index;
             if (result.active && situations && cfg.maxSituations > 0) {
-                const fits = rankScenes(situations, SITUATION_ERA, state, { ...cfg, neighbourEras: false })
-                    .filter(x => x.passes && x.combined >= SITUATION_MIN_SCORE && ((rules.byUid.get(x.doc.uid).def >> BigInt(eraIdx)) & 1n) === 1n)
-                    .slice(0, cfg.maxSituations);
+                const matching = rankScenes(situations, SITUATION_ERA, state, { ...cfg, neighbourEras: false })
+                    .filter(x => x.passes && x.combined >= SITUATION_MIN_SCORE && ((rules.byUid.get(x.doc.uid).def >> BigInt(eraIdx)) & 1n) === 1n);
+                // The chapter guard covers moment notes too: a note that belongs to a chapter the story has not
+                // reached stays out, as a story scene would. Notes with no known chapter are not affected.
+                const progress = cfg.holdAhead ? books.find(b => b.result?.progress)?.result.progress : null;
+                const tooFar = x => { const ch = rules.byUid.get(x.doc.uid).chapters?.[era]; return !!progress && ch !== undefined && ch > progress.limit; };
+                if (progress) progress.heldNotes = matching.slice(0, cfg.maxSituations).filter(tooFar).length;
+                const fits = matching.filter(x => !tooFar(x)).slice(0, cfg.maxSituations);
                 for (const x of fits) {
                     result.picks.push({ uid: x.doc.uid, title: x.doc.title, chars: x.doc.chars, reason: 'matches the moment', score: x.combined, hits: x.hits.map(t => situations.labels.get(t) ?? t) });
                 }
@@ -638,7 +643,8 @@ function progressText(result) {
     if (!p) return '';
     const where = p.named ? `the story has reached chapter ${p.chapter}` : `the bot has named no scene in ${result.era} yet, so the story counts as at its start (chapter ${p.chapter})`;
     const held = p.heldBack ? ` ${p.heldBack} ${p.heldBack === 1 ? 'scene' : 'scenes'} from later chapters held back.` : '';
-    return ` Chapter guard: ${where}; scenes found by wording load up to chapter ${p.limit}.${held}`;
+    const notes = p.heldNotes ? ` ${p.heldNotes} moment ${p.heldNotes === 1 ? 'note' : 'notes'} of the world book held back with them.` : '';
+    return ` Chapter guard: ${where}; scenes found by wording load up to chapter ${p.limit}.${held}${notes}`;
 }
 
 /** What the bot answered to the scene menu, and where that puts the story. */

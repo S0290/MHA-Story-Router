@@ -132,6 +132,8 @@ export function worldFactsFromEntries(entries) {
             p: '0',
         };
         if (fact.k === 't') fact.n = list(r.terms);
+        // Moment notes: the story chapter the note belongs to, per era, so the chapter guard can hold it back.
+        if (fact.k === 's' && r.chapters && typeof r.chapters === 'object') fact.ch = r.chapters;
         // Rule cards: the signs of the situation they are about, and how many of them have to be present.
         if (fact.k === 'r') {
             fact.q = list(r.cues);
