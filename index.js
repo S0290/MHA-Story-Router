@@ -13,7 +13,7 @@
  */
 import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, select, rankScenes, searchTitles, normalizeEra } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook } from './characters.js';
-import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf } from './world.js';
+import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf, hideLaterLines, periodNumber } from './world.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 
 const MODULE = 'mha_story_router';
@@ -366,6 +366,10 @@ function onEntriesLoaded(lists) {
     }
 
     const removed = { story: 0, characters: 0, world: 0 };
+    // World entries written for several periods ("dated" in their rule) lose what is dated later than now. The
+    // entries in these lists are SillyTavern's copies for this scan, so the lorebook itself stays as it is.
+    const period = cfg.hideLater ? periodNumber(decision.state?.era) : null;
+    const later = { lines: 0, entries: 0 };
     for (const list of allLists) {
         let write = 0;
         for (let read = 0; read < list.length; read++) {
@@ -402,6 +406,16 @@ function onEntriesLoaded(lists) {
                     continue;
                 }
                 switchOn(e);
+                if (table.counter === 'world' && period !== null && e.extensions?.mha_router?.dated === true) {
+                    const cut = hideLaterLines(e.content, period);
+                    if (cut.hidden) {
+                        e.content = cut.text;
+                        pick.chars = cut.text.length;
+                        pick.hidden = cut.hidden;
+                        later.lines += cut.hidden;
+                        later.entries++;
+                    }
+                }
                 list[write++] = e;
                 continue;
             }
@@ -410,7 +424,7 @@ function onEntriesLoaded(lists) {
         list.length = write;
     }
 
-    lastDecision = { ...decision, removed };
+    lastDecision = { ...decision, removed, later };
     applyMenu(lastDecision);
     renderStatus();
     renderChatControls();
@@ -559,6 +573,10 @@ const PANEL_HTML = `
         <label for="mha_router_world_theory">Quirk theory cards per turn (0 = off)</label>
         <input id="mha_router_world_theory" class="text_pole" type="number" min="0" max="6" step="1">
       </div>
+      <label class="checkbox_label" for="mha_router_hide_later" title="An entry written for several periods marks later developments with a period code, such as (MHA-22). With this on, those lines are left out until the story reaches that period. The lorebook itself is not changed.">
+        <input id="mha_router_hide_later" type="checkbox">
+        <span>Leave out lines dated later than the current period</span>
+      </label>
 
       <hr>
       <label class="checkbox_label" for="mha_router_notify">
@@ -766,6 +784,7 @@ function renderStatus() {
         }
         if (!result.picks.length) lines.push('<div class="mha-router-dim">Nothing from the world book is in play right now.</div>');
     }
+    if (d.later?.lines) lines.push(`<div class="mha-router-dim">Left out of ${d.later.entries} world ${d.later.entries === 1 ? 'entry' : 'entries'}: ${d.later.lines} ${d.later.lines === 1 ? 'line' : 'lines'} dated later than ${escapeHtml(d.state?.era ?? 'now')}.</div>`);
 
     const left = d.removed === null ? 'Preview' : `Left out of the scan: ${d.removed.story} story, ${d.removed.characters} character and ${d.removed.world} world entries`;
     lines.push(`<div class="mha-router-dim">${left} · decided in ${d.ms.toFixed(0)} ms</div>`);
@@ -816,6 +835,7 @@ function bindPanel() {
     $('#mha_router_world_sit').val(cfg.maxSituations).on('change', function () { cfg.maxSituations = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxSituations); this.value = cfg.maxSituations; save(); rescan(); });
     $('#mha_router_world_rules').val(cfg.maxRules).on('change', function () { cfg.maxRules = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxRules); this.value = cfg.maxRules; save(); rescan(); });
     $('#mha_router_world_theory').val(cfg.maxTheory).on('change', function () { cfg.maxTheory = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxTheory); this.value = cfg.maxTheory; save(); rescan(); });
+    $('#mha_router_hide_later').prop('checked', cfg.hideLater).on('change', function () { cfg.hideLater = this.checked; save(); rescan(); });
 
     $('#mha_router_era').on('change', function () {
         const raw = String(this.value).trim();
@@ -892,6 +912,7 @@ function statusText() {
         }
         parts.push(`${world}:\n${result.picks.map(p => `- [${p.reason}${p.term ? `: ${p.term}` : ''}] ${p.title}`).join('\n') || '- nothing in play'}`);
     }
+    if (d.later?.lines) parts.push(`Left out of ${d.later.entries} world ${d.later.entries === 1 ? 'entry' : 'entries'}: ${d.later.lines} ${d.later.lines === 1 ? 'line' : 'lines'} dated later than ${d.state?.era ?? 'now'}.`);
     return parts.join('\n\n');
 }
 

@@ -204,6 +204,24 @@ found by (`"match": "…"` in its rule): the wording is compared with that text 
 gets sent. It lets a note be rewritten without changing when it loads. An extension older than 1.12.2 ignores
 `match` and compares the entry's own text.
 
+**Lines dated later.** An entry that is valid across several periods marks later developments with a period code:
+`- **Zenith** (MHA-22). He thins himself past the limit…`. Sent as written, that line tells the model in MHA-09 what
+happens in MHA-22. For an entry whose rule says `"dated": true`, the router leaves out what is dated later than
+the period the story is in, and puts it back once the story gets there:
+
+- a bullet whose codes are all later goes whole, with any lines indented under it. To keep a general statement
+  and hide only its later example, put the example on an indented line under the bullet;
+- any other line is cut at its first sentence dated later, and what stands before it stays;
+- a heading that dates its section, `**Armored All Might** (MHA-22)` or `**After the war (MHA-19 to MHA-22)**`,
+  takes the whole section with it, and a heading left with nothing under it goes too;
+- a range counts from its first period, and text without a code is never touched.
+
+A film counts as the point of the main story it is set at, the Vigilantes strands as the very start. The
+lorebook is not changed: this works on the copy of the entry that SillyTavern scans, so the entry reads in full
+in the World Info editor. It only knows what carries a code; a later event written without one is not caught.
+An entry without `"dated": true` is sent as it is. Switch the whole thing off with "Leave out lines dated later
+than the current period" in the panel.
+
 **Tiered places.** A place entry can say where it sits in a hierarchy: world, nation, location, exact spot.
 
 ```json
@@ -254,6 +272,7 @@ before.
 | Situation entries per turn | Upper limit on situation entries (default 2). Zero switches them off. |
 | Rule cards per turn | Upper limit on rule cards loaded from signs in the scene (default 2). Zero switches them off. |
 | Quirk theory cards per turn | Upper limit on Quirk theory cards, counted apart from the rule cards (default 2). Zero switches them off. |
+| Leave out lines dated later than the current period | In world entries marked as dated, hides what carries a later period code until the story reaches it (default on). The status panel says how many lines were left out. |
 | Show what was picked on each reply | A small notice listing the chosen scenes and people. |
 
 Matching levels, measured on the story book (4,521 entries) and 52 turns from real play:
@@ -330,6 +349,8 @@ World book:
 
 - `kind` — `topic` (found by its terms) or `situation` (found by wording, like a story scene; it has no terms)
 - `match` — for a `situation` entry, optional: the text its wording is compared with, in place of the entry's own
+- `dated` — optional, `true`: the entry marks later developments with period codes, and what is dated later than
+  the current period is left out of the text that is sent (see "Lines dated later")
 - `terms` — the names that bring a topic in when the HUD location, your message, the bot's reply or the recent
   messages contain one of them
 - `eras` — when the entry is valid: codes and ranges separated by commas (`MHA-01..MHA-11, MHA-16, MHA-FILM-01`),

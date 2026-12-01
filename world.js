@@ -29,6 +29,9 @@ export const WORLD_DEFAULTS = Object.freeze({
     maxSituations: 2,
     // A place the scene is in brings the places it lies inside with it: this many levels up.
     maxAncestors: 3,
+    // An entry written for several periods marks later developments with a period code. With this on, what is
+    // dated later than the current period is left out of the text that is sent (see hideLaterLines).
+    hideLater: true,
 });
 
 /** Sections of the world book whose entries describe somewhere a scene can be. */
@@ -59,6 +62,122 @@ const SOURCES = [
 export function matchTextOf(entry) {
     const match = entry?.extensions?.mha_router?.match;
     return typeof match === 'string' && match.trim() ? match : String(entry?.content ?? '');
+}
+
+/** Main-story period codes in a piece of text ("MHA-22"). Film and Vigilantes codes do not count. */
+const PERIOD_CODE = /MHA-(\d\d)(?!\d)/g;
+const periodsIn = text => [...String(text).matchAll(PERIOD_CODE)].map(m => Number(m[1]));
+/** Where a film sits in the main story: before the forest camp, around the Joint Training, in the winter work
+ *  studies, before the final war. */
+const FILM_AT = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 15, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
+
+/**
+ * The main-story period an era stands at, as a number ("MHA-16" → 16), for comparing with the period codes written
+ * in an entry. A film counts as the point of the main story it is set at; the Vigilantes strands as the very start.
+ * @param {string|null} era
+ * @returns {number|null} null when the era is unknown
+ */
+export function periodNumber(era) {
+    const m = /^MHA-(\d\d)$/.exec(era ?? '');
+    if (m) return Number(m[1]);
+    if (FILM_AT[era] !== undefined) return FILM_AT[era];
+    if (/^MHA-VIG/.test(era ?? '')) return 0;
+    return null;
+}
+
+/** Splits a line into sentences without breaking after an initial or a title ("Mt. Lady", "U.A.", "No. 2"). */
+function sentencesOf(line) {
+    const out = [];
+    let start = 0;
+    const re = /[.!?]["”')\]]*\s+(?=["“(\[*]*[A-Z0-9])/g;
+    let m;
+    while ((m = re.exec(line)) !== null) {
+        if (/(?:\b(?:Mt|Mr|Mrs|Ms|Dr|No|St|vs|Jr|Sr|Prof)|\b[A-Z])\.$/.test(line.slice(start, m.index + 1))) continue;
+        out.push(line.slice(start, m.index + m[0].length));
+        start = m.index + m[0].length;
+    }
+    out.push(line.slice(start));
+    return out.filter(s => s.length);
+}
+
+/** A heading that dates its whole section: "**Armored All Might** (MHA-22)", "**After the war (MHA-19 to MHA-22)**". */
+const SECTION_DATE = '\\((?:from |since |developed |baseline, )?MHA-\\d\\d(?:(?: to |\\.\\.)MHA-\\d\\d| onward)?\\)';
+const DATED_SECTION = new RegExp(`^\\*\\*[^*]+\\*\\*\\s*${SECTION_DATE}\\s*$|^\\*\\*[^*(]+${SECTION_DATE}\\*\\*\\s*$`);
+const HEADING = /^\*\*[^*]+\*\*(?:\s*\([^)]*\))?\s*$/;
+const TITLE = /^#{1,6}\s/;
+
+/**
+ * Leaves out of an entry's text what is dated later than the period the story is in.
+ *
+ * An entry that is valid across several periods marks later developments with a period code: "(MHA-22)". Such a
+ * line is true from that period on, and before it the line only tells the model what has not happened yet. So:
+ *   - a bullet whose codes are all later than the current period is left out whole, with any lines indented
+ *     under it. To keep a general statement and hide only its later example, the example goes on an indented
+ *     line under the bullet;
+ *   - in any other line (a paragraph, an opening line, a bullet that also cites the present or the past) the
+ *     text is cut at the first sentence dated later; what stands before it stays;
+ *   - a heading that dates its section ("**Armored All Might** (MHA-22)") takes the whole section with it; any
+ *     other later-dated remark on a heading is removed and the section stays;
+ *   - a heading left with nothing under it is removed.
+ * Text without period codes is never touched, and the lorebook itself is not changed: this works on the copy of
+ * the entry that SillyTavern scans.
+ * @param {string} text The entry's text
+ * @param {number|null} now The current period, from {@link periodNumber}
+ * @returns {{text: string, hidden: number}} `hidden`: how many lines and sentences were left out
+ */
+export function hideLaterLines(text, now) {
+    const source = String(text ?? '');
+    if (now === null || now === undefined || !/MHA-\d\d/.test(source)) return { text: source, hidden: 0 };
+    const later = s => { const p = periodsIn(s); return p.length > 0 && Math.min(...p) > now; };
+    const out = [];
+    let hidden = 0;
+    let skipSection = false; // inside a section whose heading is dated later
+    let skipIndent = -1;     // inside the lines indented under a bullet that was left out
+    for (const raw of source.split('\n')) {
+        const line = raw.replace(/\s+$/, '');
+        const indent = line.length - line.trimStart().length;
+        if (TITLE.test(line) || HEADING.test(line)) {
+            skipIndent = -1;
+            skipSection = false;
+            if (HEADING.test(line) && later(line)) {
+                hidden++;
+                if (DATED_SECTION.test(line)) { skipSection = true; continue; }
+                out.push(line.replace(/\s*\([^)]*\)\s*$/, ''));
+                continue;
+            }
+            out.push(line);
+            continue;
+        }
+        if (skipSection) { if (line.trim()) hidden++; continue; }
+        if (!line.trim()) { skipIndent = -1; out.push(''); continue; }
+        if (skipIndent >= 0 && indent > skipIndent) { hidden++; continue; }
+        skipIndent = -1;
+        const codes = periodsIn(line);
+        if (!codes.length || Math.max(...codes) <= now) { out.push(line); continue; }
+        const lead = /^(\s*-\s+)/.exec(line)?.[1] ?? '';
+        // A bullet dated wholly later goes whole, with what is indented under it.
+        if (lead && Math.min(...codes) > now) { hidden++; skipIndent = indent; continue; }
+        // Anything else is cut at its first sentence dated later. A sentence that cites an earlier and a later
+        // period together stays.
+        const parts = sentencesOf(line.slice(lead.length));
+        const cutAt = parts.findIndex(later);
+        if (cutAt < 0) { out.push(line); continue; }
+        hidden += parts.length - cutAt;
+        const rest = parts.slice(0, cutAt).join('').trim();
+        if (rest) out.push(lead + rest); else if (lead) skipIndent = indent;
+    }
+    // A heading with nothing left under it goes too.
+    const cleaned = [];
+    for (let i = 0; i < out.length; i++) {
+        if (HEADING.test(out[i])) {
+            let j = i + 1;
+            while (j < out.length && !out[j].trim()) j++;
+            if (j >= out.length || HEADING.test(out[j]) || TITLE.test(out[j])) continue;
+        }
+        cleaned.push(out[i]);
+    }
+    if (!hidden) return { text: source, hidden: 0 };
+    return { text: cleaned.join('\n').replace(/\n{3,}/g, '\n\n').trim(), hidden };
 }
 
 /**
