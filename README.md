@@ -153,8 +153,30 @@ Someone who is only talked about gets their short "character when mentioned" ent
 else gets nothing. If a reply was cut short and has no routing comment, the cast carries over from the last reply
 that had one.
 
-Not routed, and left on their own keys: the on-request pages ("complete character dossier", "progression
-reference") and a few entries the table has no rule for.
+### Dossiers
+
+About 280 side characters have a dossier beside their page ("Backdraft — complete historical dossier"). A dossier
+is the person's page plus their whole history, **later events included**: on average about 2,500 tokens more than
+the page. It is never chosen by era. It is sent:
+
+- **when you ask for it.** Your message has to open with the request, as the original book required:
+  `Show me the full dossier on Backdraft.`, `(OOC: Mirko's complete history, please)`,
+  `Can you pull up the unabridged career record for Backdraft?`. The words that count are *full, complete,
+  unabridged, retrospective* or *spoiler-inclusive*, then *biography, dossier, career record, profile* or
+  *history*, and the name right beside them. A line of story that happens to say "her full history" does nothing.
+- **after `/mha-dossier <name>`**, with your next message, once.
+- **for people in the scene once the story is over** (MHA-23 and MHA-24), when nothing is left to give away.
+
+A dossier lasts for the reply it was asked for; the next turn is back to the page. Because it repeats the page
+word for word, it takes the page's place. For eight people the page is a different, shorter text, and there the
+page stays beside it. Four people with states (Overhaul, Stain, Magne, Knuckleduster) keep their portrait and
+state and get the dossier on top, which is 11,000 tokens or more.
+
+The setting "Dossiers" switches this off, or sends a dossier for everyone in the scene who has one ("Always").
+"Always" puts each person's future in front of the bot at every period, so it is for stories that do not mind.
+
+Not routed, and left on their own keys: the "progression reference" pages (tables of which state belongs to which
+period, which the state menu replaces) and a few entries the table has no rule for.
 
 ## How world entries are chosen
 
@@ -266,6 +288,7 @@ before.
 | People you name in your message count as present | On (default): naming someone gives them full entries at once. Off: they get the short entry until the bot puts them in the Cast line. |
 | Short entries for people only mentioned | Off loads nothing for people who are not in the scene. |
 | State menu | On (default): the bot is shown the states the people in the scene can move to. Off: people stay in the era's starting state unless the bot happens to know a code. |
+| Dossiers (whole history) | On request (default): a side character's dossier is sent when your message asks for it, after `/mha-dossier`, and for people in the scene in MHA-23 and MHA-24. Always: for everyone in the scene who has one, spoilers included. Off: never. |
 | Route the world lorebook | Off returns the world book to its own keys. |
 | Named entries per turn | Upper limit on places, organisations, Quirks and the like that are loaded because they were named (default 10). |
 | Quirks of people in the scene | Upper limit on the Quirk entries the people in the scene bring with them. 0 (default) means one for everyone. They do not count towards the limit above. |
@@ -308,6 +331,8 @@ picked, and who was treated as present.
 - `/mha-pin <part of a scene title>` — keep one scene active in this chat
 - `/mha-unpin` — remove all pins
 - `/mha-era <code>` or `/mha-era auto` — fix the era for this chat, or read it from the HUD again
+- `/mha-dossier <name>` — send that person's dossier (their whole history) with your next message;
+  `/mha-dossier clear` takes it back
 
 ## Slim lorebooks (optional)
 
@@ -442,6 +467,10 @@ node tools/build-world-facts.mjs raw-world.json <world lorebook.json> characters
 ```
 
 The probe scripts run every entry's own keys against synthetic scenes; the build scripts write the compact tables.
+
+After rebuilding the characters table, also run `node tools/dossier-pages.mjs <characters lorebook.json>`. It
+notes in the table which dossiers do not repeat their person's page, so that the page stays beside them. A slim
+lorebook does not need this: the extension reads it from the text when the book loads.
 
 ## License
 

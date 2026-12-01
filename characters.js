@@ -26,6 +26,10 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     stateMenu: true,
     stateMenuPeople: 4,
     stateMenuOptions: 5,
+    // Dossiers: a person's page plus their whole history, later events included. 'request' sends one when the
+    // player asks for it (or with /mha-dossier) and for people in the scene once the story is over (MHA-23 and
+    // MHA-24); 'always' sends it for everyone in the scene who has one; 'off' never sends any.
+    dossiers: 'request',
 });
 
 const norm = name => String(name ?? '').toLowerCase().replace(/[.’'`]/g, '').replace(/\s+/g, ' ').trim();
@@ -111,7 +115,95 @@ export function buildCharacterIndex(facts) {
     const mentionMulti = multi.length ? new RegExp(`(?<![A-Za-z])(?:${multi.sort(byLength).map(escapeRegex).join('|')})(?![A-Za-z])`, 'gi') : null;
     const mentionSingle = single.length ? new RegExp(`(?<![A-Za-z])(?:${single.sort(byLength).map(escapeRegex).join('|')})(?![A-Za-z])`, 'g') : null;
 
-    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, mentionMulti, mentionSingle, size: entries.length };
+    // Dossiers ("… — complete historical dossier" and the like) are never chosen by era: they tell a person's whole
+    // story. Each answers to every name its person goes by, and knows the page it repeats word for word.
+    const dossiers = new Map();
+    const byComment = new Map(entries.map(e => [e.comment, e]));
+    // For a few people the standalone page is a different, shorter text: it stays beside the dossier
+    // (listed by tools/dossier-pages.mjs).
+    const keepsPage = new Set(facts.dossierKeepsPage ?? []);
+    for (const e of entries) {
+        if (e.kind !== 'r' || !/\bdossier$/i.test(e.comment)) continue;
+        const person = e.comment.split(' — ')[0].trim();
+        e.person = person;
+        e.replaces = keepsPage.has(e.uid) ? null : byComment.get(`${person} — standalone character`)?.uid ?? null;
+        const names = new Set([person, ...e.names]);
+        for (const n of [...names]) for (const other of byName.get(norm(n)) ?? []) for (const alias of other.names) names.add(alias);
+        for (const n of names) {
+            const key = norm(n);
+            if (key && !dossiers.has(key)) dossiers.set(key, e);
+        }
+    }
+
+    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, mentionMulti, mentionSingle, size: entries.length };
+}
+
+/**
+ * A dossier takes the place of its person's standalone page because it repeats that page word for word. For a few
+ * people the page is a different, shorter text; those dossiers are listed here so that the page stays beside them.
+ * @param {{uid: number, comment: string, content: string}[]} entries The characters lorebook's entries
+ * @returns {number[]} uids of the dossiers that do not repeat their page (fewer than four fifths of its sentences)
+ */
+export function dossierPagesToKeep(entries) {
+    const byTitle = new Map(entries.map(e => [e.comment, e]));
+    const sentences = text => String(text ?? '').split(/\n+/).flatMap(l => l.split(/(?<=[.!?])\s+/)).map(s => s.trim()).filter(s => s.length > 30);
+    const keep = [];
+    for (const dossier of entries) {
+        const m = /^(.*?) — .*\bdossier$/i.exec(String(dossier.comment ?? ''));
+        const page = m ? byTitle.get(`${m[1].trim()} — standalone character`) : null;
+        if (!page) continue;
+        const inDossier = new Set(sentences(dossier.content));
+        const own = sentences(page.content);
+        if (!own.length || own.filter(s => inDossier.has(s)).length / own.length < 0.8) keep.push(dossier.uid);
+    }
+    return keep.sort((a, b) => a - b);
+}
+
+/** The dossier of the person one of these names belongs to, or null. */
+export function findDossier(index, names) {
+    for (const n of [names].flat()) {
+        const d = index.dossiers?.get(norm(n));
+        if (d) return d;
+    }
+    return null;
+}
+
+// How a player asks for a dossier. As in the original book, the request has to open the message, so that a line of
+// story which happens to say "her full history" does not pull one in:
+//   "Show me the full dossier on Backdraft."      "(OOC: Mirko's complete history, please)"
+const ASK_LEAD = String.raw`^[\s*"“(]*(?:OOC[:\s-]*)?(?:(?:please|can you|could you|i(?:'|’| woul)?d like(?: to)?)[\s,]+)*(?:(?:open|show|give|read|display|consult|request|pull up|look up|tell me|get)\s+)?(?:me\s+)?(?:(?:the|a)\s+)?`;
+const ASK_ADJ = String.raw`(?:full|complete|unabridged|retrospective|spoiler[- ]inclusive)`;
+const ASK_NOUN = String.raw`(?:character\s+)?(?:biograph(?:y|ies)|dossier|career record|profile|history)`;
+const ASK_AFTER = new RegExp(`${ASK_LEAD}${ASK_ADJ}\\s+${ASK_NOUN}\\s+(?:on|for|of|about)\\s+([^\\n.!?;]{2,80})`, 'i');
+const ASK_BEFORE = new RegExp(`${ASK_LEAD}([^\\n.!?;]{2,60}?)(?:['’]s|s['’])\\s+${ASK_ADJ}\\s+${ASK_NOUN}`, 'i');
+
+/**
+ * Names of the people whose dossier a message asks for. A name is returned even when that person has no dossier,
+ * so that the caller can say so.
+ */
+export function findDossierRequests(index, text) {
+    const t = String(text ?? '');
+    const known = s => index.dossiers?.has(norm(s)) || index.byName.has(norm(s));
+    const tidy = s => String(s).replace(/^(?:the\s+)?(?:(?:pro\s+)?hero\s+)?/i, '').replace(/[\s)"”*,]+$/, '').replace(/['’]s$/i, '').trim();
+    // The name has to stand right where the request names its subject, as the original keys required:
+    // "… dossier on Mirko …" and "Mirko's full dossier", not "I read Mirko's full profile in a magazine".
+    const after = ASK_AFTER.exec(t)?.[1];
+    if (after) {
+        const words = after.trim().split(/\s+/);
+        for (let n = Math.min(6, words.length); n >= 1; n--) {
+            const candidate = tidy(words.slice(0, n).join(' '));
+            if (candidate && known(candidate)) return [candidate];
+        }
+        // Nobody the book knows: say so, unless the rest of the sentence was clearly not a name.
+        const whole = tidy(after.replace(/[\s,]+please\b.*$/i, ''));
+        return whole && whole.split(/\s+/).length <= 4 ? [whole] : [];
+    }
+    const before = ASK_BEFORE.exec(t)?.[1];
+    if (before) {
+        const candidate = tidy(before);
+        if (candidate && known(candidate)) return [candidate];
+    }
+    return [];
 }
 
 /** Names of known characters that appear in a piece of text, in order of first appearance. */
@@ -206,6 +298,28 @@ export function selectCharacters(index, state, settings = {}) {
         const code = (state.assignments ?? []).find(a => a.names.some(x => aliases.has(norm(x))))?.code ?? null;
         present.push({ label: names.join(' / '), names, source, code });
     };
+    // ---- dossiers asked for ---------------------------------------------------------------------------------------
+    // A dossier is a person's page plus their whole history. It is sent when the player asks for it, and for
+    // people in the scene once the story is over (or always, if set so). Whoever is asked about comes first, so
+    // that a limit on people per turn does not drop them.
+    const dossierMode = ['off', 'request', 'always'].includes(cfg.dossiers) ? cfg.dossiers : CHARACTER_DEFAULTS.dossiers;
+    const storyOver = /^MHA-2[34]$/.test(String(state.era));
+    const askedUids = new Set();
+    result.dossiers = [];
+    result.dossierMisses = [];
+    if (dossierMode !== 'off') {
+        const asked = [...(state.dossierRequests ?? []), ...findDossierRequests(index, state.userText ?? '')];
+        for (const name of asked) {
+            const dossier = findDossier(index, name);
+            if (!dossier) {
+                if (!result.dossierMisses.includes(name)) result.dossierMisses.push(name);
+                continue;
+            }
+            askedUids.add(dossier.uid);
+            addPerson([dossier.person, ...dossier.names].find(n => index.byName.has(norm(n))) ?? dossier.person, 'dossier asked for');
+        }
+    }
+
     for (const name of state.cast ?? []) addPerson(name, 'in the Cast line');
     if (cfg.namedCountsAsPresent) for (const name of findMentions(index, state.userText ?? '')) addPerson(name, 'named in your message');
     // The bot keeps state codes for people it is tracking. A tracked person who also appears in its latest
@@ -308,6 +422,18 @@ export function selectCharacters(index, state, settings = {}) {
         if (picked.size === before) {
             const brief = all.filter(e => e.kind === 'm').sort(byPriority)[0];
             if (brief) pick(brief, person.label, 'short entry (no full portrait exists)');
+        }
+        // The dossier, where one is due. It repeats the standalone page word for word, so it takes that page's place.
+        if (dossierMode !== 'off') {
+            const dossier = findDossier(index, [...person.names, ...all.flatMap(e => e.names)]);
+            const why = !dossier ? '' : askedUids.has(dossier.uid) ? 'dossier (asked for)'
+                : dossierMode === 'always' ? 'dossier (always on)'
+                : storyOver ? 'dossier (the story is over)' : '';
+            if (why && !picked.has(dossier.uid)) {
+                if (dossier.replaces !== null) picked.delete(dossier.replaces);
+                pick(dossier, person.label, why);
+                result.dossiers.push({ uid: dossier.uid, label: person.label, chars: dossier.chars, asked: askedUids.has(dossier.uid) });
+            }
         }
         for (const e of all) presentUids.add(e.uid);
         result.people.push({ label: person.label, source: person.source, code: person.code, entries: [...picked.values()].slice(before).map(p => p.uid) });

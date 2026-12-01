@@ -12,7 +12,7 @@
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
 import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, select, rankScenes, searchTitles, normalizeEra } from './core.js';
-import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook } from './characters.js';
+import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf, hideLaterLines, periodNumber } from './world.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 
@@ -65,6 +65,8 @@ function countLater(decision, cfg) {
 const bookInfo = new Map();
 /** The generation currently in flight, so the scan can use exactly the messages SillyTavern will send. */
 let generation = null;
+/** Names given to /mha-dossier: their dossiers go out with the next reply, then the list is emptied. */
+let dossierAsk = [];
 /** What the last scan decided, for the status panel and /mha-story. */
 let lastDecision = null;
 /** False when this SillyTavern build does not offer the hook the router needs. */
@@ -172,7 +174,10 @@ function classify(world, entries) {
     if (entries.some(isStoryEntry)) {
         info.kind = 'story';
     } else if (hasEmbeddedRules(entries, 'characters')) {
-        Object.assign(info, { kind: 'characters', source: 'rules on the entries', index: buildCharacterIndex(charactersFactsFromEntries(entries)) });
+        // The entries are at hand here, so which dossiers repeat their person's page is read from the text itself.
+        const facts = charactersFactsFromEntries(entries);
+        facts.dossierKeepsPage = dossierPagesToKeep(entries);
+        Object.assign(info, { kind: 'characters', source: 'rules on the entries', index: buildCharacterIndex(facts) });
     } else if (hasEmbeddedRules(entries, 'world')) {
         Object.assign(info, { kind: 'world', source: 'rules on the entries', index: buildWorldIndex(worldFactsFromEntries(entries)) });
     } else if (shipped.characters && isCharactersBook(shipped.characters, entries)) {
@@ -217,7 +222,7 @@ function decide(worlds) {
     const state = readState(currentMessages(), { readDepth: cfg.readDepth });
     const prefs = chatPrefs();
     const era = normalizeEra(prefs.eraOverride) ?? state.era;
-    const routed = { ...state, era };
+    const routed = { ...state, era, dossierRequests: dossierAsk };
     const rulesOf = world => bookInfo.get(world)?.index ?? null;
 
     const books = [];
@@ -390,7 +395,9 @@ function onEntriesLoaded(lists) {
     const tableKeep = new Map();
     for (const { world, result } of decision.characters) {
         const rules = bookInfo.get(world).index;
-        if (result.active) tableKeep.set(world, { picks: new Map(result.picks.map(p => [p.uid, p])), covers: e => rules.byUid.get(e.uid)?.comment === e.comment && rules.routable.has(e.uid), counter: 'characters' });
+        // A dossier has no rule of its own (it is never chosen by era), so it is covered only when it was picked.
+        const picks = new Map(result.picks.map(p => [p.uid, p]));
+        if (result.active) tableKeep.set(world, { picks, covers: e => rules.byUid.get(e.uid)?.comment === e.comment && (rules.routable.has(e.uid) || picks.has(e.uid)), counter: 'characters' });
     }
     for (const { world, result } of decision.atlas) {
         const rules = bookInfo.get(world).index;
@@ -583,6 +590,14 @@ const PANEL_HTML = `
         <span>State menu: let the bot move people on to their next state</span>
       </label>
       <small class="mha-router-hint">Lists, for up to four people in the scene, the states they can reach in this era. Without it the bot only advances people whose codes it happens to know.</small>
+      <div class="mha-router-grid">
+        <label for="mha_router_dossiers" title="A dossier is a side character's page plus their whole history, later events included (about 2,600 tokens more than the page). On request: sent for one reply when your message opens with a request such as &quot;Show me the full dossier on Mirko&quot;, or after /mha-dossier Mirko, and for people in the scene once the story is over (MHA-23 and MHA-24). Always: sent for everyone in the scene who has one.">Dossiers (whole history)</label>
+        <select id="mha_router_dossiers" class="text_pole">
+          <option value="off">Off</option>
+          <option value="request">On request</option>
+          <option value="always">Always (spoilers)</option>
+        </select>
+      </div>
 
       <hr>
       <label class="checkbox_label" for="mha_router_world">
@@ -791,6 +806,8 @@ function renderStatus() {
         }
         if (!(result.people ?? []).length && !mentioned.length) lines.push('<div class="mha-router-dim">Nobody from the book is in this scene.</div>');
         if ((result.unknown ?? []).length) lines.push(`<div class="mha-router-dim">Not in the book: ${escapeHtml(result.unknown.join(', '))}</div>`);
+        if ((result.dossierMisses ?? []).length) lines.push(`<div class="mha-router-dim">No dossier exists for: ${escapeHtml(result.dossierMisses.join(', '))}</div>`);
+        if (dossierAsk.length) lines.push(`<div class="mha-router-dim">Dossier going out with the next reply (/mha-dossier): ${escapeHtml(dossierAsk.join(', '))}</div>`);
         if (settings().stateMenu && result.stateMenuText) {
             const n = result.stateMenu.length;
             lines.push(`<details><summary>State menu sent to the bot (${n} ${n === 1 ? 'person' : 'people'})</summary><div class="mha-router-menu">${escapeHtml(result.stateMenuText)}</div></details>`);
@@ -859,6 +876,7 @@ function bindPanel() {
     $('#mha_router_mentions').prop('checked', cfg.mentionEntries).on('change', function () { cfg.mentionEntries = this.checked; save(); rescan(); });
     $('#mha_router_states').prop('checked', cfg.stateMenu).on('change', function () { cfg.stateMenu = this.checked; save(); rescan(); });
     $('#mha_router_named').prop('checked', cfg.namedCountsAsPresent).on('change', function () { cfg.namedCountsAsPresent = this.checked; save(); rescan(); });
+    $('#mha_router_dossiers').val(['off', 'request', 'always'].includes(cfg.dossiers) ? cfg.dossiers : CHARACTER_DEFAULTS.dossiers).on('change', function () { cfg.dossiers = this.value; save(); rescan(); });
     $('#mha_router_world').prop('checked', cfg.routeWorld).on('change', function () { cfg.routeWorld = this.checked; save(); rescan(); });
     $('#mha_router_world_max').val(cfg.maxWorld).on('change', function () { cfg.maxWorld = clamp(this.value, 0, 30, WORLD_DEFAULTS.maxWorld); this.value = cfg.maxWorld; save(); rescan(); });
     $('#mha_router_world_sit').val(cfg.maxSituations).on('change', function () { cfg.maxSituations = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxSituations); this.value = cfg.maxSituations; save(); rescan(); });
@@ -932,7 +950,9 @@ function statusText() {
         }
         const picks = result.picks.map(p => `- [${p.reason}] ${p.title}`).join('\n');
         parts.push(`${world}: ${result.people.filter(p => p.entries?.length).map(p => p.label).join(', ') || 'nobody from the book in the scene'}\n${picks}`);
+        if (result.dossierMisses?.length) parts.push(`No dossier exists for: ${result.dossierMisses.join(', ')}.`);
     }
+    if (dossierAsk.length) parts.push(`Dossier going out with the next reply (/mha-dossier): ${dossierAsk.join(', ')}.`);
     if (d.worlds.world.length && !d.worldOn) parts.push('World routing is switched off.');
     for (const { world, result } of d.atlas) {
         if (!result.active) {
@@ -989,6 +1009,29 @@ function registerCommands() {
         helpString: 'Removes every pinned MHA story scene from this chat.',
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'mha-dossier',
+        callback: async (_args, value) => {
+            const raw = String(value ?? '').trim();
+            if (!raw || /^(?:clear|none|cancel)$/i.test(raw)) {
+                const had = dossierAsk.length;
+                dossierAsk = [];
+                await rescan();
+                return had ? 'No dossier will be sent with the next reply.' : 'Give a name, for example: /mha-dossier Mirko';
+            }
+            if (settings().dossiers === 'off') return 'Dossiers are switched off in the extension panel (Characters lorebook → Dossiers).';
+            const rules = bookInfo.get(lastDecision?.worlds?.characters?.[0])?.index ?? shipped.characters;
+            if (!rules) return 'Open an MHA chat first so the characters book is loaded.';
+            const dossier = findDossier(rules, raw);
+            if (!dossier) return `There is no dossier for "${raw}". Dossiers exist for side characters; the main cast use portraits and states.`;
+            if (!dossierAsk.includes(dossier.person)) dossierAsk = [...dossierAsk, dossier.person];
+            await rescan();
+            return `${dossier.person}: the dossier goes out with your next message (about ${Math.round(dossier.chars / 4).toLocaleString('en-US')} tokens). It tells this person's whole story, later events included.`;
+        },
+        unnamedArgumentList: text('a name, or "clear"'),
+        returns: 'whose dossier will be sent',
+        helpString: 'Sends one person\'s dossier (their page plus their whole history, later events included) with the next reply. "/mha-dossier clear" takes it back.',
+    }));
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'mha-era',
         callback: async (_args, value) => {
             const raw = String(value ?? '').trim();
@@ -1034,7 +1077,8 @@ jQuery(() => {
         supported = !!eventTypes.WORLDINFO_ENTRIES_LOADED;
 
         eventSource.on(eventTypes.GENERATION_STARTED, (type, _options, dryRun) => { generation = { type, dryRun: !!dryRun, at: Date.now(), core: null }; });
-        eventSource.on(eventTypes.GENERATION_ENDED, () => { generation = null; });
+        // A dossier asked for with /mha-dossier goes out with one real reply. Dry runs (previews) do not use it up.
+        eventSource.on(eventTypes.GENERATION_ENDED, () => { if (generation && !generation.dryRun && generation.type !== 'quiet') dossierAsk = []; generation = null; });
         eventSource.on(eventTypes.GENERATION_STOPPED, () => { generation = null; });
         if (supported) eventSource.on(eventTypes.WORLDINFO_ENTRIES_LOADED, lists => {
             try {
@@ -1047,7 +1091,7 @@ jQuery(() => {
         });
         eventSource.on(eventTypes.WORLDINFO_UPDATED, name => { indexCache.delete(name); situationCache.delete(name); placeCache.delete(name); bookInfo.delete(name); datedText.delete(name); });
         // A menu built for one chat must not reach another: it is rebuilt by the next scan of an MHA chat.
-        eventSource.on(eventTypes.CHAT_CHANGED, () => { generation = null; applyMenu(null); setTimeout(renderChatControls, 0); });
+        eventSource.on(eventTypes.CHAT_CHANGED, () => { generation = null; dossierAsk = []; applyMenu(null); setTimeout(renderChatControls, 0); });
 
         const host = document.getElementById('extensions_settings2') ?? document.getElementById('extensions_settings');
         if (host) {
