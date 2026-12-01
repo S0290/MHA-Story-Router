@@ -13,7 +13,7 @@
  */
 import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, select, rankScenes, searchTitles, normalizeEra } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook } from './characters.js';
-import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook } from './world.js';
+import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf } from './world.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 
 const MODULE = 'mha_story_router';
@@ -114,10 +114,11 @@ function getSituationIndex(world, entries) {
     if (cached && cached.count === entries.length) return cached.index;
     const rules = bookInfo.get(world).index;
     const started = performance.now();
-    const docs = entries
-        .filter(e => { const fact = rules.byUid.get(e.uid); return fact && fact.kind === 's' && fact.comment === e.comment; })
-        .map(e => ({ uid: e.uid, comment: e.comment, content: e.content, meta: { id: `world-${e.uid}`, era: SITUATION_ERA, kind: 'scene', dossier: { chapter: 0, title: '', position: 0 } } }));
+    const notes = entries.filter(e => { const fact = rules.byUid.get(e.uid); return fact && fact.kind === 's' && fact.comment === e.comment; });
+    // A note is found by its "match" wording when it has one (see matchTextOf); its size is that of the text sent.
+    const docs = notes.map(e => ({ uid: e.uid, comment: e.comment, content: matchTextOf(e), meta: { id: `world-${e.uid}`, era: SITUATION_ERA, kind: 'scene', dossier: { chapter: 0, title: '', position: 0 } } }));
     const index = buildIndex(docs);
+    for (const e of notes) { const doc = index.docs.get(e.uid); if (doc) doc.chars = String(e.content ?? '').length; }
     situationCache.set(world, { index, count: entries.length });
     console.log(LOG, `indexed "${world}": ${docs.length} situation entries in ${Math.round(performance.now() - started)} ms`);
     return index;

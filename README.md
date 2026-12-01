@@ -199,7 +199,10 @@ places of the ordinary rule cards.
 
 **Situation entries** (what someone knows or how something works at one particular moment; 1,500 of them) have
 keys that never fire in play. They are matched by wording, the same way story scenes are, held to the eras their
-keys name, and have to match clearly. At most two are added per turn.
+keys name, and have to match clearly. At most two are added per turn. An entry can carry a separate text to be
+found by (`"match": "…"` in its rule): the wording is compared with that text and the entry's own text is what
+gets sent. It lets a note be rewritten without changing when it loads. An extension older than 1.12.2 ignores
+`match` and compares the entry's own text.
 
 **Tiered places.** A place entry can say where it sits in a hierarchy: world, nation, location, exact spot.
 
@@ -326,6 +329,7 @@ World book:
 ```
 
 - `kind` — `topic` (found by its terms) or `situation` (found by wording, like a story scene; it has no terms)
+- `match` — for a `situation` entry, optional: the text its wording is compared with, in place of the entry's own
 - `terms` — the names that bring a topic in when the HUD location, your message, the bot's reply or the recent
   messages contain one of them
 - `eras` — when the entry is valid: codes and ranges separated by commas (`MHA-01..MHA-11, MHA-16, MHA-FILM-01`),

@@ -51,6 +51,17 @@ const SOURCES = [
 ];
 
 /**
+ * The text a moment note is found by. A note whose text was rewritten can keep its earlier wording in
+ * `extensions.mha_router.match`, so that changing what the model reads does not change when the note loads.
+ * @param {{content?: string, extensions?: object}} entry A lorebook entry
+ * @returns {string}
+ */
+export function matchTextOf(entry) {
+    const match = entry?.extensions?.mha_router?.match;
+    return typeof match === 'string' && match.trim() ? match : String(entry?.content ?? '');
+}
+
+/**
  * @param {object} facts Parsed world.facts.json
  */
 export function buildWorldIndex(facts) {
