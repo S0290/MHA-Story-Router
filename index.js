@@ -231,8 +231,9 @@ function decide(worlds) {
         for (const world of worlds.story) {
             const cached = indexCache.get(world);
             if (!cached) continue;
-            // How far the bot has taken the story in this era, so that scenes from well past it stay out.
-            const progress = cfg.sceneMenu && cfg.holdAhead ? readProgress(wholeChat(), era) : null;
+            // How far the bot has taken the story in this era, so that scenes from well past it stay out (when
+            // that setting is on) and the menu can tell when the era is ending.
+            const progress = cfg.sceneMenu ? readProgress(wholeChat(), era) : null;
             const result = select(cached.index, state, cfg, { ...prefs, progress });
             // Two copies of the story book active at once would inject every scene twice: the first book wins.
             result.picks = result.picks.filter(p => !seenIds.has(p.id));
@@ -617,6 +618,10 @@ const PANEL_HTML = `
         <label for="mha_router_world_theory">Quirk theory cards per turn (0 = off)</label>
         <input id="mha_router_world_theory" class="text_pole" type="number" min="0" max="6" step="1">
       </div>
+      <label class="checkbox_label" for="mha_router_own_org" title="The HUD's Affiliation line names your organisation in full on every reply, while the story mostly says &quot;the Front&quot; or &quot;the League&quot;. With this on, that organisation's page for the current period is loaded every turn, on top of the limit on named entries (about 300 to 500 tokens). Only organisation pages count, not schools or agencies.">
+        <input id="mha_router_own_org" type="checkbox">
+        <span>Load the page of your own organisation (HUD Affiliation line)</span>
+      </label>
       <label class="checkbox_label" for="mha_router_hide_later" title="An entry written for several periods marks later developments with a period code, such as (MHA-22). With this on, those lines are left out until the story reaches that period. The lorebook itself is not changed.">
         <input id="mha_router_hide_later" type="checkbox">
         <span>Leave out lines dated later than the current period</span>
@@ -710,6 +715,12 @@ function progressText(result) {
     return ` Chapter guard: ${where}; scenes found by wording load up to chapter ${p.limit}.${held}${notes}`;
 }
 
+/** What the status says while the era is ending and the menu leads into the following one. */
+function endingText(result) {
+    const next = result.menu.ending.era;
+    return `${result.era} is ending: the menu also shows the bot where ${next} begins and asks it to switch the code when the story gets there. To switch it yourself, write "Set stage ${next}." in your message.`;
+}
+
 /** What the bot answered to the scene menu, and where that puts the story. */
 function choiceText(result) {
     const line = choiceLine(result);
@@ -768,8 +779,9 @@ function renderStatus() {
         const sceneCount = r.picks.filter(p => p.era && p.kind !== 'overview').length;
         if (r.eraKnown && !sceneCount) lines.push('<div class="mha-router-dim">No canon scene matches this moment closely enough.</div>');
         if (r.menu?.text) {
-            const offered = (r.menu.current ? 1 : 0) + r.menu.next.length + r.menu.opening.length + r.menu.others.length;
+            const offered = (r.menu.current ? 1 : 0) + r.menu.next.length + r.menu.opening.length + r.menu.others.length + (r.menu.ending?.scenes.length ?? 0);
             const sent = d.menuShown ? `Scene menu sent to the bot (${offered} scenes)` : `Scene menu (${offered} scenes; this SillyTavern build cannot add it to the prompt)`;
+            if (r.menu.ending) lines.push(`<div class="mha-router-dim">${escapeHtml(endingText(r))}</div>`);
             lines.push(`<details><summary>${sent}</summary><div class="mha-router-menu">${escapeHtml(r.menu.text)}</div></details>`);
         }
         if (r.nearMisses.length) {
@@ -882,6 +894,7 @@ function bindPanel() {
     $('#mha_router_world_sit').val(cfg.maxSituations).on('change', function () { cfg.maxSituations = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxSituations); this.value = cfg.maxSituations; save(); rescan(); });
     $('#mha_router_world_rules').val(cfg.maxRules).on('change', function () { cfg.maxRules = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxRules); this.value = cfg.maxRules; save(); rescan(); });
     $('#mha_router_world_theory').val(cfg.maxTheory).on('change', function () { cfg.maxTheory = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxTheory); this.value = cfg.maxTheory; save(); rescan(); });
+    $('#mha_router_own_org').prop('checked', cfg.ownOrganisation).on('change', function () { cfg.ownOrganisation = this.checked; save(); rescan(); });
     $('#mha_router_hide_later').prop('checked', cfg.hideLater).on('change', function () { cfg.hideLater = this.checked; save(); rescan(); });
 
     $('#mha_router_era').on('change', function () {
@@ -940,7 +953,8 @@ function statusText() {
         const r = book.result;
         const picks = r.picks.map(p => `- [${p.reason}] ${p.era ? `${p.era} · ` : ''}${p.title}`).join('\n');
         const choice = r.eraKnown && r.choice && r.choice.status !== 'off' ? `\n${choiceText(r)}` : '';
-        parts.push(`${book.world}: era ${r.era ?? 'unknown'} (${r.eraSource})${choice}\n${picks}`);
+        const ending = r.menu?.ending ? `\n${endingText(r)}` : '';
+        parts.push(`${book.world}: era ${r.era ?? 'unknown'} (${r.eraSource})${choice}${ending}\n${picks}`);
     }
     if (d.worlds.characters.length && !d.charactersOn) parts.push('Character routing is switched off.');
     for (const { world, result } of d.characters) {

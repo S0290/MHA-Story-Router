@@ -29,6 +29,8 @@ export const WORLD_DEFAULTS = Object.freeze({
     maxSituations: 2,
     // A place the scene is in brings the places it lies inside with it: this many levels up.
     maxAncestors: 3,
+    // The organisation named in the HUD's Affiliation line brings its page for the current period, every turn.
+    ownOrganisation: true,
     // An entry written for several periods marks later developments with a period code. With this on, what is
     // dated later than the current period is left out of the text that is sent (see hideLaterLines).
     hideLater: true,
@@ -327,7 +329,7 @@ function countTerms(index, text, into, source) {
 /**
  * Chooses the topic entries for this turn.
  * @param {ReturnType<typeof buildWorldIndex>} index
- * @param {{era: string|null, location: string, userText: string, botText: string, recentText: string}} state
+ * @param {{era: string|null, location: string, affiliation?: string, userText: string, botText: string, recentText: string}} state
  * @param {Partial<typeof WORLD_DEFAULTS>} [settings]
  * @param {{presentPeople?: {label: string, aliases: string[]}[], places?: ReturnType<typeof buildPlaceIndex>}} [extra]
  *   The people in the scene with every normalised spelling of their names, so their Quirks come along, and the
@@ -381,6 +383,22 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
         }
         if (!best) continue;
         brought.set(best.uid, { entry: best, score: 2.2, term: person.label, reason: 'Quirk of someone in the scene' + note });
+    }
+    // The player's own organisation. The HUD's Affiliation line names it in full on every reply, while the prose
+    // mostly says "the Front" or "the League", so a member could play for hours without their own side's page.
+    // Its page for this period comes on top of the limit on named entries. Only organisation pages count: a
+    // student's school or an intern's agency is a place, and loads when the scene is there.
+    const own = new Map();
+    if (cfg.ownOrganisation && state.affiliation) {
+        const named = new Map();
+        countTerms(index, state.affiliation, named, 'affiliation');
+        for (const term of named.keys()) {
+            if (own.size >= 2) break;
+            const page = index.byTerm.get(term)
+                .filter(e => /^Organi[sz]ation$/i.test(e.comment.split(' — ')[0]) && has(e.def, eraIdx) && !own.has(e.uid))
+                .sort((a, b) => b.order - a.order || a.uid - b.uid)[0];
+            if (page) own.set(page.uid, { entry: page, score: 3.6, term, reason: 'your organisation in the HUD' });
+        }
     }
     // A place with a general name ("Shopping District") only counts while one of the places it lies inside
     // is named somewhere this turn.
@@ -473,10 +491,12 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     }
 
     // An entry that is someone's Quirk and was also named is listed once, as the Quirk.
-    for (const uid of brought.keys()) { scored.delete(uid); chain.delete(uid); }
+    for (const uid of brought.keys()) { scored.delete(uid); chain.delete(uid); own.delete(uid); }
+    // The player's organisation is listed once, as theirs, and does not use up a place among the named entries.
+    for (const uid of own.keys()) { scored.delete(uid); chain.delete(uid); }
     result.picks = [...[...scored.values()]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
-        .slice(0, Math.max(0, cfg.maxWorld)), ...brought.values(), ...chain.values(), ...called]
+        .slice(0, Math.max(0, cfg.maxWorld)), ...own.values(), ...brought.values(), ...chain.values(), ...called]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
         .map(x => ({ uid: x.entry.uid, title: x.entry.comment, chars: x.entry.chars, section: x.entry.section, term: x.term, reason: x.reason, score: x.score }));
     return result;

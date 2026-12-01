@@ -101,6 +101,34 @@ and on the next turn the router loads that scene.
   book says which chapter a note belongs to: a rule with `"chapters": {"MHA-16": 8}` stays out in MHA-16 until
   the story is within reach of chapter 8. In the same test chat 10 of the 41 notes that loaded came from later
   chapters. A note without that field loads as before.
+- **Recaps.** The book has nine entries that tell an arc as finished, such as "Looking back on the completed
+  spring raids" (the whole war, who died and who escaped, 1,275 tokens), and files some of them in an early
+  chapter of their era: that one sits in chapter 1 of MHA-18. An entry whose title begins "Looking back on", or
+  a long one whose title says "completed" or "concluded", is therefore treated as belonging to its era's last
+  chapter wherever it is filed. The guard holds it until the story is there, the HUD line does not let it
+  through early, it is never the "next beat" of the scene before it, the menu does not offer it as a scene to
+  play, and the recap of the era that follows never comes in as a neighbouring scene. With the guard switched
+  off, or in a chat where the bot never writes a `Scene` field, a recap of the current era still loads by
+  wording as any scene does.
+- **The end of an era.** The menu lists scenes of the current era only, so on its last scene there was nothing
+  to move on to: the bot kept the old code, and none of the next era's entries could load. When fewer than three
+  scenes are left after the furthest one the bot has named, the menu now also shows where the following era
+  begins and asks for the new code:
+
+  ```
+  10.01 is the last scene of MHA-17. After it the story continues in MHA-18 (Spring mobilization at Gunga and Jaku), whose scenes have their own codes.
+  When your reply plays one of the MHA-18 scenes below, or the story has otherwise left MHA-17 behind, change the period in that same reply: write MHA-18 in place of MHA-17 in the HUD's Scene line and in the comment, with the new scene's code, for example: <!-- MHA_CURRENT MHA-18 | Scene=03.01; {assignments}; Cast: {names} -->
+  Until then keep MHA-17.
+  In MHA-18: 03.01 Cementoss opens the front of Gunga Mountain Villa (chapter 03: Gunga's entrances and the forest reserve)
+  In MHA-18: 04.07 Upstairs at Gunga, Jin gets a second chance (chapter 04: Hawks and Jin, the last Double and a second chance)
+  MHA-18 opens with: 01.02 Raid assignments at Jaku and Gunga (chapter 01: The assignments and the streets left behind)
+  ```
+
+  It lists up to three scenes of the following era that fit the conversation and the scene that era opens with
+  (about 250 tokens while it shows). The main story and Vigilantes each run in order; nothing follows a film, a
+  flashback or the last era. The status panel says "MHA-17 is ending" while this is shown. The bot still decides
+  when to switch. To switch yourself at any time, write `Set stage MHA-18.` in your message: the router reads
+  that on the same turn.
 - **`Scene=none`** means the bot considers the scene original. Only a very clear wording match still loads.
 - **No `Scene` field** (the bot ignored the menu, or the reply was cut short): everything works as it did without
   the menu. A choice carries over for two replies that have no routing comment.
@@ -193,6 +221,13 @@ window. One is loaded when the era fits and its term turns up, strongest evidenc
 4. in the other recent messages.
 
 At most ten of these are loaded per turn.
+
+**Your own organisation** comes on top of that limit. The HUD's Affiliation line names it in full on every reply
+("Paranormal Liberation Front · lieutenant"), while the story mostly says "the Front" or "the League", which no
+entry can safely answer to: in one chat a Front lieutenant played 18 turns inside the Front's headquarters and its
+page loaded on 2. The organisation page for the current period whose name stands in that line is now loaded every
+turn (300 to 500 tokens). Only pages titled `Organization — …` count: a school or an agency is a place and loads
+when the scene is there. An organisation the book has no page for, or none for this period, loads nothing.
 
 **Quirks of the people in the scene** come on top of that limit, one entry for each person, so a full room neither
 loses anyone's Quirk nor pushes out the place. The entry is chosen in this order:
@@ -295,6 +330,7 @@ before.
 | Situation entries per turn | Upper limit on situation entries (default 2). Zero switches them off. |
 | Rule cards per turn | Upper limit on rule cards loaded from signs in the scene (default 2). Zero switches them off. |
 | Quirk theory cards per turn | Upper limit on Quirk theory cards, counted apart from the rule cards (default 2). Zero switches them off. |
+| Load the page of your own organisation | On (default): the organisation named in the HUD's Affiliation line brings its page for the current period every turn, on top of the limit on named entries. |
 | Leave out lines dated later than the current period | In world entries marked as dated, hides what carries a later period code until the story reaches it (default on). The status panel says how many lines were left out. |
 | Show what was picked on each reply | A small notice listing the chosen scenes and people. |
 
@@ -428,6 +464,10 @@ Characters book:
   "Upcoming beats listed" to 0 if you would rather it did not see them. The state menu does the same with the
   titles of a person's next states.
 - A scene the bot names is loaded one turn later, because the bot writes its answer at the end of a reply.
+- The bot decides when an era ends. The menu leads into the following era only once the bot has named one of the
+  current era's last three scenes. After a time skip, or when the story leaves an era by a road of its own, the
+  bot has to change the code by itself; if it does not, write `Set stage MHA-18.` (with the code you want) in
+  your message.
 - With no limit on people, a full room is expensive. In the books this was tested with, each person in the scene
   costs about 2,500 tokens per turn, so Class 1-A and its teacher in one room come to roughly 59,000 tokens where
   an ordinary turn is about 17,000. SillyTavern's own World Info budget still applies and drops whatever does not

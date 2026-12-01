@@ -322,11 +322,12 @@ export function parseSceneChoice(rest) {
  * chapter it has named with a Scene code. Scenes it named in other eras do not count.
  * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
  * @param {string|null} era The current era
- * @returns {{chapter: number, code: string|null, named: number}|null} null when no routing comment in the chat
- *   has a Scene field, which means the bot is not using the scene menu and nothing can be said about progress
+ * @returns {{chapter: number, code: string|null, named: number, furthest: string|null}|null} `furthest` is the
+ *   code named in this era that lies furthest on in the book. null when no routing comment in the chat has a Scene
+ *   field, which means the bot is not using the scene menu and nothing can be said about progress
  */
 export function readProgress(messages, era) {
-    let chapter = 0, code = null, named = 0, usesMenu = false;
+    let chapter = 0, code = null, named = 0, usesMenu = false, furthest = null, furthestAt = -1;
     for (const m of messages ?? []) {
         if (!m || m.is_user) continue;
         const mes = String(m.mes ?? '');
@@ -337,13 +338,17 @@ export function readProgress(messages, era) {
         usesMenu = true;
         if (!choice.code || normalizeEra(current[1]) !== era) continue;
         named++;
-        const ch = Number(choice.code.split('.')[0]);
+        const [ch, pos] = choice.code.split('.').map(Number);
+        if (ch * 100 + pos > furthestAt) {
+            furthestAt = ch * 100 + pos;
+            furthest = choice.code;
+        }
         if (ch > chapter) {
             chapter = ch;
             code = choice.code;
         }
     }
-    return usesMenu ? { chapter, code, named } : null;
+    return usesMenu ? { chapter, code, named, furthest } : null;
 }
 
 function splitSceneLine(value) {
@@ -368,6 +373,8 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
     const state = {
         era: null, eraSource: 'none',
         sceneTitle: '', beat: '', location: '',
+        /** The HUD's Affiliation line: the player's own organisation and rank. */
+        affiliation: '',
         cast: [], branches: [],
         assignments: [],
         castCarried: false,
@@ -460,6 +467,7 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
             state.beat = sceneLine.beat;
         }
         if (hud?.fields.location) state.location = hud.fields.location.replace(/\*+/g, '').trim();
+        if (hud?.fields.affiliation) state.affiliation = hud.fields.affiliation.replace(/\*+/g, '').trim();
 
         const branches = lastMatch(RE_BRANCHES, mes);
         if (branches) state.branches = branches[1].split(/\s+/).filter(Boolean);
@@ -535,6 +543,16 @@ function titleOf(comment) {
 }
 
 /**
+ * A recap tells an arc as finished: "Looking back on the completed spring raids" gives the whole war, who died and
+ * who escaped. The book files some of them in an early chapter of their era, so they are treated as belonging to
+ * the era's end wherever they are filed. A short entry whose title merely mentions something completed ("The class
+ * puts away its completed hero-name boards") is an ordinary scene.
+ */
+const RECAP_MIN_CHARS = 2400;
+const isRecap = (title, chars) => /^looking back on\b/i.test(title)
+    || (/\b(?:completed|concluded)\b/i.test(title) && chars >= RECAP_MIN_CHARS);
+
+/**
  * Builds the search index for one story lorebook.
  * @param {{uid: number, comment: string, content: string, meta: object}[]} entries Entries carrying `mha_story` metadata
  */
@@ -570,6 +588,7 @@ export function buildIndex(entries) {
             title,
             chapterTitle: dossier.title ?? '',
             chars: String(e.content ?? '').length,
+            recap: isRecap(title, String(e.content ?? '').length),
             tf: new Map(),
             len: 0,
             titleTerms: new Set(),
@@ -635,10 +654,13 @@ export function buildIndex(entries) {
         }
         const n = eraIndex.docs.length;
         eraIndex.avgLen = n ? total / n : 1;
-        // The era's beats in book order, and by the code the bot uses for them.
-        eraIndex.ordered = [...eraIndex.docs].sort((a, b) => a.chapter - b.chapter || a.position - b.position);
+        // The era's beats in book order, and by the code the bot uses for them. Recaps are not beats to play: they
+        // stay out of the order, and count as the last chapter when it comes to how far the story has got.
+        const inOrder = [...eraIndex.docs].sort((a, b) => a.chapter - b.chapter || a.position - b.position);
+        eraIndex.ordered = inOrder.filter(doc => !doc.recap);
+        eraIndex.lastChapter = eraIndex.ordered.length ? eraIndex.ordered[eraIndex.ordered.length - 1].chapter : 0;
         eraIndex.byCode = new Map();
-        for (const doc of eraIndex.ordered) if (!eraIndex.byCode.has(doc.code)) eraIndex.byCode.set(doc.code, doc);
+        for (const doc of inOrder) if (!eraIndex.byCode.has(doc.code)) eraIndex.byCode.set(doc.code, doc);
         // A term has to be rare both inside the era and across the whole book to count as distinctive,
         // and ordinary vocabulary counts for much less than a name does.
         eraIndex.idf = t => Math.min(idf(n, eraIndex.df.get(t) ?? 0), idf(globalN, globalDf.get(t) ?? 0));
@@ -772,16 +794,66 @@ function resolveChoice(eraIndex, scene, era) {
     return doc ? { status: 'chosen', doc, raw: scene.raw, age: scene.age } : { status: 'unknown', raw: scene.raw, age: scene.age };
 }
 
+/** Fewer scenes than this left in the era after the furthest one the bot has named: the era is ending. */
+const ERA_END_ZONE = 3;
+/** How many scenes of the following era the menu lists while an era is ending. */
+const NEXT_ERA_SCENES = 4;
+
+/**
+ * The era the story moves on to. The main story and Vigilantes each run in order; a film or a flashback returns
+ * to wherever it was entered from, so nothing follows it.
+ * @param {ReturnType<typeof buildIndex>} index
+ * @param {string|null} era
+ * @returns {string|null}
+ */
+export function followingEra(index, era) {
+    const family = eraSortKey(era)[0];
+    if (family !== 0 && family !== 2) return null;
+    const i = index.eraOrder.indexOf(era);
+    const next = i >= 0 ? index.eraOrder[i + 1] : null;
+    return next && eraSortKey(next)[0] === family ? next : null;
+}
+
+/**
+ * Works out whether the era is ending, and if so where the story goes next. The bot is shown a menu of the
+ * current era only, so without this nothing tells it that the next scene belongs to another era: it stays on the
+ * old code, and none of the new era's entries can load.
+ * @returns {{era: string, title: string, last: object, atLast: boolean, scenes: {doc: object, opening: boolean}[]}|null}
+ */
+function eraEnding(index, era, eraIndex, choice, progress, state, cfg) {
+    const nextEra = followingEra(index, era);
+    const nextIndex = nextEra ? index.eras.get(nextEra) : null;
+    if (!nextIndex?.ordered.length || !eraIndex.ordered.length) return null;
+    // Where the story has got to: the scene the bot names now, or the furthest one it has named in this era.
+    const named = [choice.status === 'chosen' ? choice.doc : null, progress?.furthest ? eraIndex.byCode.get(progress.furthest) : null];
+    const at = Math.max(-1, ...named.filter(Boolean).map(doc => eraIndex.ordered.indexOf(doc)));
+    const left = eraIndex.ordered.length - 1 - at;
+    if (at < 0 || left >= ERA_END_ZONE) return null;
+    // The next era's scenes that fit what is going on now, then the scene it opens with.
+    const scenes = [];
+    for (const s of rankScenes(index, nextEra, state, { ...cfg, neighbourEras: false })) {
+        if (scenes.length >= NEXT_ERA_SCENES - 1) break;
+        if (s.doc.recap || (s.names < 1 && s.line < 0.5)) continue;
+        scenes.push({ doc: s.doc, opening: false });
+    }
+    for (const doc of nextIndex.ordered) {
+        if (scenes.length >= Math.max(scenes.filter(x => !x.opening).length + 1, 3)) break;
+        if (!scenes.some(x => x.doc === doc)) scenes.push({ doc, opening: true });
+    }
+    return { era: nextEra, title: nextIndex.overview?.title ?? '', last: eraIndex.ordered[eraIndex.ordered.length - 1], atLast: left === 0, scenes };
+}
+
 /**
  * Writes the scene menu the bot is shown.
- * @param {{era: string, current: object|null, next: object[], opening: object[], others: object[]}} menu Entries with `code`, `title`, `chapterTitle`
+ * @param {{era: string, current: object|null, next: object[], opening: object[], others: object[], ending?: object|null}} menu
+ *   Entries with `code`, `title`, `chapterTitle`; `ending` as eraEnding returns it, with brief entries
  * @returns {string} Empty when there is nothing to offer
  */
 export function formatMenu(menu) {
     const first = menu.current ?? menu.next[0] ?? menu.opening[0] ?? menu.others[0];
     if (!first) return '';
     // A chapter's title is given once, on the first of its scenes.
-    const named = new Set();
+    let named = new Set();
     const menuLine = doc => {
         const chapter = doc.code.split('.')[0];
         const withChapter = doc.chapterTitle && doc.chapterTitle !== doc.title && !named.has(chapter);
@@ -798,6 +870,18 @@ export function formatMenu(menu) {
     for (const doc of menu.next) lines.push(`Next: ${menuLine(doc)}`);
     for (const doc of menu.opening) lines.push(`The era opens with: ${menuLine(doc)}`);
     for (const doc of menu.others) lines.push(`${menu.current ? 'Also possible' : 'Possible'}: ${menuLine(doc)}`);
+    const ending = menu.ending;
+    if (ending?.scenes.length) {
+        // The next era numbers its chapters from 01 again, so its chapter titles are given afresh.
+        named = new Set();
+        const where = ending.atLast ? `${ending.last.code} is the last scene of ${menu.era}` : `${menu.era} is almost over: its last scene is ${ending.last.code}`;
+        lines.push(
+            `${where}. After it the story continues in ${ending.era}${ending.title ? ` (${ending.title})` : ''}, whose scenes have their own codes.`,
+            `When your reply plays one of the ${ending.era} scenes below, or the story has otherwise left ${menu.era} behind, change the period in that same reply: write ${ending.era} in place of ${menu.era} in the HUD's Scene line and in the comment, with the new scene's code, for example: <!-- MHA_CURRENT ${ending.era} | Scene=${ending.scenes[0].doc.code}; {assignments}; Cast: {names} -->`,
+            `Until then keep ${menu.era}.`,
+        );
+        for (const { doc, opening } of ending.scenes) lines.push(`${opening ? `${ending.era} opens with` : `In ${ending.era}`}: ${menuLine(doc)}`);
+    }
     return `${lines.join('\n')}]`;
 }
 
@@ -805,15 +889,16 @@ export function formatMenu(menu) {
  * Chooses what the menu offers: the scene the bot last named, the beats that follow it in the book, and the
  * scenes of the era that best match the conversation.
  */
-function buildMenu(eraIndex, era, choice, scored, cfg) {
+function buildMenu(eraIndex, era, choice, scored, cfg, ending = null) {
     const brief = doc => ({ uid: doc.uid, code: doc.code, title: doc.title, chapterTitle: doc.chapterTitle });
     const current = choice.status === 'chosen' ? choice.doc : null;
     const listed = new Set();
     const next = [];
     if (current) {
         listed.add(current.uid);
+        // A recap the bot named has no place in the order, so nothing follows it.
         const at = eraIndex.ordered.indexOf(current);
-        for (const doc of eraIndex.ordered.slice(at + 1, at + 1 + Math.max(0, cfg.menuNext))) {
+        for (const doc of at < 0 ? [] : eraIndex.ordered.slice(at + 1, at + 1 + Math.max(0, cfg.menuNext))) {
             next.push(doc);
             listed.add(doc.uid);
         }
@@ -823,7 +908,8 @@ function buildMenu(eraIndex, era, choice, scored, cfg) {
     const others = [];
     for (const s of scored) {
         if (others.length >= room) break;
-        if (s.isNeighbour || listed.has(s.doc.uid)) continue;
+        // A recap is reference for after the event, not a scene to play.
+        if (s.isNeighbour || s.doc.recap || listed.has(s.doc.uid)) continue;
         // A candidate has to share at least a name with the conversation, or most of the HUD's own line.
         if (s.names < 1 && s.line < 0.5) continue;
         others.push(s.doc);
@@ -831,7 +917,10 @@ function buildMenu(eraIndex, era, choice, scored, cfg) {
     }
     // A fresh era with nothing to go on: offer where it begins.
     const opening = !current && !others.length ? eraIndex.ordered.slice(0, 3) : [];
-    const menu = { era, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(brief) };
+    const menu = {
+        era, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(brief),
+        ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })) },
+    };
     return { ...menu, text: formatMenu(menu) };
 }
 
@@ -884,7 +973,9 @@ export function select(index, state, settings = {}, prefs = {}) {
     // The bot's era label can lag or run ahead by one, so a neighbouring era's scene is allowed in,
     // but only when it clearly beats everything the labelled era has to offer.
     const bestInEra = scored.find(x => x.passes && !x.isNeighbour)?.combined ?? 0;
-    let passing = scored.filter(x => x.passes && (!x.isNeighbour || x.combined > bestInEra * NEIGHBOUR_MARGIN));
+    // A recap of the era that follows tells what has not happened yet, however well its wording matches.
+    const recapAhead = x => x.isNeighbour && x.doc.recap && compareEras(x.doc.era, era) > 0;
+    let passing = scored.filter(x => x.passes && !recapAhead(x) && (!x.isNeighbour || x.combined > bestInEra * NEIGHBOUR_MARGIN));
     if (anchor) {
         const ahead = x => x.doc.era === anchor.era && x.doc.chapter === anchor.chapter && x.doc.position > anchor.position + 1
             && x.combined <= anchorScore * AHEAD_MARGIN;
@@ -905,7 +996,10 @@ export function select(index, state, settings = {}, prefs = {}) {
         // era means the era has only just begun.
         const reached = chapters.filter(c => c <= named).pop() ?? chapters[0] ?? 0;
         const limit = reached + Math.max(0, Math.round(Number(cfg.aheadChapters)) || 0);
-        const tooFar = x => !x.isNeighbour && !x.viaLine && x.doc.era === era && x.doc.chapter > limit;
+        // A recap counts as the era's last chapter wherever the book files it, and the HUD line does not let it
+        // through early.
+        const chapterOf = doc => (doc.recap ? Math.max(doc.chapter, eraIndex.lastChapter) : doc.chapter);
+        const tooFar = x => !x.isNeighbour && (x.doc.recap || !x.viaLine) && x.doc.era === era && chapterOf(x.doc) > limit;
         result.progress = { chapter: reached, limit, named: named > 0, heldBack: passing.filter(tooFar).length };
         passing = passing.filter(x => !tooFar(x));
     }
@@ -951,13 +1045,15 @@ export function select(index, state, settings = {}, prefs = {}) {
     if (cfg.lookahead > 0 && passing[0] && !passing[0].isNeighbour) {
         const top = passing[0].doc;
         const following = eraIndex.docs
-            .filter(d => d.chapter === top.chapter && d.position > top.position)
+            .filter(d => d.chapter === top.chapter && d.position > top.position && !d.recap)
             .sort((a, b) => a.position - b.position)
             .slice(0, cfg.lookahead);
         for (const doc of following) pick(doc, 'next beat');
     }
 
-    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg) : null;
+    // While the era is ending, the menu also shows where the following one begins.
+    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg) : null;
+    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)
         .map(x => ({ uid: x.doc.uid, title: x.doc.title, era: x.doc.era, score: x.combined, coverage: x.coverage, hits: x.hits.map(label) }));
