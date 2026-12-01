@@ -1,5 +1,5 @@
 /**
- * MHA Story Router — characters lorebook.
+ * MHA - Helper Bot Extension — characters lorebook.
  *
  * The characters book decides everything with regex keys: which era a portrait belongs to, which progression
  * state applies, whether the person is named. `characters.facts.json` holds those same rules as plain data,

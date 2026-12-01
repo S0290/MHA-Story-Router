@@ -1,5 +1,5 @@
 /**
- * MHA Story Router — selection core.
+ * MHA - Helper Bot Extension — selection core.
  *
  * Pure logic with no SillyTavern, DOM or network dependencies, so it can be unit-tested in Node.
  *

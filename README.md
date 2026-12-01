@@ -1,4 +1,4 @@
-# MHA Story Router
+# MHA - Helper Bot Extension
 
 A SillyTavern extension for the "My Hero Academia RPG — The Living World" lorebooks.
 
@@ -46,7 +46,7 @@ https://github.com/S0290/MHA-Story-Router
 **From a zip.** Unzip so that `manifest.json` ends up at
 `SillyTavern/data/default-user/extensions/MHA-Story-Router/manifest.json`, then reload the page.
 
-The router is on as soon as it loads. Open Extensions → MHA Story Router to see what it is doing.
+The router is on as soon as it loads. Open Extensions → MHA - Helper Bot Extension to see what it is doing.
 
 **Remove.** Extensions → Manage extensions → delete it, or delete the folder.
 
@@ -243,7 +243,7 @@ than the current period" in the panel.
 Until the bot has written an era, the characters and world books stay on their own keys so start pages behave as
 before.
 
-## Settings (Extensions → MHA Story Router)
+## Settings (Extensions → MHA - Helper Bot Extension)
 
 | Setting | Meaning |
 |---|---|

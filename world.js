@@ -1,5 +1,5 @@
 /**
- * MHA Story Router — world lorebook.
+ * MHA - Helper Bot Extension — world lorebook.
  *
  * The world book has two kinds of entries, and `world.facts.json` (probed from the entries' own keys) says which
  * is which:

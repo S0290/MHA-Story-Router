@@ -1,12 +1,12 @@
 {
-  "display_name": "MHA Story Router",
+  "display_name": "MHA - Helper Bot Extension",
   "loading_order": 90,
   "requires": [],
   "optional": [],
   "js": "index.js",
   "css": "style.css",
-  "author": "MHA Story Router contributors",
-  "version": "1.13.1",
+  "author": "S0290",
+  "version": "1.13.2",
   "homePage": "https://github.com/S0290/MHA-Story-Router",
   "auto_update": false,
   "generate_interceptor": "mhaStoryRouterInterceptor"

@@ -1,5 +1,5 @@
 /**
- * MHA Story Router — SillyTavern glue.
+ * MHA - Helper Bot Extension — SillyTavern glue.
  *
  * The MHA lorebooks gate their entries behind enormous regex keys. Many never match in real play, and the rest
  * cost seconds per scan. Just before every World Info scan this extension reads the era, scene, cast and state
@@ -17,7 +17,7 @@ import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldB
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 
 const MODULE = 'mha_story_router';
-const LOG = '[MHA Story Router]';
+const LOG = '[MHA - Helper Bot Extension]';
 const SCENE_BASE_ORDER = 210;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
 const SETTINGS_VERSION = 3;
@@ -504,7 +504,7 @@ const PANEL_HTML = `
 <div id="mha_router_panel" class="mha-router">
   <div class="inline-drawer">
     <div class="inline-drawer-toggle inline-drawer-header">
-      <b>MHA Story Router</b>
+      <b>MHA - Helper Bot Extension</b>
       <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
     </div>
     <div class="inline-drawer-content">
@@ -828,7 +828,7 @@ async function rescan() {
         await wi.getSortedEntries();
     } catch (error) {
         console.error(LOG, 'could not rescan', error);
-        globalThis.toastr?.warning('Could not rescan. The status updates on the next reply.', 'MHA Story Router');
+        globalThis.toastr?.warning('Could not rescan. The status updates on the next reply.', 'MHA - Helper Bot Extension');
     }
     renderChatControls();
 }
@@ -870,7 +870,7 @@ function bindPanel() {
         const raw = String(this.value).trim();
         const era = raw ? normalizeEra(raw) : '';
         if (raw && !era) {
-            globalThis.toastr?.warning('Use an era code such as MHA-09, MHA-FILM-02 or MHA-VIG-03.', 'MHA Story Router');
+            globalThis.toastr?.warning('Use an era code such as MHA-09, MHA-FILM-02 or MHA-VIG-03.', 'MHA - Helper Bot Extension');
             this.value = chatPrefs().eraOverride;
             return;
         }
@@ -914,8 +914,8 @@ function bindPanel() {
 
 function statusText() {
     const d = lastDecision;
-    if (!supported) return 'MHA Story Router: this SillyTavern version is too old (no WORLDINFO_ENTRIES_LOADED event).';
-    if (!d || !(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length)) return 'MHA Story Router: no MHA story, characters or world lorebook is active in this chat.';
+    if (!supported) return 'MHA - Helper Bot Extension: this SillyTavern version is too old (no WORLDINFO_ENTRIES_LOADED event).';
+    if (!d || !(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length)) return 'MHA - Helper Bot Extension: no MHA story, characters or world lorebook is active in this chat.';
     const parts = [];
     if (d.worlds.story.length && !d.storyOn) parts.push('Story routing is switched off.');
     for (const book of d.books) {

@@ -5,7 +5,7 @@
 //
 // The characters and world books are matched against ../characters.facts.json and ../world.facts.json. If your
 // books differ from the ones those tables were built from, rebuild the tables first (see the README).
-// A slim book only works with the MHA Story Router extension: without it, its entries never activate.
+// A slim book only works with the MHA - Helper Bot Extension: without it, its entries never activate.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

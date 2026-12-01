@@ -1,5 +1,5 @@
 /**
- * MHA Story Router — rules stored on the entries themselves.
+ * MHA - Helper Bot Extension — rules stored on the entries themselves.
  *
  * A "slim" lorebook has no regex keys. Each entry the router manages carries its rule as plain data under
  * `extensions.mha_router`, for example:
