@@ -57,6 +57,14 @@ const CHOICE_MAX_AGE = 2;
  */
 const AHEAD_MARGIN = 1.25;
 
+/**
+ * The beat that follows the bot's scene in the book is loaded with it, so the story can move on. In a chapter
+ * that cuts between several places the next beat can be somewhere else entirely ("Giran discovers he survived
+ * the fall" after a street scene with Spinner). It is left out when the conversation shares this little of its
+ * wording and names none of its people.
+ */
+const NEXT_MIN_COVERAGE = 0.10;
+
 // ---------------------------------------------------------------------------------------------------------------
 // Text handling
 // ---------------------------------------------------------------------------------------------------------------
@@ -917,6 +925,12 @@ export function select(index, state, settings = {}, prefs = {}) {
         const following = eraIndex.ordered.filter(d => d.chapter === anchor.chapter && d.position > anchor.position).slice(0, Math.max(0, cfg.chosenLookahead));
         for (const doc of following) {
             if (sceneCount >= cfg.maxScenes) break;
+            // Only when the conversation has something to do with it (see NEXT_MIN_COVERAGE).
+            const support = scored.find(x => x.doc === doc);
+            if (!support || (support.coverage < NEXT_MIN_COVERAGE && !support.names)) {
+                result.choice.nextHeld = (result.choice.nextHeld ?? 0) + 1;
+                continue;
+            }
             pick(doc, 'next beat');
             usedChars += doc.chars;
             sceneCount++;

@@ -85,7 +85,9 @@ and on the next turn the router loads that scene.
   time.
 - **A named scene** is loaded as it stands, with the beat after it in the same chapter, so the story can move on
   without waiting a turn for the entry. Scenes matched by wording still come along, except later beats of that
-  chapter: those stay out until the conversation clearly reaches them.
+  chapter: those stay out until the conversation clearly reaches them. The beat after it is left out too when
+  the conversation shares almost none of its wording and names none of its people: in a chapter that cuts
+  between several places, the next beat in the book can be somewhere else entirely.
 - **The chapter guard.** Wording cannot tell how far the story has got inside an era: a scene from the end of an
   arc names the same people and places as one from its start, so "Looking back on the completed operation" could
   load while the operation was beginning. The furthest chapter the bot has named in the current era therefore
