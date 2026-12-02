@@ -33,6 +33,11 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     // player asks for it (or with /mha-dossier) and for people in the scene once the story is over (MHA-23 and
     // MHA-24); 'always' sends it for everyone in the scene who has one; 'off' never sends any.
     dossiers: 'request',
+    // Sections of a person's long record (see "Sections of the long records" below). The backstory, up to the
+    // current period, when the scene turns to that person's past; and how the person speaks and carries
+    // themself when little else is loaded for them.
+    backstory: true,
+    mannerWhenThin: true,
 });
 
 const norm = name => String(name ?? '').toLowerCase().replace(/[.’'`]/g, '').replace(/\s+/g, ' ').trim();
@@ -345,6 +350,267 @@ export function findMentions(index, text) {
     return found.sort((a, b) => a.at - b.at).map(x => x.name);
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Sections of the long records
+// ---------------------------------------------------------------------------------------------------------------
+//
+// Most people have a long record in the book ("… — persistent core — subsequent periods", "… — extended record",
+// "… — complete historical dossier"): 5,000 to 15,000 tokens telling the whole life, laid out in the same labelled
+// sections as the era portraits. Whole, they are too large and too full of later events to send. Two parts are
+// sent on their own:
+//
+//   - the BACKSTORY section, up to the current period, when the scene turns to that person's past;
+//   - SPEECH STYLE, MANNERISMS and PERSONALITY when little else is loaded for the person.
+//
+// A section is cut by paragraph. A paragraph is left out when it names an event later than the current period
+// (LATER_MARKS), or when it would give away who the person really is or a tie to All For One (IDENTITY_SECRETS,
+// HIDDEN_HANDS) before the story has. A backstory is told in order, so it stops at the first such paragraph; the
+// other sections only lose the paragraph.
+
+const BACKSTORY = 'BACKSTORY';
+const MANNER_SECTIONS = Object.freeze(['SPEECH STYLE', 'MANNERISMS', 'PERSONALITY']);
+/** How a record separates its sections: a rule, the heading in square brackets, a rule. */
+const SECTION_BREAK = /\n*^---[ \t]*\r?\n\[([^\]\n]{2,70})\][ \t]*\r?\n---[ \t]*$\n?/m;
+
+/** A backstory is added when it holds at least this much, and clearly more than the person's entries already do. */
+const BACKSTORY_MIN = 300;
+const BACKSTORY_GAIN = 400;
+const BACKSTORY_PEOPLE = 3;
+/** Under this many characters loaded, a person counts as having little; about 600 tokens. */
+const THIN_CHARS = 2400;
+const MANNER_MIN = 500;
+/** A person with little loaded is topped up to about this much, 1,500 tokens, one section at a time. */
+const MANNER_TARGET = 6000;
+const MANNER_PEOPLE = 4;
+
+/**
+ * Who someone really is: the other name of a person whose two names the story keeps apart, and the period from
+ * which it is out. Counted only in that person's own record: "Toya" in Endeavor's backstory is his lost son,
+ * in Dabi's it is the secret. Before that period the name goes out when the person's entries chosen for the turn
+ * use it, when the player's facts do, or when a message of the chat has named it together with the person.
+ */
+const IDENTITY_SECRETS = Object.freeze([
+    [['toya', 'touya', 'toya todoroki', 'touya todoroki', 'todoroki toya'], 18],
+    [['keigo', 'keigo takami', 'takami'], 18],
+    [['tenko', 'tenko shimura', 'shimura tenko'], 18],
+    [['oboro', 'oboro shirakumo', 'shirakumo'], 17],
+]);
+/**
+ * People whose part in someone's past is a secret in itself (who gave Aoyama his Quirk, who kept Toya alive), and
+ * the period from which it no longer is. Counted in anyone's record, under every name the book gives them. Before
+ * that period a paragraph naming them goes out only when the person's entries chosen for the turn name them too,
+ * or the player's facts do; the chat is not enough, because after Kamino everybody talks about All For One.
+ */
+const HIDDEN_HANDS = Object.freeze([['All For One', 22], ['Kyudai Garaki', 18]]);
+/** From this period on the story is over and nothing in a record is ahead of it. */
+const STORY_OVER = 23;
+
+/**
+ * Words that show a scene has turned to someone's past: remembering, growing up, a time long ago, someone who
+ * was gone and is back.
+ */
+const PAST_CUES = new RegExp(String.raw`\b(?:` + [
+    'remember(?:s|ed|ing)?', 'recall(?:s|ed|ing)?', 'recogni[sz](?:e[sd]?|ing)', 'reminisc\\w+', 'memor(?:y|ies)', 'flashbacks?',
+    'childhood', 'grew up', 'growing up', 'raised (?:by|you|him|her|me|us)', 'as a (?:child|kid|boy|girl|teen(?:ager)?|student)',
+    'when (?:you|he|she|i|we|they) (?:was|were) (?:a |an |young|little|small|still|five|six|seven|eight|nine|ten|thirteen|\\d)',
+    'years ago', 'long ago', 'back then', 'back when', 'in those days', 'all th(?:is|ese|ose) (?:time|years)', 'after all these',
+    'since that day', 'the day (?:you|he|she|i|we|they) (?:died|left|disappeared|vanished|burned|ran)', 'used to (?:be|call|say|train|live|play|look|do)',
+    '(?:your|his|her|my|their|our) past', 'the past', 'disappearance', 'presumed dead', 'supposed to be dead',
+    'thought (?:you|he|she|they) (?:was|were|had) (?:dead|died|gone)', 'c(?:a|o)me (?:back|home) (?:from|after|to)', 'back from the dead',
+    'what happened to (?:you|him|her|them)', 'where (?:have|had) you been', 'how (?:did|have) (?:you|he|she) surviv\\w+',
+    'backstory', 'our history', 'history (?:with|between)',
+].join('|') + String.raw`)\b`, 'i');
+
+/**
+ * Events of the main story and the period each first happens in, for telling where a life story passes the
+ * current moment. Written for the wording of this book's records. A word that is one of the person's own names
+ * is not counted (Stain in Stain's record, Overhaul in Overhaul's).
+ */
+const LATER_MARKS = Object.freeze([
+    [1, /\b(?:[Ee]ntrance [Ee]xam\w*|enrol\w* (?:at|in) U\.A\.|admi(?:ssion|tted) to U\.A\.)/g],
+    [2, /\b(?:Quirk Apprehension|[Aa]pprehension [Tt]est)\b/g],
+    [3, /\bBattle Trial\b/g],
+    [4, /\b(?:U\.?S\.?J\b\.?|Unforeseen Simulation|League of Villains|the League\b)/g],
+    [5, /\bSports Festival\b/g],
+    [6, /\b(?:Hosu|Stain|Hero Killer|[Ii]nternships?|(?:Tensei(?: Iida)?|Ingenium)'s (?:injur(?:y|ies)|defeat|fall))\b/g],
+    [7, /\b(?:[Ff]inal [Ee]xams?|[Ff]irst-[Tt]erm [Ff]inals?|I-Expo|Wolfram)\b/g],
+    [8, /\b(?:[Tt]raining [Cc]amp|[Ff]orest [Cc]amp|[Ss]ummer [Cc]amp|[Tt]he camp|camp (?:attack|fight|raid|assault|incident)|Vanguard Action Squad|abduct\w+|kidnap\w+|Quirk loss|loss of (?:his|her|their) Quirk|stolen (?:Quirk|ability))\b/g],
+    [9, /\b(?:Kamino|[Hh]ideout [Rr]aid|All Might'?s (?:retirement|fall|final (?:battle|fight)|last (?:battle|fight))|retirement of All Might|All Might retires?|after All Might|Symbol of Peace(?:'s)? (?:retire\w*|falls?|is gone)|loss of the Symbol|(?:AFO|All For One)'?s (?:capture|imprisonment|arrest|defeat)|[Tt]he raids?)\b/g],
+    [10, /\b(?:[Pp]rovisional[- ](?:[Hh]ero )?[Ll]icen[sc]e\w*|[Ll]icen[sc]e [Ee]xam\w*|Heights Alliance|[Dd]ormitor(?:y|ies)|dorms?)\b/g],
+    [11, /\b(?:[Ww]ork[- ][Ss]tud(?:y|ies)|Hassaikai|Overhaul|Chisaki|Eri|Nighteye'?s death|death of (?:Sir )?Nighteye|Rewind)\b/g],
+    [12, /\b[Rr]emedial (?:[Cc]ourse|[Cc]lass(?:es)?|[Ll]essons?|[Tt]raining|[Ee]xercises?)\b/g],
+    [13, /\b(?:School Festival|[Cc]ultur(?:e|al) [Ff]estival|[Ff]estival preparations|(?:[Bb]eauty )?[Pp]ageant|Gentle Criminal|La Brava)\b/g],
+    [14, /\b(?:Billboard|High-End|Hood|Kyushu|Fukuoka|(?:becomes?|became|as|new|now|the role of|position of|title of|inherits?) (?:the )?No\. ?1|No\. ?1 (?:[Hh]ero )?(?:position|rank(?:ing)?|title|role|seat))\b/g],
+    [15, /\b(?:Joint Training|Blackwhip|Nabu Island)\b/g],
+    [16, /\b(?:Deika|Meta Liberation|MLA|Re-Destro|Gigantomachia|Machia|Paranormal Liberation|PLF|Liberation Front)\b/g],
+    [17, /\b(?:Ending incident|Ending's|family dinner|[Tt]he dinner|[Ww]inter (?:break|work stud\w+)|Humarise|Flect Turn|Rody)\b/g],
+    [18, /\b(?:Jaku|Gunga|[Hh]ospital raid|[Vv]illa raid|kills the familiar leader|attack on her own organization|(?:[Pp]re|[Pp]ost)?-?[Ww]ar(?:time|s)?|broadcast\w*|Dabi'?s (?:revelation|confession|dance|video)|[Dd]ecay wave|(?:Tartarus|prison) (?:break\w*|escape\w*|assault|attack|breach)|(?:assault|attack) on Tartarus|jailbreak|escap\w+ (?:from )?Tartarus|(?:death|loss) of (?:Twice|Midnight|Crust)|(?:Twice|Midnight|Crust)'?s death)\b/g],
+    // Heroes step down after the war. All Might's own retirement is the phrase at MHA-09 above.
+    [19, /\b(?:Lady Nagant|Nagant|Dark Deku|leaves? U\.A\.|(?<!All Might['’]s )retirement|(?<!All Might )retires)/g],
+    [20, /\b(?:Star and Stripe|Cathleen|New Order)\b/g],
+    [21, /\b(?:traitor|U\.A\. traitor|Aoyama'?s (?:betrayal|confession|secret))\b/g],
+    [22, /\b(?:[Ff]inal [Ww]ar|[Ff]inal [Bb]attle|[Dd]ecisive [Bb]attle|[Ff]inal crisis|Troy|Okuto|Takoba|[Ff]loating U\.A\.)\b/g],
+    [23, /\b(?:[Tt]erminal (?:medical )?care|after the (?:final )?(?:war|battle))\b/g],
+    [24, /\b(?:[Ee]pilogue|[Ee]ight years|adult (?:years|epilogue|period))\b/g],
+]);
+
+/** The main-story period a moment belongs to: its own number, a film's place in the story, 0 for anything else. */
+const periodOf = era => {
+    const main = /^MHA-(\d\d)$/.exec(String(era ?? ''));
+    return main ? Number(main[1]) : FILM_PERIOD[era] ?? 0;
+};
+
+/**
+ * Splits a record into its title line and its labelled sections.
+ * @param {string} text
+ * @returns {{head: string, sections: {heading: string, body: string}[]}}
+ */
+export function splitRecord(text) {
+    const parts = String(text ?? '').split(SECTION_BREAK);
+    const sections = [];
+    for (let i = 1; i + 1 < parts.length; i += 2) sections.push({ heading: parts[i].trim(), body: parts[i + 1].trim() });
+    return { head: parts[0].trim(), sections };
+}
+
+const paragraphsOf = body => String(body ?? '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+
+/** What a paragraph tells about: the latest dated event it names, and every known person it names. */
+function paragraphInfo(index, own, paragraph) {
+    let period = 0;
+    for (const [at, re] of LATER_MARKS) {
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(paragraph)) !== null) {
+            const word = norm(m[0]);
+            // "Stain" in Stain's record, "Hero Killer" where he goes by "Hero Killer: Stain".
+            if (own.has(word) || [...own].some(n => ` ${n} `.includes(` ${word} `))) continue;
+            period = at;
+            break;
+        }
+    }
+    return { len: paragraph.length, period, names: [...new Set(findMentions(index, paragraph).map(norm))] };
+}
+
+/**
+ * A sentence that looks ahead ("her later marriage", "eventually passing it on") says what has not happened yet
+ * without naming an event the table knows. In a backstory such sentences are left out one by one.
+ */
+const LOOKS_AHEAD = /\b(?:later|eventual(?:ly)?|afterwards?|subsequent(?:ly)?|(?:his|her|their) (?:own )?death|final chapter)\b/i;
+const withoutLooksAhead = paragraph => String(paragraph).split(/(?<=[.!?]["”’)]?)\s+(?=["“(]?[A-Z0-9])/).filter(s => !LOOKS_AHEAD.test(s)).join(' ');
+
+/** Every name a record's own person goes by: the entry's names and the label in front of the dash in its title. */
+const ownNames = rule => new Set([...rule.names, rule.person ?? '', ...String(rule.comment).split(/\s+[—–]\s+/)[0].split(/\s*\/\s*/)].map(norm).filter(Boolean));
+
+/**
+ * Which paragraphs of a section go out. A backstory stops at the first one held back; other sections skip it.
+ * A backstory also stops short of the current period: a paragraph on the arc being played tells how it ends.
+ * Once the story is over (MHA-23 and MHA-24, as for dossiers) nothing is later than now.
+ * @param {string} heading
+ * @param {{period: number, names: string[]}[]} paragraphs As read by paragraphInfo
+ * @param {number} period The current period
+ * @param {Set<string>} sealed Names that may not come up yet
+ * @returns {number[]} Positions of the paragraphs that go out
+ */
+function keptParagraphs(heading, paragraphs, period, sealed) {
+    const kept = [];
+    const over = period >= STORY_OVER;
+    const isSealed = p => p.names.some(n => sealed.has(n));
+    if (heading !== BACKSTORY) {
+        paragraphs.forEach((p, i) => { if (!(!over && p.period > period) && !isSealed(p)) kept.push(i); });
+        return kept;
+    }
+    // Told in order: the opening, which names no dated event, then one event after another. Text with no dated
+    // event in it that follows one could belong to any later time, so it goes out only when a dated event that
+    // is also behind the story follows it.
+    let last = -1;
+    let dated = false;
+    for (let i = 0; i < paragraphs.length; i++) {
+        const p = paragraphs[i];
+        if (isSealed(p)) break;
+        if (over) { last = i; continue; }
+        if (p.period > 0) {
+            if (p.period >= period) break;
+            dated = true;
+            last = i;
+        } else if (!dated) {
+            last = i;
+        }
+    }
+    for (let i = 0; i <= last; i++) kept.push(i);
+    return kept;
+}
+
+/**
+ * Reads the text of the characters book once, for the sections above: the long records paragraph by paragraph,
+ * the names each portrait and state uses, and how much backstory each entry already carries. Stored on the index
+ * as `records`; without it no sections are sent.
+ * @param {ReturnType<typeof buildCharacterIndex>} index
+ * @param {{uid: number, comment: string, content: string}[]} entries The characters lorebook's entries
+ */
+export function addRecordInfo(index, entries) {
+    const long = new Map();
+    const named = new Map();
+    const backstory = new Map();
+    const wanted = new Set([BACKSTORY, ...MANNER_SECTIONS]);
+    for (const e of entries) {
+        const rule = index.byUid.get(e.uid);
+        if (!rule || rule.comment !== e.comment) continue;
+        const text = String(e.content ?? '');
+        if (rule.kind !== 'r') named.set(e.uid, new Set(findMentions(index, text).map(norm)));
+        if (!text.includes(`[${BACKSTORY}]`) && !text.includes(`[${MANNER_SECTIONS[0]}]`)) continue;
+        const { head, sections } = splitRecord(text);
+        const back = sections.find(s => s.heading === BACKSTORY);
+        if (back) backstory.set(e.uid, back.body.length);
+        // A long record: a dossier, or a portrait that belongs to no era of its own.
+        const isLong = rule.kind === 'r' ? !!rule.person : rule.kind === 'p' && rule.def === 0n;
+        if (!isLong) continue;
+        const own = ownNames(rule);
+        const info = { head: head.length, sections: new Map() };
+        for (const s of sections) {
+            if (!wanted.has(s.heading) || info.sections.has(s.heading)) continue;
+            // A backstory is judged, and measured, by what would be sent: without its looks ahead.
+            info.sections.set(s.heading, paragraphsOf(s.body).map(p => paragraphInfo(index, own, s.heading === BACKSTORY ? withoutLooksAhead(p) : p)));
+        }
+        if (info.sections.size) long.set(e.uid, info);
+    }
+    const secrets = new Map();
+    for (const [name, from] of HIDDEN_HANDS) {
+        for (const e of index.byName.get(norm(name)) ?? []) for (const n of e.names) secrets.set(norm(n), { from, own: false });
+    }
+    for (const [names, from] of IDENTITY_SECRETS) for (const n of names) secrets.set(n, { from, own: true });
+    index.records = { long, named, backstory, secrets };
+    return index.records;
+}
+
+/**
+ * Cuts a long record down to the sections chosen for this turn.
+ * @param {ReturnType<typeof buildCharacterIndex>} index
+ * @param {string} text The record's full text
+ * @param {{uid: number, sections: string[], period: number, sealed: string[]}} cut As chosen by selectCharacters
+ * @returns {string} Empty when nothing of those sections may go out
+ */
+export function cutRecord(index, text, cut) {
+    const { head, sections } = splitRecord(text);
+    const rule = index.byUid.get(cut.uid);
+    const own = rule ? ownNames(rule) : new Set();
+    const sealed = new Set(cut.sealed ?? []);
+    const out = [];
+    const done = new Set();
+    for (const s of sections) {
+        if (!cut.sections.includes(s.heading) || done.has(s.heading)) continue;
+        done.add(s.heading);
+        const paragraphs = paragraphsOf(s.body);
+        const read = s.heading === BACKSTORY ? paragraphs.map(withoutLooksAhead) : paragraphs;
+        const kept = keptParagraphs(s.heading, read.map(p => paragraphInfo(index, own, p)), cut.period, sealed);
+        // Once the story is over nothing looks ahead any more, and the paragraphs go out as written.
+        const body = kept.map(i => (cut.period < STORY_OVER ? read[i] : paragraphs[i])).filter(Boolean);
+        if (body.length) out.push(`---\n[${s.heading}]\n---\n${body.join('\n\n')}`);
+    }
+    if (!out.length) return '';
+    const title = head.split('\n')[0].trim();
+    return `${title ? `${title} (further detail)\n\n` : ''}${out.join('\n\n')}`;
+}
+
 const has = (mask, i) => ((mask >> BigInt(i)) & 1n) === 1n;
 const byPriority = (a, b) => b.order - a.order || a.uid - b.uid;
 
@@ -415,7 +681,7 @@ export function selectCharacters(index, state, settings = {}) {
         for (const e of entriesFor(names)) for (const n of e.names) aliases.add(norm(n));
         for (const a of aliases) claimed.add(a);
         const code = (state.assignments ?? []).find(a => a.names.some(x => aliases.has(norm(x))))?.code ?? null;
-        present.push({ label: names.join(' / '), names, source, code });
+        present.push({ label: names.join(' / '), names, source, code, aliases });
     };
     // ---- dossiers asked for ---------------------------------------------------------------------------------------
     // A dossier is a person's page plus their whole history. It is sent when the player asks for it, and for
@@ -455,6 +721,8 @@ export function selectCharacters(index, state, settings = {}) {
 
     let counted = 0;
     const presentUids = new Set();
+    /** Everyone who got entries, for the sections of the long records further down. */
+    const served = [];
     for (const person of present) {
         const all = entriesFor(person.names);
         if (!all.length) {
@@ -565,7 +833,140 @@ export function selectCharacters(index, state, settings = {}) {
             }
         }
         for (const e of all) presentUids.add(e.uid);
-        result.people.push({ label: person.label, source: person.source, code: person.code, entries: [...picked.values()].slice(before).map(p => p.uid) });
+        const row = { label: person.label, source: person.source, code: person.code, entries: [...picked.values()].slice(before).map(p => p.uid) };
+        result.people.push(row);
+        served.push({ person, all, row });
+    }
+
+    // ---- sections of the long records -----------------------------------------------------------------------------
+    // See "Sections of the long records" above. The backstory goes to people the messages being read name: those
+    // in the player's newest message first, then those in the bot's latest reply, then those named just before.
+    // The sections on manner go to anyone with little loaded.
+    result.sections = [];
+    const records = index.records;
+    if (records && (cfg.backstory || cfg.mannerWhenThin)) {
+        const period = periodOf(state.era);
+        const exchange = `${state.userText ?? ''}\n${state.botText ?? ''}`;
+        // A scene about the past stays one for a while, though not every message of it says "remember". The past
+        // is in play when the newest exchange has such a word, or the messages being read (the newest and the
+        // few before it) have two between them.
+        const recent = String(state.recentText ?? '');
+        const pastInPlay = !!cfg.backstory && (PAST_CUES.test(exchange) || (recent.match(new RegExp(PAST_CUES.source, 'gi')) ?? []).length >= 2);
+        const inUserMessage = new Set(findMentions(index, state.userText ?? '').map(norm));
+        const inRecent = new Set(findMentions(index, recent).map(norm));
+        // What has come up in this story: the player's facts, and the messages of the chat (or, failing that,
+        // the few being read), each on its own so that two names can be looked for in the same one.
+        const word = key => new RegExp(`(?<![a-z0-9])${escapeRegex(key)}(?![a-z0-9])`);
+        const facts = norm((state.facts ?? []).join('\n'));
+        const inFacts = key => !!facts && word(key).test(facts);
+        let messages = null;
+        const saidWith = (key, others) => {
+            if (messages === null) {
+                const chat = typeof state.chatTexts === 'function' ? state.chatTexts() : state.chatTexts;
+                messages = (chat ?? [`${state.recentText ?? ''}\n${exchange}`]).map(norm);
+            }
+            const first = word(key);
+            const rest = others.filter(o => o !== key).map(word);
+            return messages.some(m => first.test(m) && rest.some(re => re.test(m)));
+        };
+        let thinPeople = 0;
+        const rank = aliases => {
+            for (const a of aliases) if (inUserMessage.has(a)) return 0;
+            for (const a of aliases) if (inLatestReply.has(a)) return 1;
+            for (const a of aliases) if (inRecent.has(a)) return 2;
+            return null;
+        };
+        const add = (entry, row, heading, kept, why, sealed) => {
+            const size = kept.reduce((sum, k) => sum + k.chars, 0);
+            const existing = picked.get(entry.uid);
+            if (existing) {
+                // The same record serves both purposes for this person.
+                existing.cut.sections = [...new Set([...existing.cut.sections, ...kept.map(k => k.heading)])];
+                existing.cut.sealed = [...new Set([...existing.cut.sealed, ...sealed])];
+                existing.chars += size;
+                existing.reason = `${existing.reason} + ${why}`;
+            } else {
+                picked.set(entry.uid, {
+                    uid: entry.uid, title: entry.comment, chars: records.long.get(entry.uid).head + size, person: row.label, reason: why, kind: entry.kind,
+                    cut: { uid: entry.uid, sections: kept.map(k => k.heading), period, sealed: [...sealed] },
+                });
+                row.entries.push(entry.uid);
+            }
+            result.sections.push({ label: row.label, uid: entry.uid, title: entry.comment, what: heading, chars: size });
+        };
+        let backstories = 0;
+        const order = served.map((s, i) => ({ ...s, i, rank: rank(s.person.aliases) })).sort((a, b) => (a.rank ?? 9) - (b.rank ?? 9) || a.i - b.i);
+        for (const { person, all, row, rank: named } of order) {
+            const own = row.entries.map(uid => picked.get(uid)).filter(Boolean);
+            // A record that is already going out whole needs no sections.
+            const names = [...person.names, ...all.flatMap(e => e.names)];
+            const candidates = all.filter(e => e.kind === 'p' && e.def === 0n);
+            const dossier = findDossier(index, names);
+            if (dossier) candidates.push(dossier);
+            const long = [...new Set(candidates)].filter(e => records.long.has(e.uid) && !picked.has(e.uid));
+            if (!long.length) continue;
+            // Known this turn: the name the person is in the scene under, the names in the titles of the entries
+            // chosen for them, and every name those entries use in their text.
+            const known = new Set(person.names.map(norm));
+            for (const p of own) {
+                for (const part of String(p.title).split(/\s+[—–]\s+/)[0].split(/\s*\/\s*/)) known.add(norm(part));
+                for (const n of records.named.get(p.uid) ?? []) known.add(n);
+            }
+            const sceneNames = [...new Set(person.names.map(norm))];
+            const aliases = new Set([...person.aliases, ...names.map(norm)]);
+            const verdicts = new Map();
+            const isSealed = n => {
+                if (verdicts.has(n)) return verdicts.get(n);
+                const secret = records.secrets.get(n);
+                // A secret counts before its period, and an identity only in the person's own record.
+                let sealed = !!secret && period < secret.from && (!secret.own || aliases.has(n));
+                if (sealed) sealed = !known.has(n) && !inFacts(n) && !(secret.own && saidWith(n, sceneNames));
+                verdicts.set(n, sealed);
+                return sealed;
+            };
+            const measure = (entry, headings) => {
+                const info = records.long.get(entry.uid);
+                const sealed = new Set();
+                const kept = [];
+                for (const heading of headings) {
+                    const paragraphs = info.sections.get(heading);
+                    if (!paragraphs) continue;
+                    for (const p of paragraphs) for (const n of p.names) if (isSealed(n)) sealed.add(n);
+                    const keep = keptParagraphs(heading, paragraphs, period, sealed);
+                    // The heading with its rules, the paragraphs and the blank lines between them.
+                    if (keep.length) kept.push({ heading, chars: heading.length + 12 + keep.reduce((sum, i) => sum + paragraphs[i].len + 2, 0) });
+                }
+                return { entry, kept, sealed, chars: kept.reduce((sum, k) => sum + k.chars, 0) };
+            };
+            const best = headings => long.map(e => measure(e, headings)).sort((a, b) => b.chars - a.chars || a.entry.uid - b.entry.uid)[0];
+
+            if (pastInPlay && named !== null && backstories < BACKSTORY_PEOPLE) {
+                const have = own.reduce((sum, p) => sum + (p.cut ? 0 : records.backstory.get(p.uid) ?? 0), 0);
+                const found = best([BACKSTORY]);
+                if (found.chars >= BACKSTORY_MIN && found.chars >= have + BACKSTORY_GAIN && found.chars >= have * 1.5) {
+                    backstories++;
+                    add(found.entry, row, 'backstory', found.kept, 'backstory (the past is in play)', found.sealed);
+                } else if (!found.chars && found.sealed.size) {
+                    result.sections.push({ label: row.label, uid: found.entry.uid, title: found.entry.comment, what: 'backstory', chars: 0, held: [...found.sealed] });
+                }
+            }
+            const loaded = own.filter(p => !p.cut).reduce((sum, p) => sum + p.chars, 0);
+            if (cfg.mannerWhenThin && loaded < THIN_CHARS && thinPeople < MANNER_PEOPLE) {
+                const found = best(MANNER_SECTIONS);
+                // One section after another, in the order above, until the person has about enough.
+                const kept = [];
+                let total = loaded;
+                for (const k of found.kept) {
+                    if (total >= MANNER_TARGET) break;
+                    kept.push(k);
+                    total += k.chars;
+                }
+                if (total - loaded >= MANNER_MIN) {
+                    thinPeople++;
+                    add(found.entry, row, 'manner', kept, 'manner (little else is loaded)', found.sealed);
+                }
+            }
+        }
     }
 
     // ---- who is only talked about ---------------------------------------------------------------------------------

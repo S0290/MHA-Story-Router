@@ -12,7 +12,7 @@
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
 import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
-import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, findMentions, normalizeName } from './characters.js';
+import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, findMentions, normalizeName, addRecordInfo, cutRecord } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf, hideLaterLines, periodNumber } from './world.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 
@@ -207,6 +207,16 @@ function classify(world, entries) {
     } else if (shipped.world && isWorldBook(shipped.world, entries)) {
         Object.assign(info, { kind: 'world', source: 'shipped rule table', index: shipped.world });
     }
+    if (info.kind === 'characters') {
+        // The long records are read once, so that single sections of them can be sent (see characters.js).
+        try {
+            const started = performance.now();
+            const records = addRecordInfo(info.index, entries);
+            console.log(LOG, `read ${records.long.size} long records of "${world}" in ${Math.round(performance.now() - started)} ms`);
+        } catch (error) {
+            console.error(LOG, 'could not read the long records; no sections of them will be sent', error);
+        }
+    }
     bookInfo.set(world, info);
     if (info.index) console.log(LOG, `"${world}" is the ${info.kind} book (${info.source})`);
     return info;
@@ -247,7 +257,10 @@ function decide(worlds) {
     // A scene tracker in the bot's replies, when the chat has one, says who else is physically there.
     // Whether they also get entries is a setting; who is physically there is read either way.
     const tracker = readTracker(wholeChat());
-    const routed = { ...state, era, dossierRequests: dossierAsk, trackerPresent: cfg.trackerPresence ? tracker.present : [], trackerSeen: tracker.present };
+    // What has come up in this story so far, for releasing a backstory that would otherwise give a secret away:
+    // the messages of the whole chat, read only when a backstory is about to be held, and the player's facts.
+    const chatTexts = () => wholeChat().map(m => String(m.mes ?? ''));
+    const routed = { ...state, era, dossierRequests: dossierAsk, trackerPresent: cfg.trackerPresence ? tracker.present : [], trackerSeen: tracker.present, chatTexts, facts: prefs.facts ?? [] };
     const rulesOf = world => bookInfo.get(world)?.index ?? null;
 
     const books = [];
@@ -443,7 +456,7 @@ function onEntriesLoaded(lists) {
         const rules = bookInfo.get(world).index;
         // A dossier has no rule of its own (it is never chosen by era), so it is covered only when it was picked.
         const picks = new Map(result.picks.map(p => [p.uid, p]));
-        if (result.active) tableKeep.set(world, { picks, covers: e => rules.byUid.get(e.uid)?.comment === e.comment && (rules.routable.has(e.uid) || picks.has(e.uid)), counter: 'characters' });
+        if (result.active) tableKeep.set(world, { picks, rules, covers: e => rules.byUid.get(e.uid)?.comment === e.comment && (rules.routable.has(e.uid) || picks.has(e.uid)), counter: 'characters' });
     }
     for (const { world, result } of decision.atlas) {
         const rules = bookInfo.get(world).index;
@@ -498,6 +511,18 @@ function onEntriesLoaded(lists) {
                     if (pick) pick.skipped = 'disabled in the lorebook';
                     removed[table.counter]++;
                     continue;
+                }
+                // A long record chosen for some of its sections goes out cut down to them. This is SillyTavern's
+                // copy for this scan, so the lorebook itself stays as it is.
+                if (pick.cut) {
+                    const text = cutRecord(table.rules, e.content, pick.cut);
+                    if (!text) {
+                        pick.skipped = 'nothing of it may go out yet';
+                        removed[table.counter]++;
+                        continue;
+                    }
+                    e.content = text;
+                    pick.chars = text.length;
                 }
                 switchOn(e);
                 if (table.counter === 'world' && period !== null && e.extensions?.mha_router?.dated === true) {
@@ -660,6 +685,14 @@ const PANEL_HTML = `
         <input id="mha_router_tracker" type="checkbox">
         <span>Count people a scene tracker places in the scene</span>
       </label>
+      <label class="checkbox_label" for="mha_router_backstory" title="Most people have a long record in the book that never loads: 5,000 to 15,000 tokens telling their whole life. When your message or the bot's last reply turns to the past (remember, years ago, as a child, came back…), or the last few messages do so twice, each person in the scene whom they name gets the Backstory section of that record, for up to three people per turn, about 200 to 800 tokens each. It stops before the period being played, and before anything that would give away who someone really is or a tie to All For One, unless this period's entries or your facts for the story (/mha-fact) have already brought that up.">
+        <input id="mha_router_backstory" type="checkbox">
+        <span>Add a person's backstory when the scene turns to their past</span>
+      </label>
+      <label class="checkbox_label" for="mha_router_manner" title="A few people have only a short entry in some periods (under about 600 tokens). They then also get Speech style, then Mannerisms, then Personality from their long record, one section after another until they have about 1,500 tokens, without the paragraphs about later events. Up to four people per turn.">
+        <input id="mha_router_manner" type="checkbox">
+        <span>Add how a person speaks and behaves when little else is loaded for them</span>
+      </label>
       <label class="checkbox_label" for="mha_router_states">
         <input id="mha_router_states" type="checkbox">
         <span>State menu: let the bot move people on to their next state</span>
@@ -804,6 +837,18 @@ function endingText(result) {
 }
 
 /** What the bot answered to the scene menu, and where that puts the story. */
+/** What of a long record goes out: "Backstory only, about 460 tokens". */
+function sectionsText(pick) {
+    const names = pick.cut.sections.map(s => s.charAt(0) + s.slice(1).toLowerCase());
+    return `${names.join(', ')} only, about ${Math.round(pick.chars / 4).toLocaleString('en-US')} tokens`;
+}
+
+/** Backstories kept back this turn because they would give something away. */
+function heldText(result) {
+    return (result.sections ?? []).filter(s => s.held?.length).map(s =>
+        `Backstory of ${s.label} held back: it would bring up ${s.held.join(', ')} before the story has. To release it, name that in your facts for this story (/mha-fact).`);
+}
+
 function choiceText(result) {
     const line = choiceLine(result);
     return line ? line + progressText(result) : line;
@@ -893,9 +938,11 @@ function renderStatus() {
                 if (!p) continue;
                 listed.add(uid);
                 const skipped = p.skipped ? ` <span class="mha-router-warn">(${escapeHtml(p.skipped)})</span>` : '';
-                lines.push(`<div class="mha-router-sub"><span class="mha-router-tag">${escapeHtml(p.reason)}</span> ${escapeHtml(p.title)}${skipped}</div>`);
+                const part = p.cut ? ` <span class="mha-router-dim">(${escapeHtml(sectionsText(p))})</span>` : '';
+                lines.push(`<div class="mha-router-sub"><span class="mha-router-tag">${escapeHtml(p.reason)}</span> ${escapeHtml(p.title)}${part}${skipped}</div>`);
             }
         }
+        for (const line of heldText(result)) lines.push(`<div class="mha-router-dim">${escapeHtml(line)}</div>`);
         const mentioned = (result.picks ?? []).filter(p => !listed.has(p.uid));
         if (mentioned.length) {
             lines.push('<div class="mha-router-pick"><b>Only mentioned</b></div>');
@@ -977,6 +1024,8 @@ function bindPanel() {
     $('#mha_router_world_quirks').val(cfg.maxQuirks).on('change', function () { cfg.maxQuirks = clamp(this.value, 0, 60, WORLD_DEFAULTS.maxQuirks); this.value = cfg.maxQuirks; save(); rescan(); });
     $('#mha_router_mentions').prop('checked', cfg.mentionEntries).on('change', function () { cfg.mentionEntries = this.checked; save(); rescan(); });
     $('#mha_router_states').prop('checked', cfg.stateMenu).on('change', function () { cfg.stateMenu = this.checked; save(); rescan(); });
+    $('#mha_router_backstory').prop('checked', cfg.backstory).on('change', function () { cfg.backstory = this.checked; save(); rescan(); });
+    $('#mha_router_manner').prop('checked', cfg.mannerWhenThin).on('change', function () { cfg.mannerWhenThin = this.checked; save(); rescan(); });
     $('#mha_router_named').prop('checked', cfg.namedCountsAsPresent).on('change', function () { cfg.namedCountsAsPresent = this.checked; save(); rescan(); });
     $('#mha_router_dossiers').val(['off', 'request', 'always'].includes(cfg.dossiers) ? cfg.dossiers : CHARACTER_DEFAULTS.dossiers).on('change', function () { cfg.dossiers = this.value; save(); rescan(); });
     $('#mha_router_world').prop('checked', cfg.routeWorld).on('change', function () { cfg.routeWorld = this.checked; save(); rescan(); });
@@ -1062,8 +1111,10 @@ function statusText() {
             parts.push(`${world}: no era yet, using its own keys.`);
             continue;
         }
-        const picks = result.picks.map(p => `- [${p.reason}] ${p.title}`).join('\n');
+        const picks = result.picks.map(p => `- [${p.reason}] ${p.title}${p.cut ? ` (${sectionsText(p)})` : ''}`).join('\n');
         parts.push(`${world}: ${result.people.filter(p => p.entries?.length).map(p => p.label).join(', ') || 'nobody from the book in the scene'}\n${picks}`);
+        const held = heldText(result);
+        if (held.length) parts.push(held.join('\n'));
         const tracked = result.people.filter(p => p.entries?.length && p.source === 'placed in the scene by the tracker').map(p => p.label);
         if (tracked.length) parts.push(`Not in the Cast line, placed in the scene by the tracker: ${tracked.join(', ')}.`);
         if (result.dossierMisses?.length) parts.push(`No dossier exists for: ${result.dossierMisses.join(', ')}.`);

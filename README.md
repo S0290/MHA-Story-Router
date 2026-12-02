@@ -339,6 +339,90 @@ were named in the bot's latest reply, so it is not listing people long gone. Swi
 ("Count people a scene tracker places in the scene") to go back to the Cast line. In a chat without such a
 block it does nothing. The tracker is read either way to tell which scenes take place elsewhere (see above).
 
+### Sections of the long records
+
+Most people have a long record in the book that never loads by era: "Endeavor — persistent core — subsequent
+periods", "Dabi — persistent core — extended record", "Backdraft — complete historical dossier". There are 406 of
+them, 5,000 to 15,000 tokens each, telling the whole life in the same labelled sections as the era portraits.
+Whole, they are too large and too full of later events to send. Two parts of them are sent on their own. The
+entry is cut in SillyTavern's copy for that reply; the lorebook is not changed.
+
+**The backstory, when the scene turns to someone's past.** The trigger is a word about the past in your newest
+message or the bot's latest reply: *remember, recall, recognize, memory, childhood, grew up, as a child, years
+ago, long ago, back then, all these years, the past, disappearance, presumed dead, came back from, what happened
+to you, where have you been* and the like. A scene about the past stays one for a while without every message
+saying so, so two such words anywhere in the messages being read ("Messages to read", four by default) count as
+well. Each person in the scene whom those messages name then gets the `BACKSTORY` section of their long record,
+up to three people a turn: those named in your newest message first, then those in the bot's latest reply, then
+those named just before.
+
+```
+## Endeavor / Enji Todoroki — Core Character (further detail)
+
+---
+[BACKSTORY]
+---
+Early drive: The death of his father while attempting to save a girl helps shape Enji's association between
+insufficient strength and failed rescue. …
+
+Marriage and children: Enji chooses Rei for her ice Quirk through a Quirk marriage. Toya initially offers hope …
+```
+
+The era portraits carry a backstory of their own, but a short one: Endeavor's first-term portrait has 207
+characters of it where the long record has 2,796. A long record's backstory is added only when it holds clearly
+more than the person's entries for the turn already do (at least 400 characters and half as much again), so a
+side character whose page tells it all gets nothing extra.
+
+A backstory tells the life in order, well past the story's start, so it is cut:
+
+- It stops before the period being played. The extension has a table of the story's events and the period each
+  belongs to (`LATER_MARKS` in `characters.js`: the Sports Festival is MHA-05, Kamino MHA-09, the Hood fight
+  MHA-14, the war MHA-18 and so on). The first paragraph that names an event of the current period or a later one
+  ends the backstory; the arc being played is left to the story scenes. In MHA-05 Endeavor's stops after Shoto's
+  childhood (362 tokens); in MHA-15 it reaches the succession after Kamino; in MHA-19 his family's winter and
+  the broadcast.
+- Text that names no dated event, coming after one that does, could belong to any later time. It goes out only
+  when a later paragraph names an event that is also behind the story.
+- A sentence that looks ahead without naming an event ("her later marriage", "eventually passing it on") is left
+  out by itself.
+- From MHA-23 on the story is over and nothing is held for being later.
+
+**Secrets.** A backstory can be the secret itself. Two kinds of name end it early:
+
+- *Who someone really is.* Toya in Dabi's record, Keigo in Hawks's, Tenko in Shigaraki's, Oboro in Kurogiri's,
+  until MHA-18 (MHA-17 for Kurogiri). Only in that person's own record: "Toya" in Endeavor's backstory is his lost
+  son. Before that period the paragraph goes out when the person's entries chosen for the turn already use the
+  name (the book's own decision), when your facts for the story do, or when a message of the chat has named it
+  together with the person.
+- *A hidden hand.* All For One until MHA-22 and Garaki until MHA-18, under every name the book gives them, in
+  anybody's record: who gave Aoyama his Quirk, who kept Toya alive. Such a paragraph goes out only when the
+  person's entries for the turn name that hand too (All Might's and Shigaraki's do), or your facts do. The chat is
+  not enough here, because after Kamino everybody talks about All For One.
+
+When a whole backstory is held this way, the status says so and names what it would have brought up. One line
+with `/mha-fact` releases it: `/mha-fact Dabi is Toya Todoroki`.
+
+**How a person speaks and behaves, when little else is loaded.** In a few periods someone has only a short entry
+(Tsuyu Asui's portrait for MHA-22 is 491 tokens). A person in the scene with under about 600 tokens loaded also
+gets `SPEECH STYLE`, then `MANNERISMS`, then `PERSONALITY` from their long record, one section after another until
+they have about 1,500 tokens, for up to four people a turn. Tsuyu gets the first two (1,482 tokens); someone with
+a shorter record gets all three. Paragraphs that name a later event are left out.
+
+**What it costs.** Measured on 1,600 turns of real play:
+
+- A backstory is added on 197 turns (12.3%), 494 in all, about 1,090 tokens on such a turn; averaged over every
+  turn that is 134 tokens. One was held back on 30 turns (Dabi 18, Shigaraki 9, Hawks 5, two others once each).
+- Manner sections are added for 45 of 7,700 people in scenes (Tsuyu Asui 26 of them), about 1,700 tokens each.
+- Nothing that loaded before is lost or replaced. Reading the long records takes under a second, once per
+  session; choosing takes about 6 ms a turn.
+
+The book also has 61 states for 20 people's lives before the story (EN00 to EN03 for Endeavor, DB00 to DB04 for
+Dabi). They are not sent for this. Each is written for playing the person at that age ("Carry Endeavor=EN02",
+"Toya is alive, hurt and increasingly desperate for recognition"), which would compete with the person's state
+now. They stay what they are: the states of a scene set in MHA-00.
+
+Both parts have a switch in the panel. `/mha-dossier <name>` still sends a whole dossier.
+
 ### Dossiers
 
 About 280 side characters have a dossier beside their page ("Backdraft — complete historical dossier"). A dossier
@@ -486,6 +570,8 @@ before.
 | Short entries for people only mentioned | Off loads nothing for people who are not in the scene. |
 | Count people a scene tracker places in the scene | On (default): people a hidden World_Update block places in the scene get their entries, after the Cast. Nothing happens in a chat without such a block. |
 | State menu | On (default): the bot is shown the states the people in the scene can move to. Off: people stay in the era's starting state unless the bot happens to know a code. |
+| Add a person's backstory when the scene turns to their past | On (default): a word about the past in your message or the bot's last reply adds the Backstory section of the long record of each person that exchange names, up to three a turn, cut off before the period being played and before anything it would give away. |
+| Add how a person speaks and behaves when little else is loaded | On (default): someone in the scene with under about 600 tokens loaded also gets Speech style, Mannerisms and Personality from their long record, up to about 1,500 tokens in all, for up to four people a turn. |
 | Dossiers (whole history) | On request (default): a side character's dossier is sent when your message asks for it, after `/mha-dossier`, and for people in the scene in MHA-23 and MHA-24. Always: for everyone in the scene who has one, spoilers included. Off: never. |
 | Route the world lorebook | Off returns the world book to its own keys. |
 | Named entries per turn | Upper limit on places, organisations, Quirks and the like that are loaded because they were named (default 10). |
@@ -644,6 +730,17 @@ Characters book:
 - The table that places states without a period is written for one version of the characters book. A state
   added to the book later with no period and no dated state of the same number is not offered in the menu until
   it is added to the table; it still loads when the bot assigns its code.
+- Where a backstory stops is decided by a table of event names written for this book's wording, and sentences
+  that say "later", "eventually", "afterwards" or "subsequently" are left out one by one. A paragraph about
+  something later that uses none of those words, and stands before the first one that does, goes out. As a
+  check, every sentence that would go out in MHA-08 and MHA-14 and has a word such as death, killed, arrest,
+  raid, exposed or betrayal in it was read, about 250 of them: what was found went into the table, and what is
+  left is of the kind "his established life before the raid is sparsely shown". The table cannot promise more
+  than that. The same goes for the list of secrets, which holds six people's names. If a backstory gives away
+  more than you want, switch the setting off, and the long records stay out as before.
+- "The scene turns to someone's past" is judged from a list of words. A reminiscence that uses none of them adds
+  nothing, and "I remember where I parked" adds the backstory of whoever is named beside it. When a scene about
+  the past turns into a fight and the words stop, the backstories go again a turn or two later.
 - Character routing is only as good as the bot's Cast line and state codes. Someone in the room whom the bot
   neither lists nor names, and you do not name, gets nothing that turn.
 - A topic entry is found by the terms in its rule table. The book's own keys sometimes accept other spellings
