@@ -234,6 +234,17 @@ and on the next turn the router loads that scene.
   reaches the era's last scenes and gets the one above. In the test chats it showed on 6 of about 1,600 turns,
   and the story moved to that era within a few replies each time. Without the two-replies condition it would
   have shown on 127, and the story moved on after four in ten of those.
+
+  **When your own message says what comes next.** A scene of the following era normally has to beat the current
+  era's best match by 15% before it is loaded, and everything before your newest message still describes the old
+  scene. A player sits in the League's bar with Shigaraki and Kurogiri under MHA-06 and writes "…until today,
+  when a certain Giran was bringing in potential new recruits": the Stain scenes of MHA-06 (same bar, same
+  people) stayed on top, "Giran brings the applicants to the League" did not come in, and the bot wrote the
+  scene under MHA-06. So in a story of its own your newest message is also read alone. When it hits three or
+  more of a next-era scene's distinctive words, a name among them, and rates that scene above every scene of the
+  current era, that scene is loaded ("matches your message (neighbouring era)" in the status), it goes in before
+  the matches by wording, and the lead above is shown with it first. The scene still has to pass on the whole
+  conversation as any neighbouring scene must. In the test chats this happened on 2 of about 1,700 turns.
 - **A time skip.** The same lead is shown from anywhere in an era when your message asks for a skip of a week
   or more ("2 MONTHS LATER", "three weeks later", "a month passes", "Timeskip two weeks."), or when the last
   reply moved the HUD date four weeks or more and kept the era. It lists the current era and the two after it,
@@ -845,7 +856,8 @@ Characters book:
 - A scene the bot names is loaded one turn later, because the bot writes its answer at the end of a reply.
 - The bot decides when an era ends. The menu leads into the following era once the bot has named one of the
   current era's last three scenes, at a time skip, and, in a story where the bot names no scenes, when a scene
-  of the following era matches the moment. That last lead looks one era ahead only and needs a scene of the book
+  of the following era matches the moment. When the bot itself brings in the next era's scene with nothing before it pointing there, the lead
+  comes one turn late. That last lead looks one era ahead only and needs a scene of the book
   to match: a story that leaves an era by a road the book does not describe gets none. If the bot does not
   change the code by itself, write `Set stage MHA-18.` (with the code you want) in your message.
 - With no limit on people, a full room is expensive. In the books this was tested with, each person in the scene

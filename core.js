@@ -36,8 +36,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     // When the player asks for a time skip, or the last reply made one, the menu shows the periods that follow.
     skipHint: true,
     // In a story of its own (the bot named no scene two replies in a row): when a scene of the following period
-    // matches the moment well enough to be loaded, the menu shows that period's matching scenes and says how to
-    // move the story on to it.
+    // matches the moment well enough to be loaded, or the player's newest message points at one, the menu shows
+    // that period's matching scenes and says how to move the story on to it.
     leadOnMatch: true,
     // A story of its own names no scenes, so the chapter guard has nothing to go by. With this on its place in
     // the period is then taken from the scene that matches the moment best, not from the period's first chapter.
@@ -1248,6 +1248,8 @@ const ERA_END_ZONE = 3;
  * chapter guard then takes its place from the best match, and the menu may lead into the next era by a match.
  */
 const GUARD_OWN_AFTER = 2;
+/** How many of a scene's distinctive words the player's newest message has to hit, a name among them, to point at it. */
+const SAID_WORDS = 3;
 /** How many scenes the menu's "already played" line names; earlier ones are counted. */
 const PLAYED_SHOWN = 8;
 /** How many scenes of the following era the menu lists while an era is ending. */
@@ -1269,12 +1271,36 @@ export function followingEra(index, era) {
 }
 
 /**
+ * The scene of the following era that the player's newest message points to, if it points to one. A player in a
+ * story of their own often says what comes next ("…until today, when Giran was bringing in new recruits"), while
+ * everything before that message still describes the old scene and keeps this era's entries on top. The message
+ * alone has to hit several of the scene's distinctive words, a name among them, and rate that scene above every
+ * scene of the current era; on the whole conversation the scene has to pass as any neighbouring scene must.
+ * @returns {object|null} the entry of `scored` for that scene
+ */
+function saidScene(index, era, nextEra, state, scored, cfg) {
+    const text = String(state.userText ?? '').trim();
+    if (!text) return null;
+    const said = rankScenes(index, era, { ...state, beat: '', sceneTitle: '', segments: [{ label: 'your message', weight: 1, text }] }, cfg);
+    const own = said.find(x => !x.isNeighbour)?.combined ?? 0;
+    const byUid = new Map(said.map(x => [x.doc.uid, x]));
+    let found = null;
+    for (const x of scored) {
+        if (!x.isNeighbour || x.doc.era !== nextEra || !x.passes || x.doc.recap) continue;
+        const s = byUid.get(x.doc.uid);
+        if (!s || s.combined <= own || s.hits.length < SAID_WORDS || !s.hits.some(t => index.proper.has(t))) continue;
+        if (!found || s.combined > found.said) found = { entry: x, said: s.combined };
+    }
+    return found?.entry ?? null;
+}
+
+/**
  * Works out whether the era is ending, and if so where the story goes next. The bot is shown a menu of the
  * current era only, so without this nothing tells it that the next scene belongs to another era: it stays on the
  * old code, and none of the new era's entries can load.
  * @returns {{era: string, title: string, last: object, atLast: boolean, scenes: {doc: object, opening: boolean}[]}|null}
  */
-function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null, drift = false) {
+function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null, drift = false, first = null) {
     const nextEra = followingEra(index, era);
     const nextIndex = nextEra ? index.eras.get(nextEra) : null;
     if (!nextIndex?.ordered.length || !eraIndex.ordered.length) return null;
@@ -1287,11 +1313,12 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
     // files in the following era: a story of its own does not pass through this era's last scenes first.
     if (!skip && !closing && !drift) return null;
     const byMatch = drift && !skip && !closing;
-    // The next era's scenes that fit what is going on now, then the scene it opens with.
-    const scenes = [];
+    // The next era's scenes that fit what is going on now, then the scene it opens with. A scene the player's
+    // message points to comes first.
+    const scenes = first && byMatch ? [{ doc: first, opening: false }] : [];
     for (const s of rankScenes(index, nextEra, state, { ...cfg, neighbourEras: false })) {
         if (scenes.length >= NEXT_ERA_SCENES - 1) break;
-        if (s.doc.recap || (s.names < 1 && s.line < 0.5)) continue;
+        if (s.doc.recap || (s.names < 1 && s.line < 0.5) || scenes.some(x => x.doc === s.doc)) continue;
         scenes.push({ doc: s.doc, opening: false });
     }
     for (const doc of nextIndex.ordered) {
@@ -1474,7 +1501,13 @@ export function select(index, state, settings = {}, prefs = {}) {
     const bestInEra = scored.find(x => x.passes && !x.isNeighbour)?.combined ?? 0;
     // A recap of the era that follows tells what has not happened yet, however well its wording matches.
     const recapAhead = x => x.isNeighbour && x.doc.recap && compareEras(x.doc.era, era) > 0;
-    let passing = scored.filter(x => x.passes && !recapAhead(x) && (!x.isNeighbour || x.combined > bestInEra * NEIGHBOUR_MARGIN));
+    // In a story of its own the player's newest message can point at a scene of the following era. That scene is
+    // let in without having to beat this era's best, which the earlier conversation keeps high.
+    const nextEra = eraIndex ? followingEra(index, era) : null;
+    const ownStory = (prefs.progress?.streak ?? 0) >= GUARD_OWN_AFTER;
+    const pointed = cfg.leadOnMatch && cfg.sceneMenu && cfg.neighbourEras && cfg.maxScenes > 0 && nextEra && ownStory
+        ? saidScene(index, era, nextEra, state, scored, cfg) : null;
+    let passing = scored.filter(x => x.passes && !recapAhead(x) && (!x.isNeighbour || x === pointed || x.combined > bestInEra * NEIGHBOUR_MARGIN));
     if (anchor) {
         const ahead = x => x.doc.era === anchor.era && x.doc.chapter === anchor.chapter && x.doc.position > anchor.position + 1
             && x.combined <= anchorScore * AHEAD_MARGIN;
@@ -1535,6 +1568,12 @@ export function select(index, state, settings = {}, prefs = {}) {
             sceneCount++;
         }
     }
+    // The scene the player's message points to goes in before the matches by wording, which could crowd it out.
+    if (pointed && sceneCount < cfg.maxScenes && !chosen.has(pointed.doc.uid)) {
+        usedChars += pointed.doc.chars;
+        sceneCount++;
+        pick(pointed.doc, 'matches your message (neighbouring era)', { score: pointed.combined, coverage: pointed.coverage, hits: pointed.hits.map(label) });
+    }
     for (const s of passing) {
         if (sceneCount >= cfg.maxScenes) break;
         if (chosen.has(s.doc.uid)) continue;
@@ -1563,10 +1602,10 @@ export function select(index, state, settings = {}, prefs = {}) {
     // story of its own: one whose last replies named no scene of the book. A story that follows the book reaches
     // the era's last scenes and gets the ordinary lead there; on the real chats a match alone was followed by a
     // move to that era only four times in ten.
-    const nextEra = eraIndex ? followingEra(index, era) : null;
-    const drift = !!cfg.leadOnMatch && !!nextEra && (prefs.progress?.streak ?? 0) >= GUARD_OWN_AFTER
-        && [...chosen.values()].some(p => p.era === nextEra && p.reason === 'matches the scene (neighbouring era)');
-    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift) : null;
+    const drift = !!cfg.leadOnMatch && !!nextEra && ownStory
+        && [...chosen.values()].some(p => p.era === nextEra && /\(neighbouring era\)$/.test(p.reason));
+    const first = pointed && chosen.has(pointed.doc.uid) ? pointed.doc : null;
+    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift, first) : null;
     result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)

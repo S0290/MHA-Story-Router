@@ -24,7 +24,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.23.0';
+const VERSION = '1.23.1';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -684,7 +684,7 @@ const PANEL_HTML = `
         <input id="mha_router_skip_hint" type="checkbox">
         <span>At a time skip, show the bot the periods that follow</span>
       </label>
-      <label class="checkbox_label" for="mha_router_lead_match" title="A story of its own does not pass through a period's last scenes, so the usual lead into the next period never comes up. With this on, once the bot has named no scene two replies in a row, whenever a scene of the following period matches the moment well enough to be loaded, the menu also lists that period's matching scenes and tells the bot to switch the period code if its reply plays one.">
+      <label class="checkbox_label" for="mha_router_lead_match" title="A story of its own does not pass through a period's last scenes, so the usual lead into the next period never comes up. With this on, once the bot has named no scene two replies in a row, whenever a scene of the following period matches the moment well enough to be loaded, or your newest message points at one (it names three or more of the scene's distinctive words, a name among them), the menu also lists that period's matching scenes and tells the bot to switch the period code if its reply plays one.">
         <input id="mha_router_lead_match" type="checkbox">
         <span>In a story of its own, lead into the next period when its scenes match the moment</span>
       </label>
