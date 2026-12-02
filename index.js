@@ -24,7 +24,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.22.0';
+const VERSION = '1.23.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -684,6 +684,10 @@ const PANEL_HTML = `
         <input id="mha_router_skip_hint" type="checkbox">
         <span>At a time skip, show the bot the periods that follow</span>
       </label>
+      <label class="checkbox_label" for="mha_router_lead_match" title="A story of its own does not pass through a period's last scenes, so the usual lead into the next period never comes up. With this on, once the bot has named no scene two replies in a row, whenever a scene of the following period matches the moment well enough to be loaded, the menu also lists that period's matching scenes and tells the bot to switch the period code if its reply plays one.">
+        <input id="mha_router_lead_match" type="checkbox">
+        <span>In a story of its own, lead into the next period when its scenes match the moment</span>
+      </label>
       <label class="checkbox_label" for="mha_router_elsewhere" title="About a third of the canon scenes that load are about other people somewhere else. With this on, such a scene is sent with one line saying that nobody in the current scene sees it or knows of it. It is added to the copy that is sent; the lorebook is not changed.">
         <input id="mha_router_elsewhere" type="checkbox">
         <span>Mark scenes that take place elsewhere</span>
@@ -699,6 +703,10 @@ const PANEL_HTML = `
       <label class="checkbox_label" for="mha_router_hold_ahead">
         <input id="mha_router_hold_ahead" type="checkbox">
         <span>Hold back scenes from chapters the story has not reached</span>
+      </label>
+      <label class="checkbox_label" for="mha_router_guard_match" title="When the bot answers the menu with Scene=none reply after reply, the story has no place in the book's order, and it used to count as standing at the period's first chapter for good. With this on, after two such replies its place is taken from the scene of the period that matches the moment best.">
+        <input id="mha_router_guard_match" type="checkbox">
+        <span>In a story of its own, take its place in the period from the best match</span>
       </label>
       <small class="mha-router-hint">The furthest chapter the bot has named in this era counts as where the story is. Scenes found by wording from further on than the leeway below stay out, so the bot is not shown how an arc ends while it is beginning. Needs the scene menu.</small>
       <div class="mha-router-grid">
@@ -880,7 +888,9 @@ function renderChatControls() {
 function progressText(result) {
     const p = result.progress;
     if (!p) return '';
-    const where = p.named ? `the story has reached chapter ${p.chapter}` : `the bot has named no scene in ${result.era} yet, so the story counts as at its start (chapter ${p.chapter})`;
+    const where = p.named ? `the story has reached chapter ${p.chapter}`
+        : p.own ? `the bot names no scene in ${result.era} (a story of its own), so its place is taken from the best match of the moment (chapter ${p.chapter})`
+        : `the bot has named no scene in ${result.era} yet, so the story counts as at its start (chapter ${p.chapter})`;
     const held = p.heldBack ? ` ${p.heldBack} ${p.heldBack === 1 ? 'scene' : 'scenes'} from later chapters held back.` : '';
     const notes = p.heldNotes ? ` ${p.heldNotes} moment ${p.heldNotes === 1 ? 'note' : 'notes'} of the world book held back with them.` : '';
     return ` Chapter guard: ${where}; scenes found by wording load up to chapter ${p.limit}.${held}${notes}`;
@@ -890,6 +900,7 @@ function progressText(result) {
 function endingText(result) {
     const next = result.menu.ending.era;
     if (result.menu.ending.skip) return `Time skip: the menu shows the bot the periods that follow ${result.era} and asks it to set the one the story now stands in. To set it yourself, write "Set stage ${next}." (or another code) in your message.`;
+    if (result.menu.ending.byMatch) return `What is happening matches scenes of ${next}, the period after ${result.era}: the menu shows them to the bot and asks it to switch the code if its reply plays one. To switch it yourself, write "Set stage ${next}." in your message.`;
     return `${result.era} is ending: the menu also shows the bot where ${next} begins and asks it to switch the code when the story gets there. To switch it yourself, write "Set stage ${next}." in your message.`;
 }
 
@@ -1073,6 +1084,8 @@ function bindPanel() {
     $('#mha_router_hold_ahead').prop('checked', cfg.holdAhead).on('change', function () { cfg.holdAhead = this.checked; save(); rescan(); });
     $('#mha_router_played').prop('checked', cfg.playedScenes).on('change', function () { cfg.playedScenes = this.checked; save(); rescan(); });
     $('#mha_router_skip_hint').prop('checked', cfg.skipHint).on('change', function () { cfg.skipHint = this.checked; save(); rescan(); });
+    $('#mha_router_lead_match').prop('checked', cfg.leadOnMatch).on('change', function () { cfg.leadOnMatch = this.checked; save(); rescan(); });
+    $('#mha_router_guard_match').prop('checked', cfg.guardFromMatch).on('change', function () { cfg.guardFromMatch = this.checked; save(); rescan(); });
     $('#mha_router_elsewhere').prop('checked', cfg.markElsewhere).on('change', function () { cfg.markElsewhere = this.checked; save(); rescan(); });
     $('#mha_router_disclosures').prop('checked', cfg.disclosures).on('change', function () { cfg.disclosures = this.checked; save(); rescan(); });
     $('#mha_router_tracker').prop('checked', cfg.trackerPresence).on('change', function () { cfg.trackerPresence = this.checked; save(); rescan(); });

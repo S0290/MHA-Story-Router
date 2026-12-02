@@ -35,6 +35,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
     disclosures: true,
     // When the player asks for a time skip, or the last reply made one, the menu shows the periods that follow.
     skipHint: true,
+    // In a story of its own (the bot named no scene two replies in a row): when a scene of the following period
+    // matches the moment well enough to be loaded, the menu shows that period's matching scenes and says how to
+    // move the story on to it.
+    leadOnMatch: true,
+    // A story of its own names no scenes, so the chapter guard has nothing to go by. With this on its place in
+    // the period is then taken from the scene that matches the moment best, not from the period's first chapter.
+    guardFromMatch: true,
     // Scenes the bot has already named in this chat are not offered again, and the menu says what has been played.
     playedScenes: true,
 });
@@ -331,14 +338,16 @@ export function parseSceneChoice(rest) {
  * chapter it has named with a Scene code. Scenes it named in other eras do not count.
  * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
  * @param {string|null} era The current era
- * @returns {{chapter: number, code: string|null, named: number, furthest: string|null, played: string[], latest: string|null}|null}
+ * @returns {{chapter: number, code: string|null, named: number, furthest: string|null, played: string[], latest: string|null, originals: number, streak: number}|null}
  *   `furthest` is the code named in this era that lies furthest on in the book, `played` every code named in
- *   it in the order they were first named, `latest` the one named most recently. null when no routing comment in
+ *   it in the order they were first named, `latest` the one named most recently, `originals` how many replies
+ *   in this era answered the menu with no scene of the book, `streak` how many replies in a row up to the
+ *   newest did so, whatever their era. null when no routing comment in
  *   the chat has a Scene field, which means the bot is not using the scene menu and nothing can be said about
  *   progress
  */
 export function readProgress(messages, era) {
-    let chapter = 0, code = null, named = 0, usesMenu = false, furthest = null, furthestAt = -1, latest = null;
+    let chapter = 0, code = null, named = 0, usesMenu = false, furthest = null, furthestAt = -1, latest = null, originals = 0, streak = 0;
     const played = [];
     for (const m of messages ?? []) {
         if (!m || m.is_user) continue;
@@ -348,7 +357,14 @@ export function readProgress(messages, era) {
         const choice = current ? parseSceneChoice(current[2]) : null;
         if (!choice) continue;
         usesMenu = true;
-        if (!choice.code || normalizeEra(current[1]) !== era) continue;
+        // How many replies in a row, up to the newest and whatever their era, named no scene of the book.
+        streak = choice.code ? 0 : streak + 1;
+        if (normalizeEra(current[1]) !== era) continue;
+        // A reply in this era that answered the menu with no scene of the book: Scene=none.
+        if (!choice.code) {
+            originals++;
+            continue;
+        }
         named++;
         if (!played.includes(choice.code)) played.push(choice.code);
         latest = choice.code;
@@ -362,7 +378,7 @@ export function readProgress(messages, era) {
             code = choice.code;
         }
     }
-    return usesMenu ? { chapter, code, named, furthest, played, latest } : null;
+    return usesMenu ? { chapter, code, named, furthest, played, latest, originals, streak } : null;
 }
 
 function splitSceneLine(value) {
@@ -1227,6 +1243,11 @@ function resolveChoice(eraIndex, scene, era) {
 
 /** Fewer scenes than this left in the era after the furthest one the bot has named: the era is ending. */
 const ERA_END_ZONE = 3;
+/**
+ * How many replies in a row have to name no scene of the book before the story counts as one of its own: the
+ * chapter guard then takes its place from the best match, and the menu may lead into the next era by a match.
+ */
+const GUARD_OWN_AFTER = 2;
 /** How many scenes the menu's "already played" line names; earlier ones are counted. */
 const PLAYED_SHOWN = 8;
 /** How many scenes of the following era the menu lists while an era is ending. */
@@ -1253,7 +1274,7 @@ export function followingEra(index, era) {
  * old code, and none of the new era's entries can load.
  * @returns {{era: string, title: string, last: object, atLast: boolean, scenes: {doc: object, opening: boolean}[]}|null}
  */
-function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null) {
+function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null, drift = false) {
     const nextEra = followingEra(index, era);
     const nextIndex = nextEra ? index.eras.get(nextEra) : null;
     if (!nextIndex?.ordered.length || !eraIndex.ordered.length) return null;
@@ -1261,8 +1282,11 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
     const named = [choice.status === 'chosen' ? choice.doc : null, progress?.furthest ? eraIndex.byCode.get(progress.furthest) : null];
     const at = Math.max(-1, ...named.filter(Boolean).map(doc => eraIndex.ordered.indexOf(doc)));
     const left = eraIndex.ordered.length - 1 - at;
-    // A time skip can leave the era from anywhere in it.
-    if (!skip && (at < 0 || left >= ERA_END_ZONE)) return null;
+    const closing = at >= 0 && left < ERA_END_ZONE;
+    // A time skip can leave the era from anywhere in it. So can the story itself, by playing a scene the book
+    // files in the following era: a story of its own does not pass through this era's last scenes first.
+    if (!skip && !closing && !drift) return null;
+    const byMatch = drift && !skip && !closing;
     // The next era's scenes that fit what is going on now, then the scene it opens with.
     const scenes = [];
     for (const s of rankScenes(index, nextEra, state, { ...cfg, neighbourEras: false })) {
@@ -1271,15 +1295,18 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
         scenes.push({ doc: s.doc, opening: false });
     }
     for (const doc of nextIndex.ordered) {
+        // A story that walks into the next era through a scene from its middle has no use for where it opens.
+        if (byMatch) break;
         if (scenes.length >= Math.max(scenes.filter(x => !x.opening).length + 1, 3)) break;
         if (!scenes.some(x => x.doc === doc)) scenes.push({ doc, opening: true });
     }
+    if (!scenes.length) return null;
     // For a skip: this era and the two after it, with roughly when each falls.
     const chain = [];
     if (skip) {
         for (let e = era; e && chain.length < 3; e = followingEra(index, e)) chain.push({ era: e, title: index.eras.get(e)?.overview?.title ?? '', when: ERA_CALENDAR[e] ?? '' });
     }
-    return { era: nextEra, title: nextIndex.overview?.title ?? '', last: eraIndex.ordered[eraIndex.ordered.length - 1], atLast: at >= 0 && left === 0, scenes, skip, chain };
+    return { era: nextEra, title: nextIndex.overview?.title ?? '', last: eraIndex.ordered[eraIndex.ordered.length - 1], atLast: at >= 0 && left === 0, scenes, skip, chain, byMatch };
 }
 
 /**
@@ -1330,7 +1357,12 @@ export function formatMenu(menu) {
                 `A skip can carry the story out of ${menu.era}. In story order: ${order}. The months are a rough guide; this story keeps its own calendar.`,
                 `Decide which period the story stands in after the skip, from what has happened in it and how much time has passed. If that is a later period, write its code in place of ${menu.era} in the HUD's Scene line and in the comment in that same reply, for example: <!-- MHA_CURRENT ${ending.era} | Scene=${ending.scenes[0].doc.code}; {assignments}; Cast: {names} -->. Otherwise keep ${menu.era}.`,
             );
-        } else lines.push(
+        } else if (ending.byMatch) lines.push(
+            `What is happening now matches scenes of ${ending.era}${ending.title ? ` (${ending.title})` : ''}, the period that follows ${menu.era}. Its scenes have their own codes.`,
+            `If your reply plays one of the ${ending.era} scenes below, the story has moved on to that period: write ${ending.era} in place of ${menu.era} in the HUD's Scene line and in the comment in that same reply, with the scene's code, for example: <!-- MHA_CURRENT ${ending.era} | Scene=${ending.scenes[0].doc.code}; {assignments}; Cast: {names} -->`,
+            `If the story is still in ${menu.era}, keep ${menu.era}.`,
+        );
+        else lines.push(
             `${where}. After it the story continues in ${ending.era}${ending.title ? ` (${ending.title})` : ''}, whose scenes have their own codes.`,
             `When your reply plays one of the ${ending.era} scenes below, or the story has otherwise left ${menu.era} behind, change the period in that same reply: write ${ending.era} in place of ${menu.era} in the HUD's Scene line and in the comment, with the new scene's code, for example: <!-- MHA_CURRENT ${ending.era} | Scene=${ending.scenes[0].doc.code}; {assignments}; Cast: {names} -->`,
             `Until then keep ${menu.era}.`,
@@ -1386,7 +1418,7 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
     const menu = {
         era, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(brief),
         lastNamed: lastNamed && brief(lastNamed), played: shown.map(brief), playedEarlier: playedDocs.length - shown.length,
-        ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })), skip: ending.skip ?? null, chain: ending.chain ?? [] },
+        ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })), skip: ending.skip ?? null, chain: ending.chain ?? [], byMatch: !!ending.byMatch },
     };
     return { ...menu, text: formatMenu(menu) };
 }
@@ -1459,15 +1491,21 @@ export function select(index, state, settings = {}, prefs = {}) {
     if (progress) {
         const chapters = [...new Set(eraIndex.ordered.map(d => d.chapter))].sort((a, b) => a - b);
         const named = Math.max(Number(progress.chapter) || 0, anchor ? anchor.chapter : 0);
+        // A story of its own names no scenes: the bot answers the menu with Scene=none reply after reply. It has
+        // no place in the book's order to hold on to, and "only just begun" is wrong for it: it may have walked
+        // into the period half-way through. After a few such replies in a row, in this period or the one before,
+        // its place is taken from the scene of this period that matches the moment best.
+        const own = cfg.guardFromMatch && named === 0 && (progress.streak ?? 0) >= GUARD_OWN_AFTER
+            ? (passing.find(x => !x.isNeighbour && !x.doc.recap && x.doc.era === era)?.doc.chapter ?? 0) : 0;
         // A chapter number the era does not have counts as the nearest one below it. Nothing named yet in this
-        // era means the era has only just begun.
-        const reached = chapters.filter(c => c <= named).pop() ?? chapters[0] ?? 0;
+        // era, and no place of its own, means the era has only just begun.
+        const reached = chapters.filter(c => c <= Math.max(named, own)).pop() ?? chapters[0] ?? 0;
         const limit = reached + Math.max(0, Math.round(Number(cfg.aheadChapters)) || 0);
         // A recap counts as the era's last chapter wherever the book files it, and the HUD line does not let it
         // through early.
         const chapterOf = doc => (doc.recap ? Math.max(doc.chapter, eraIndex.lastChapter) : doc.chapter);
         const tooFar = x => !x.isNeighbour && (x.doc.recap || !x.viaLine) && x.doc.era === era && chapterOf(x.doc) > limit;
-        result.progress = { chapter: reached, limit, named: named > 0, heldBack: passing.filter(tooFar).length };
+        result.progress = { chapter: reached, limit, named: named > 0, own: own > 0, heldBack: passing.filter(tooFar).length };
         passing = passing.filter(x => !tooFar(x));
     }
     const top = passing[0];
@@ -1521,7 +1559,14 @@ export function select(index, state, settings = {}, prefs = {}) {
     // While the era is ending, the menu also shows where the following one begins.
     // A time skip does the same from anywhere in the era, and adds the periods that follow with their months.
     const skip = cfg.sceneMenu && cfg.skipHint && eraIndex ? readSkip(state, era) : null;
-    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip) : null;
+    // So does a scene of the following era that matched the moment well enough to be loaded just above, in a
+    // story of its own: one whose last replies named no scene of the book. A story that follows the book reaches
+    // the era's last scenes and gets the ordinary lead there; on the real chats a match alone was followed by a
+    // move to that era only four times in ten.
+    const nextEra = eraIndex ? followingEra(index, era) : null;
+    const drift = !!cfg.leadOnMatch && !!nextEra && (prefs.progress?.streak ?? 0) >= GUARD_OWN_AFTER
+        && [...chosen.values()].some(p => p.era === nextEra && p.reason === 'matches the scene (neighbouring era)');
+    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift) : null;
     result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)

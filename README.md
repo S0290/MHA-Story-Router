@@ -159,6 +159,13 @@ and on the next turn the router loads that scene.
   up to one chapter past it (the leeway is a setting, because chapters inside an arc often run side by side).
   A scene the HUD's own scene line describes is let through, and the bot can always name a later scene from the
   menu, which moves the story on. Before the bot has named anything in a new era, the era counts as just begun.
+  A story of its own is the exception. When the bot has answered the menu with `Scene=none` two replies in a
+  row, the story has no place in the book's order, and "just begun" stayed true for the whole era: a player who
+  is not at U.A. watched Hosu on the news in MHA-06, the Hosu scenes are in chapters 7 to 10, the story stood at
+  chapter 1, and none of them loaded. Such a story's place is now taken, turn by turn, from the scene of the era
+  that matches the moment best, with the same leeway past it. Once the bot names a scene of the era, the story
+  stands where it named. In the test chats this applied on 10 of about 1,600 turns, where the guard had held
+  back 26 scenes and now holds back 2.
   In a chat where the bot has never written a `Scene` field, the guard does nothing. In the test chat it kept out
   17 scenes from later chapters over 26 turns and changed nothing else.
   The world book's situation entries (notes about one particular moment) are held back the same way when the
@@ -206,6 +213,27 @@ and on the next turn the router loads that scene.
   flashback or the last era. The status panel says "MHA-17 is ending" while this is shown. The bot still decides
   when to switch. To switch yourself at any time, write `Set stage MHA-18.` in your message: the router reads
   that on the same turn.
+- **A story that walks into the next era.** That lead needs the bot to have named one of the era's last scenes,
+  and a story of its own names none. The player is a villain in MHA-06; Giran brings them to the League's bar;
+  the book files that scene in chapter 10 of MHA-07; the bot went on writing MHA-06, and nothing told it
+  otherwise. When the bot has named no scene two replies in a row and a scene of the following era matches the
+  moment well enough to be loaded (it has to outscore the current era's best match), the menu shows that era's
+  matching scenes and asks for the switch if the reply plays one of them:
+
+  ```
+  What is happening now matches scenes of MHA-07 (First-Term Final Exams), the period that follows MHA-06. Its scenes have their own codes.
+  If your reply plays one of the MHA-07 scenes below, the story has moved on to that period: write MHA-07 in place of MHA-06 in the HUD's Scene line and in the comment in that same reply, with the scene's code, for example: <!-- MHA_CURRENT MHA-07 | Scene=10.05; {assignments}; Cast: {names} -->
+  If the story is still in MHA-06, keep MHA-06.
+  In MHA-07: 10.05 Dabi withholds his real name (chapter 10: Giran’s applicants at the League bar)
+  In MHA-07: 10.02 Giran brings the applicants to the League
+  In MHA-07: 10.03 Giran wants his fee and introduces the applicants separately
+  ```
+
+  It does not say the era is ending and does not list where the next one opens. The status panel says "What is
+  happening matches scenes of MHA-07" while it shows. A story that follows the book does not get this lead; it
+  reaches the era's last scenes and gets the one above. In the test chats it showed on 6 of about 1,600 turns,
+  and the story moved to that era within a few replies each time. Without the two-replies condition it would
+  have shown on 127, and the story moved on after four in ten of those.
 - **A time skip.** The same lead is shown from anywhere in an era when your message asks for a skip of a week
   or more ("2 MONTHS LATER", "three weeks later", "a month passes", "Timeskip two weeks."), or when the last
   reply moved the HUD date four weeks or more and kept the era. It lists the current era and the two after it,
@@ -653,8 +681,10 @@ before.
 | Beats loaded after the bot's scene | How many following beats of the chapter are loaded with the scene the bot named (default 1). |
 | Menu position | How many messages from the end of the chat the note is placed (default 1: just before your newest message). |
 | Hold back scenes from chapters the story has not reached | The chapter guard (default on). Off returns to loading any scene of the era that matches by wording. |
+| In a story of its own, take its place in the period from the best match | On (default): after two replies in a row with `Scene=none`, the chapter guard counts from the scene that matches the moment best, not from the era's first chapter. Off: such a story counts as at the era's start until the bot names a scene. |
 | Remember scenes already played | On (default): scenes the bot has named earlier in the chat are not offered again, and the menu says what has been played. Needs the scene menu. |
 | At a time skip, show the bot the periods that follow | On (default): see "A time skip" above. Needs the scene menu. |
+| In a story of its own, lead into the next period when its scenes match the moment | On (default): see "A story that walks into the next era" above. Needs the scene menu and "Allow a scene from the era just before or after". |
 | Mark scenes that take place elsewhere | On (default): a loaded scene about people who are not in the current scene, somewhere else, is sent with one line saying so. |
 | Send the page on who knows what when a secret is in play | On (default): the story book's page on disclosures, cut to the sections that matter and to the current period. |
 | Chapters of leeway | How many chapters past the furthest one the bot has named may still load by wording (default 1). |
@@ -813,10 +843,11 @@ Characters book:
   "Upcoming beats listed" to 0 if you would rather it did not see them. The state menu does the same with the
   titles of a person's next states.
 - A scene the bot names is loaded one turn later, because the bot writes its answer at the end of a reply.
-- The bot decides when an era ends. The menu leads into the following era only once the bot has named one of the
-  current era's last three scenes. After a time skip, or when the story leaves an era by a road of its own, the
-  bot has to change the code by itself; if it does not, write `Set stage MHA-18.` (with the code you want) in
-  your message.
+- The bot decides when an era ends. The menu leads into the following era once the bot has named one of the
+  current era's last three scenes, at a time skip, and, in a story where the bot names no scenes, when a scene
+  of the following era matches the moment. That last lead looks one era ahead only and needs a scene of the book
+  to match: a story that leaves an era by a road the book does not describe gets none. If the bot does not
+  change the code by itself, write `Set stage MHA-18.` (with the code you want) in your message.
 - With no limit on people, a full room is expensive. In the books this was tested with, each person in the scene
   costs about 2,500 tokens per turn, so Class 1-A and its teacher in one room come to roughly 59,000 tokens where
   an ordinary turn is about 17,000. SillyTavern's own World Info budget still applies and drops whatever does not
