@@ -263,6 +263,16 @@ tracked with a state code and named in the bot's latest reply. They get:
   period, and a later one only when nothing earlier exists;
 - one progression state: the code the bot assigned (`Izuku Midoriya=S06`), otherwise the book's default for the era.
 
+**One person, two names.** The book files a person's states under one name, often the hero or villain name
+alone: all 44 of Endeavor's states answer to "Endeavor", while his portraits answer to "Enji Todoroki" as well.
+When the bot's Cast line said "Enji Todoroki" (a family scene, say), he got his portrait and no state. A state,
+and any member of a progression group, now answers to every name used by the entries that share its title label,
+the part of the title in front of the dash. That covers 31 people: Dabi and Toya Todoroki, Hawks and Keigo, All
+Might and Toshinori Yagi, Edgeshot and Shinya Kamihara, Re-Destro and Rikiya Yotsubashi and so on. Only states
+and group members are widened: joining whole people through any shared name was tried and pulls in portraits
+meant for other moments of a life (Tenko as a child for Shigaraki). In the test chats a state was missing for
+this reason on 75 turns (Dabi 57, Endeavor 18); nothing that loaded before is lost.
+
 There is no limit on how many people this covers: a class of twenty in one room is twenty people with full
 entries. That is deliberate, so that nobody in a full room is left out, and it is expensive (see Limits). A limit
 can be set in the settings.
@@ -279,7 +289,35 @@ Eri: ER02 Living under close control (now) · ER04 Learning that protection can 
 Overhaul: OH03 Underboss before a League bargain (now) · OH04 An open line to the League · OH05 His compound is under threat · …]
 ```
 
-The bot answers with the `Name=CODE` items it already writes. This costs about 200 tokens per turn.
+The bot answers with the `Name=CODE` items it already writes. This costs about 150 tokens per turn.
+
+**States without a period.** 225 of the book's 1,148 states say nothing about when they apply, and a third of
+those were marked usable in every era, so the menu offered Compress "Adjusting to the loss of his left arm"
+before the arm was lost, and Fuyumi two states of the winter in MHA-05. Each such state is now placed:
+
+- by the dated states of the same person that share its code number: EN06A, EN06B and EN06H apply where EN06
+  does (138 states);
+- failing that, by a table of first periods in `characters.js` (`STATE_FROM`, 87 states under 81 codes), read
+  from each entry's own text. Where a state could begin in more than one period the earlier one is given: a
+  state offered a little early can be passed over, one held back cannot be reached from the menu.
+
+A state with a period of its own is offered there, and in its fallback range unless that range is "every era",
+which is the book saying nothing rather than saying everywhere. The menu therefore lists fewer people and fewer
+options (in the test chats 2,998 people and 10,191 options over all turns, against 3,587 and 12,304). Someone
+with no later state to move to in the current era is not listed, and a turn where that goes for everybody has no
+state menu. None of this changes what loads: a code the bot assigns loads whatever the period, and the default
+for the era is chosen as before.
+
+**A code from an earlier period.** The bot sometimes carries a code long after the story has passed it (Tomura
+on T03 through MHA-16). An explicit state outranks the era, so that state still loads, and the menu now says so:
+
+```
+A code marked as from an earlier period is behind the story: move that person on to the first later code that fits what has happened.
+Tomura Shigaraki: T03 The question Stain leaves behind (now, from an earlier period) · T05 Independent leader under pressure · …
+```
+
+In the test chats 239 of the 4,535 codes the bot assigned were outside the period their state belongs to, nearly
+all of them carried over like this.
 
 Someone who is only talked about gets their short "character when mentioned" entry, if they have one. Everyone
 else gets nothing. If a reply was cut short and has no routing comment, the cast carries over from the last reply
@@ -603,6 +641,9 @@ Characters book:
   know, is never marked, and a scene at the same named place is never marked even when it happens in another
   room. The page on who knows what is dated by hand in the extension for one version of the story book: if the
   book's page is reworded, sentences that no longer match the table are held back until the story is over.
+- The table that places states without a period is written for one version of the characters book. A state
+  added to the book later with no period and no dated state of the same number is not offered in the menu until
+  it is added to the table; it still loads when the bot assigns its code.
 - Character routing is only as good as the bot's Cast line and state codes. Someone in the room whom the bot
   neither lists nor names, and you do not name, gets nothing that turn.
 - A topic entry is found by the terms in its rule table. The book's own keys sometimes accept other spellings

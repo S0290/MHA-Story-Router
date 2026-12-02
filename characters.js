@@ -40,14 +40,52 @@ const escapeRegex = s => s.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
 /** Lower-cased, punctuation-free form of a name, used wherever two spellings have to be compared. */
 export const normalizeName = norm;
 
+/**
+ * The first main-story period of the 87 states (81 codes) that carry no period and have no dated state with the
+ * same code number to go by. Read from each entry's own text. Where a state could begin in more than one period
+ * the earlier one is given, because a state offered a little early can be passed over while one held back cannot
+ * be reached from the menu. Many codes carry their period in the number (DB23AP, GM16A); the others are numbered
+ * in sequence and were placed by what they describe.
+ */
+const STATE_FROM = Object.freeze({
+    // Before the licence exam and around Kamino
+    IM02: 9, BJ02R: 10, KR01: 10,
+    // The meeting with the Hassaikai and the raid
+    MG01: 10, CP01: 10, OH04: 10, ER03: 11, MR04: 11, NG01: 11, NG02: 11, NG03: 11, NG04: 11, SN01: 11, TS04L: 11,
+    // Remedial course, school festival, Joint Training
+    RT02W: 12, CP02: 13, GN06: 13, GN07: 13, GN08: 13, LB01: 13, LB02I: 13,
+    FT02: 15, HS01: 15, HS02: 15, HS02C: 15, HS03: 15, HS04: 15, IK02: 15, MY02: 15, NM02: 15, NM03: 15, SK01: 15,
+    TI02: 15, TT01: 15,
+    // Deika
+    CK16F: 16, DU16C: 16, GI16B: 16, GM16A: 16, GM16R: 16, GT16H: 16, RD16L: 16, RD16S: 16, TG06: 16, TG06B: 16,
+    TG06I: 16, TG06Z: 16, TW16F: 16,
+    // The winter: Ending, the prison interview
+    AZ07: 17, AZ07H: 17, ED01: 17, FY02H: 17, FY02S: 17, NT02: 17, PM17H: 17, PM17M: 17,
+    // The raids
+    HK07: 18,
+    // The final war
+    BR22FA: 22, GN12: 22, GN13: 22, HS22CH: 22, KD22HD: 22, KD22YW: 22, NA22KO: 22, NA22RE: 22, NG11: 22, SP07: 22,
+    SP08: 22, YO22CM: 22, YO22FR: 22, YO22GV: 22,
+    // Afterwards
+    AM23EB: 23, DB23AP: 23, DB23MD: 23, EN23RT: 23, HB23VI: 23, NG23ST: 23, OC23GR: 23, OH23AP: 23, SP10: 23,
+    ST23KN: 23, S23: 24,
+});
+
 /** Ordinary words that also appear as a name or alias; never treated as a mention on their own. */
 const NOT_A_MENTION = new Set(['all', 'one', 'the', 'man', 'kid', 'boy', 'girl', 'big', 'sis', 'second', 'third', 'first',
     'doctor', 'native', 'manual', 'gentle', 'father', 'mother', 'chief', 'principal', 'leader', 'boss', 'master', 'king', 'child']);
 
+/** Where a film sits in the main story, as in the world book. */
+const FILM_PERIOD = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 15, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
+/** The letters and number of a state code: "EN06" for EN06, EN06A and EN06H. */
+const codeFamily = code => /^([A-Z]{1,4}\d{2})/.exec(String(code ?? ''))?.[1] ?? null;
+
 /**
  * @param {object} facts Parsed characters.facts.json
+ * @param {{joinNames?: boolean, placeStates?: boolean}} [options] Both default to on; switched off they give the
+ *   index as it was built before 1.18.0, for comparing versions
  */
-export function buildCharacterIndex(facts) {
+export function buildCharacterIndex(facts, options = {}) {
     const eraIndex = new Map(facts.eras.map((era, i) => [era, i]));
     const entries = facts.entries.map(f => ({
         uid: f.u,
@@ -85,6 +123,83 @@ export function buildCharacterIndex(facts) {
         }
         const merged = [...all.values()];
         for (const e of entries) if (e.group === group && e.kind !== 'r') e.names = merged;
+    }
+
+    // One person, two names. A state, or a member of a progression group, is often filed under one name only
+    // ("Endeavor": all 44 of his states), while the bot writes the other in the Cast line ("Enji Todoroki") and
+    // the person's portraits answer to both. Such an entry answers to every name used by the entries that share
+    // its title label, the part of the title in front of the dash. Only states and group members are widened:
+    // joining whole people through any shared name pulls in portraits meant for other moments of a life.
+    if (options.joinNames !== false) {
+        const SLASH = /\s*\/\s*/;
+        const labelParts = comment => String(comment).split(/\s+[—–]\s+/)[0].split(SLASH).map(norm).filter(Boolean);
+        const namesOfLabel = new Map();
+        for (const e of entries) {
+            if (e.kind === 'r') continue;
+            for (const part of labelParts(e.comment)) {
+                if (!namesOfLabel.has(part)) namesOfLabel.set(part, new Map());
+                for (const n of e.names) for (const piece of String(n).split(SLASH)) if (piece.trim()) namesOfLabel.get(part).set(norm(piece), piece.trim());
+            }
+        }
+        for (const e of entries) {
+            if (e.kind !== 's' && !e.group) continue;
+            const have = new Set(e.names.map(norm));
+            const extra = [];
+            for (const part of labelParts(e.comment)) {
+                for (const [key, name] of namesOfLabel.get(part) ?? []) {
+                    if (have.has(key)) continue;
+                    have.add(key);
+                    extra.push(name);
+                }
+            }
+            if (extra.length) e.names = [...e.names, ...extra];
+        }
+    }
+
+    // States without a period. About a fifth of the book's states say nothing about when they apply; a third of
+    // those are marked usable in every era, so the state menu offered "Adjusting to the loss of his left arm"
+    // before the arm was lost. Such a state is placed by the dated states of the same person that share its code
+    // number (EN06A beside EN06), and failing that by the table of first periods below. `placed` is null for a
+    // state with a period of its own, and an era mask (possibly empty) for one that had to be placed.
+    const everyEra = (1n << BigInt(facts.eras.length)) - 1n;
+    const undated = e => e.kind === 's' && e.def === 0n && e.expl === 0n && (e.prim === 0n || e.prim === everyEra);
+    const fromPeriod = period => {
+        let mask = 0n;
+        facts.eras.forEach((era, i) => {
+            const main = /^MHA-(\d\d)$/.exec(era);
+            const at = main ? Number(main[1]) : FILM_PERIOD[era];
+            if (at !== undefined && at >= period) mask |= 1n << BigInt(i);
+        });
+        return mask;
+    };
+    const datedFamilies = new Map();
+    for (const e of entries) {
+        e.placed = null;
+        const family = codeFamily(e.code);
+        if (e.kind !== 's' || !family || undated(e)) continue;
+        if (!datedFamilies.has(family)) datedFamilies.set(family, []);
+        datedFamilies.get(family).push(e);
+    }
+    if (options.placeStates !== false) {
+        for (const e of entries) {
+            if (!e.code || !undated(e)) continue;
+            const names = new Set(e.names.map(norm));
+            let mask = 0n;
+            for (const other of datedFamilies.get(codeFamily(e.code)) ?? []) {
+                if (other.names.some(n => names.has(norm(n)))) mask |= other.def | other.expl | (other.prim === everyEra ? 0n : other.prim);
+            }
+            if (mask === 0n && STATE_FROM[e.code] !== undefined) mask = fromPeriod(STATE_FROM[e.code]);
+            e.placed = mask;
+        }
+    }
+    // Where a state can be offered to the bot. One with a period of its own: there, and in its fallback range
+    // unless that range is "every era", which is the book saying nothing rather than saying everywhere. One that
+    // had to be placed: where it was placed.
+    for (const e of entries) {
+        if (e.kind !== 's') continue;
+        if (options.placeStates === false) e.usable = e.def | e.expl | e.prim;
+        else if (e.placed !== null) e.usable = e.placed;
+        else e.usable = e.def | e.expl | (e.prim === everyEra && (e.def | e.expl) !== 0n ? 0n : e.prim);
     }
 
     const byName = new Map();
@@ -138,7 +253,7 @@ export function buildCharacterIndex(facts) {
         }
     }
 
-    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, mentionMulti, mentionSingle, size: entries.length };
+    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false };
 }
 
 /**
@@ -254,7 +369,8 @@ export function formatStateMenu(menu, era) {
         `[Character states for ${era}. This is routing data for you, not story text: never show or mention it.`,
         'In the MHA_CURRENT comment, write Name=CODE for each person below. Keep the code marked (now) until what happens in the story moves that person on, then use the later code that fits. Where none is marked, choose the one that fits the story so far. The codes are in order: never skip ahead of the story.',
     ];
-    for (const person of menu) lines.push(`${person.label}: ${person.options.map(o => `${o.code} ${o.title}${o.current ? ' (now)' : ''}`).join(' · ')}`);
+    if (menu.some(person => person.behind)) lines.push('A code marked as from an earlier period is behind the story: move that person on to the first later code that fits what has happened.');
+    for (const person of menu) lines.push(`${person.label}: ${person.options.map(o => `${o.code} ${o.title}${o.current ? (person.behind ? ' (now, from an earlier period)' : ' (now)') : ''}`).join(' · ')}`);
     return `${lines.join('\n')}]`;
 }
 
@@ -408,7 +524,8 @@ export function selectCharacters(index, state, settings = {}) {
         // the current one. Shown to the bot so that it can advance people other than the one it is watching.
         if (cfg.stateMenu && result.stateMenu.length < cfg.stateMenuPeople) {
             const byCode = new Map();
-            const usable = states.filter(e => e.code && has(e.expl | e.def | e.prim, eraIdx))
+            // Usable here: by its own period, or by where it was placed (see buildCharacterIndex).
+            const usable = states.filter(e => e.code && has(e.usable ?? (e.expl | e.def | e.prim), eraIdx))
                 .sort((a, b) => Number(has(b.expl, eraIdx)) - Number(has(a.expl, eraIdx)) || byPriority(a, b));
             for (const e of usable) if (!byCode.has(e.code)) byCode.set(e.code, e);
             if (chosen?.code && !byCode.has(chosen.code)) byCode.set(chosen.code, chosen);
@@ -416,9 +533,15 @@ export function selectCharacters(index, state, settings = {}) {
             const from = chosen ? Math.max(0, ordered.findIndex(e => e.code === chosen.code)) : 0;
             const options = ordered.slice(from, from + Math.max(2, cfg.stateMenuOptions));
             if (options.length > 1) {
+                // The bot carries a code from an earlier period while later states are on offer: it has not moved
+                // this person on. The code still loads, because an explicit state outranks the era, and the menu
+                // says that it is behind.
+                const behind = index.placing && !!chosen && person.code === chosen.code && !has(chosen.usable ?? 0n, eraIdx)
+                    && options.some(e => e !== chosen && codeNumber(e.code) > codeNumber(chosen.code));
                 result.stateMenu.push({
                     label: person.label,
                     current: chosen?.code ?? null,
+                    behind,
                     options: options.map(e => ({ code: e.code, title: stateTitle(e), current: e.code === chosen?.code })),
                 });
             }
