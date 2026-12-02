@@ -319,6 +319,46 @@ Tomura Shigaraki: T03 The question Stain leaves behind (now, from an earlier per
 In the test chats 239 of the 4,535 codes the bot assigned were outside the period their state belongs to, nearly
 all of them carried over like this.
 
+**A stand-in state.** A state loads when the bot writes a code for the person, or the book has a default for the
+era. For the second row of a scene neither tends to happen: in the test chats 44% of the people in scenes had a
+portrait and no state, and for a fifth of all people the book had states that applied (Compress, Gigantomachia,
+Re-Destro, Geten, Dabi between his main moments). The bot had been shown their options in the menu and wrote
+nothing.
+
+Such a person now gets the state they were in when the period opened: of their states that began in an earlier
+period and still apply, the most recent, and of those the first in the book's order. The menu marks it and tells
+the bot what the mark means, so the bot keeps or replaces it, and from then on it is the bot's own code:
+
+```
+A code marked (now, by default) was taken from the period because none was assigned: keep it if it fits this story, otherwise write the code that does.
+Dabi: DB07 Hawks contact and the Endeavor operation (now, by default) · DB07C A contact under continuing scrutiny · DB08 PLF lieutenant before the first-war losses
+```
+
+What is never used as a stand-in:
+
+- A state that begins in the current period. The first of those in the book's order is often the period's
+  outcome: Re-Destro's only states in MHA-16 are "Living after the loss of both legs" and "Offering Tomura the
+  Liberation Army". The bot can assign them; the extension does not guess them.
+- An old state. A plain code (CP02, TW04) is a stretch of the person's life and is used for up to seven periods; a
+  code with a letter behind the number (TS04L, GT16H) is a moment and is used for two.
+- Anything, for someone canon has gone by then. Magne's only state is "The League remembers Big Sis"; if she is in
+  your scene, the story has left canon for her, and a guess from canon would be wrong. The same goes for Twice
+  from MHA-18, Midnight from MHA-18, Sir Nighteye from MHA-11 and 12 other people whose states say so in the title.
+- Anything, for someone your facts for the story name (`/mha-fact Compress still has both arms`). Their story
+  differs from canon, so only a code the bot assigns counts.
+- Anything in a film or a side story.
+
+A stand-in is added to what the person already has; it does not take the place of the short note the book has
+for some people in the current period. In the test chats: people in scenes with a state went from 56% to 67%
+(840 stand-ins on 537 of 1,611 turns), about 470 tokens each, 245 tokens a turn averaged. Where the bot later
+gave the same person a code in the same period (35 cases), it was the same state 23 times, a later one 10 times
+and an earlier one twice.
+
+**Who the menu lists.** The menu has room for four people ("State menu" settings). It used to take the first four
+of the scene, who are usually the ones the bot already tracks. People the bot has given no code yet now come
+first, then the others, each group in the order of the scene. In the test chats this changed who was listed on
+364 turns.
+
 **People who are only talked about.** Someone named in the messages being read who is not in the scene gets
 their "character when mentioned" entry, if the book has one for the period. It has 115 of them (about 780 tokens
 each) for 613 people, and many answer to one name or a few periods only: Stain and Kurogiri have none, Midnight's
@@ -606,6 +646,8 @@ before.
 | A short card for people talked about who have no short entry | On (default): someone talked about for whom the book has no "when mentioned" entry in this period gets the basic-info lines of their portrait for the period, about 50 tokens, marked as not in the scene. Up to ten a turn. Needs the setting above. |
 | Count people a scene tracker places in the scene | On (default): people a hidden World_Update block places in the scene get their entries, after the Cast. Nothing happens in a chat without such a block. |
 | State menu | On (default): the bot is shown the states the people in the scene can move to. Off: people stay in the era's starting state unless the bot happens to know a code. |
+| State menu: people without a code first | On (default): the menu's four places go first to people the bot has given no code yet. Off: the first four of the scene. |
+| A stand-in state for people the bot gave none | On (default): someone in the scene with no code from the bot and no default in the book gets the state they were in when the period opened, marked "(now, by default)" in the menu. Never one from the current period, never an old one, none for someone canon has gone or your facts name. |
 | Add a person's backstory when the scene turns to their past | On (default): a word about the past in your message or the bot's last reply adds the Backstory section of the long record of each person that exchange names, up to three a turn, cut off before the period being played and before anything it would give away. |
 | Add how a person speaks and behaves when little else is loaded | On (default): someone in the scene with under about 600 tokens loaded also gets Speech style, Mannerisms and Personality from their long record, up to about 1,500 tokens in all, for up to four people a turn. |
 | Dossiers (whole history) | On request (default): a side character's dossier is sent when your message asks for it, after `/mha-dossier`, and for people in the scene in MHA-23 and MHA-24. Always: for everyone in the scene who has one, spoilers included. Off: never. |
@@ -777,6 +819,9 @@ Characters book:
 - "The scene turns to someone's past" is judged from a list of words. A reminiscence that uses none of them adds
   nothing, and "I remember where I parked" adds the backstory of whoever is named beside it. When a scene about
   the past turns into a fight and the words stop, the backstories go again a turn or two later.
+- A stand-in state is canon's answer to "where was this person when the period opened". Where your story has
+  already changed that person's situation, it is wrong until the bot writes another code or you name the person
+  in a fact. Which states mean "this person is gone" is read from their titles, as this book words them.
 - A card is only as good as the "basic info" lines of the portrait it comes from: usually name, role and Quirk,
   sometimes a birthday and a height. People whose only entries are states or short notes get none.
 - Character routing is only as good as the bot's Cast line and state codes. Someone in the room whom the bot

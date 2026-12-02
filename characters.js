@@ -32,6 +32,11 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     stateMenu: true,
     stateMenuPeople: 4,
     stateMenuOptions: 5,
+    // People who have no code from the bot yet come first in the state menu, ahead of those who have one.
+    menuNeedFirst: true,
+    // Someone in the scene for whom the bot assigned no code and the book has no default for the era gets a
+    // stand-in: the state they were in when the period opened (see standInFor in selectCharacters).
+    standInStates: true,
     // Dossiers: a person's page plus their whole history, later events included. 'request' sends one when the
     // player asks for it (or with /mha-dossier) and for people in the scene once the story is over (MHA-23 and
     // MHA-24); 'always' sends it for everyone in the scene who has one; 'off' never sends any.
@@ -262,7 +267,11 @@ export function buildCharacterIndex(facts, options = {}) {
         }
     }
 
-    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames };
+    // Where each main-story period sits among the eras, for following a person's states through the periods.
+    const periodEra = new Map();
+    facts.eras.forEach((era, i) => { const main = /^MHA-(\d\d)$/.exec(era); if (main) periodEra.set(Number(main[1]), i); });
+
+    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra };
 }
 
 /**
@@ -677,6 +686,17 @@ export function cutRecord(index, text, cut) {
 const has = (mask, i) => ((mask >> BigInt(i)) & 1n) === 1n;
 const byPriority = (a, b) => b.order - a.order || a.uid - b.uid;
 
+/** A stand-in state is not taken from further back than this many periods; one that is a moment, than two. */
+const STAND_IN_AGE = 7;
+const STAND_IN_AGE_MOMENT = 2;
+/**
+ * Titles of the states that say their person is gone: "Death, memory and legacy", "Dead, with Bloodcurdle stolen…",
+ * "Death confirmed by the search", "confirmed loss", "The League remembers Big Sis", "Remembered after his death",
+ * "The person who can now only be remembered", "Remembering Cathleen after her loss", "His death reported by his
+ * brother", "Death of the serving chairwoman". Written for this book's titles: 17 states.
+ */
+const GONE_STATE = /^(?:Death\b|Dead\b)|\bDeath confirmed\b|\bconfirmed loss\b|\bRemembered after (?:his|her|their) death\b|\bcan now only be remembered\b|\bRemembering \w+ after (?:his|her|their) loss\b|\b(?:His|Her|Their) death reported\b|\bThe League remembers\b/;
+
 /** The number in a state code ("ER04" → 4), which is the order the states come in. */
 const codeNumber = code => Number(/\d+/.exec(String(code))?.[0] ?? 0);
 
@@ -699,7 +719,8 @@ export function formatStateMenu(menu, era) {
         'In the MHA_CURRENT comment, write Name=CODE for each person below. Keep the code marked (now) until what happens in the story moves that person on, then use the later code that fits. Where none is marked, choose the one that fits the story so far. The codes are in order: never skip ahead of the story.',
     ];
     if (menu.some(person => person.behind)) lines.push('A code marked as from an earlier period is behind the story: move that person on to the first later code that fits what has happened.');
-    for (const person of menu) lines.push(`${person.label}: ${person.options.map(o => `${o.code} ${o.title}${o.current ? (person.behind ? ' (now, from an earlier period)' : ' (now)') : ''}`).join(' · ')}`);
+    if (menu.some(person => person.standIn)) lines.push('A code marked (now, by default) was taken from the period because none was assigned: keep it if it fits this story, otherwise write the code that does.');
+    for (const person of menu) lines.push(`${person.label}: ${person.options.map(o => `${o.code} ${o.title}${o.current ? (person.behind ? ' (now, from an earlier period)' : person.standIn ? ' (now, by default)' : ' (now)') : ''}`).join(' · ')}`);
     return `${lines.join('\n')}]`;
 }
 
@@ -782,6 +803,43 @@ export function selectCharacters(index, state, settings = {}) {
     // people above, so a limit on people per turn keeps the Cast first.
     if (cfg.trackerPresence) for (const name of state.trackerPresent ?? []) addPerson(name, 'placed in the scene by the tracker');
 
+    // ---- a stand-in state -----------------------------------------------------------------------------------------
+    // A state loads when the bot writes a code for the person or the book has a default for the era. For the
+    // second row of a scene neither tends to happen, and they are left with a portrait and no state. Such a
+    // person gets the state they were in when the period opened: of the states that began in an earlier period
+    // and still apply, the most recent, and of those the first in the book's order.
+    //   - Never one that begins in the current period: the first of those is often its outcome (Re-Destro
+    //     "after the loss of both legs" at the start of MHA-16).
+    //   - Never one older than STAND_IN_AGE periods, or STAND_IN_AGE_MOMENT for a state that is a moment.
+    //   - None for someone canon has gone by now (their latest state is one of GONE_STATE): if they are in the
+    //     scene, the story has left canon for them. None for someone the player's facts name, for the same reason.
+    // The state menu marks it "(now, by default)", so the bot keeps or replaces it, and from then on it is the
+    // bot's own code.
+    const nowPeriod = /^MHA-\d\d$/.test(String(state.era)) ? periodOf(state.era) : null;
+    const factsText = cfg.standInStates ? norm((state.facts ?? []).join('\n')) : '';
+    const standInFor = (states, person) => {
+        if (!cfg.standInStates || nowPeriod === null) return null;
+        const begun = e => {
+            for (let p = 0; p <= nowPeriod; p++) {
+                const i = index.periodEra?.get(p);
+                if (i !== undefined && has(e.usable ?? 0n, i)) return p;
+            }
+            return null;
+        };
+        const known = states.filter(e => e.code).map(e => ({ e, from: begun(e) })).filter(x => x.from !== null);
+        if (known.some(x => GONE_STATE.test(stateTitle(x.e)))) return null;
+        if (factsText && [...person.aliases].some(a => a.length >= 3 && new RegExp(`(?<![a-z0-9])${escapeRegex(a)}(?![a-z0-9])`).test(factsText))) return null;
+        const earlier = known.filter(x => x.from < nowPeriod && has(x.e.usable ?? 0n, eraIdx));
+        if (!earlier.length) return null;
+        const latest = Math.max(...earlier.map(x => x.from));
+        const found = earlier.filter(x => x.from === latest).sort((a, b) => codeNumber(a.e.code) - codeNumber(b.e.code) || a.e.code.localeCompare(b.e.code))[0].e;
+        // A code with a letter behind its number is a moment (TS04L, back with the maritime crew; GT16H, during
+        // the fight at Deika) and goes stale quickly; a plain one is a stretch of the person's life.
+        const moment = /\d[A-Z]+$/.test(found.code);
+        return nowPeriod - latest > (moment ? STAND_IN_AGE_MOMENT : STAND_IN_AGE) ? null : found;
+    };
+    const menuAll = [];
+
     let counted = 0;
     const presentUids = new Set();
     /** Everyone who got entries, for the sections of the long records further down. */
@@ -841,9 +899,20 @@ export function selectCharacters(index, state, settings = {}) {
                 why = `state ${chosen.code} (default for this era)`;
             }
         }
+        let standIn = false;
+        if (!chosen) {
+            const stand = standInFor(states, person);
+            if (stand) {
+                chosen = stand;
+                standIn = true;
+                why = `state ${stand.code} (stand-in: none assigned)`;
+            }
+        }
         if (chosen) {
-            // A progression group yields one entry: the state replaces that group's short period notes.
-            if (chosen.group) {
+            // A progression group yields one entry: the state replaces that group's short period notes. A stand-in
+            // does not: the note is written for this period and the stand-in comes from an earlier one, so the
+            // note stays and the stand-in is added to it.
+            if (chosen.group && !standIn) {
                 for (const [uid, p] of picked) {
                     if (p.person === person.label && p.kind === 'p' && index.byUid.get(uid).group === chosen.group) picked.delete(uid);
                 }
@@ -853,7 +922,7 @@ export function selectCharacters(index, state, settings = {}) {
 
         // What the bot could move this person on to: the states usable in this era, in the book's order, from
         // the current one. Shown to the bot so that it can advance people other than the one it is watching.
-        if (cfg.stateMenu && result.stateMenu.length < cfg.stateMenuPeople) {
+        if (cfg.stateMenu) {
             const byCode = new Map();
             // Usable here: by its own period, or by where it was placed (see buildCharacterIndex).
             const usable = states.filter(e => e.code && has(e.usable ?? (e.expl | e.def | e.prim), eraIdx))
@@ -869,10 +938,13 @@ export function selectCharacters(index, state, settings = {}) {
                 // says that it is behind.
                 const behind = index.placing && !!chosen && person.code === chosen.code && !has(chosen.usable ?? 0n, eraIdx)
                     && options.some(e => e !== chosen && codeNumber(e.code) > codeNumber(chosen.code));
-                result.stateMenu.push({
+                menuAll.push({
                     label: person.label,
                     current: chosen?.code ?? null,
                     behind,
+                    standIn,
+                    // The bot wrote a code for this person and that is the state in use.
+                    assigned: !!person.code && chosen?.code === person.code,
                     options: options.map(e => ({ code: e.code, title: stateTitle(e), current: e.code === chosen?.code })),
                 });
             }
@@ -900,6 +972,10 @@ export function selectCharacters(index, state, settings = {}) {
         result.people.push(row);
         served.push({ person, all, row });
     }
+    // The state menu has room for a few people. Those the bot has given no code yet need it most, so they come
+    // first; within each group the order of the scene is kept.
+    const menuOrder = cfg.menuNeedFirst ? [...menuAll.filter(x => !x.assigned), ...menuAll.filter(x => x.assigned)] : menuAll;
+    result.stateMenu = menuOrder.slice(0, Math.max(0, cfg.stateMenuPeople)).map(({ assigned, ...rest }) => rest);
 
     // ---- sections of the long records -----------------------------------------------------------------------------
     // See "Sections of the long records" above. The backstory goes to people the messages being read name: those

@@ -702,6 +702,14 @@ const PANEL_HTML = `
         <span>State menu: let the bot move people on to their next state</span>
       </label>
       <small class="mha-router-hint">Lists, for up to four people in the scene, the states they can reach in this era. Without it the bot only advances people whose codes it happens to know.</small>
+      <label class="checkbox_label" for="mha_router_need_first" title="The menu has room for four people. With this on, people the bot has given no code yet are listed before those who already have one, so the second row of a scene gets its turn.">
+        <input id="mha_router_need_first" type="checkbox">
+        <span>State menu: people without a code first</span>
+      </label>
+      <label class="checkbox_label" for="mha_router_stand_in" title="A state loads when the bot writes a code for the person or the book has a default for the period. Otherwise the person has a portrait and no state: in the test chats that was one person in five. With this on they get the state they were in when the period opened (about 400 tokens), and the menu marks it (now, by default) so the bot keeps or replaces it. Never a state that begins in the current period, never an old one (seven periods at most, two for a state that describes a single moment), none for someone canon has dead by now, and none for someone your facts for the story name.">
+        <input id="mha_router_stand_in" type="checkbox">
+        <span>A stand-in state for people the bot gave none</span>
+      </label>
       <div class="mha-router-grid">
         <label for="mha_router_dossiers" title="A dossier is a side character's page plus their whole history, later events included (about 2,600 tokens more than the page). On request: sent for one reply when your message opens with a request such as &quot;Show me the full dossier on Mirko&quot;, or after /mha-dossier Mirko, and for people in the scene once the story is over (MHA-23 and MHA-24). Always: sent for everyone in the scene who has one.">Dossiers (whole history)</label>
         <select id="mha_router_dossiers" class="text_pole">
@@ -1029,6 +1037,8 @@ function bindPanel() {
     $('#mha_router_mentions').prop('checked', cfg.mentionEntries).on('change', function () { cfg.mentionEntries = this.checked; save(); rescan(); });
     $('#mha_router_cards').prop('checked', cfg.mentionCards).on('change', function () { cfg.mentionCards = this.checked; save(); rescan(); });
     $('#mha_router_states').prop('checked', cfg.stateMenu).on('change', function () { cfg.stateMenu = this.checked; save(); rescan(); });
+    $('#mha_router_need_first').prop('checked', cfg.menuNeedFirst).on('change', function () { cfg.menuNeedFirst = this.checked; save(); rescan(); });
+    $('#mha_router_stand_in').prop('checked', cfg.standInStates).on('change', function () { cfg.standInStates = this.checked; save(); rescan(); });
     $('#mha_router_backstory').prop('checked', cfg.backstory).on('change', function () { cfg.backstory = this.checked; save(); rescan(); });
     $('#mha_router_manner').prop('checked', cfg.mannerWhenThin).on('change', function () { cfg.mannerWhenThin = this.checked; save(); rescan(); });
     $('#mha_router_named').prop('checked', cfg.namedCountsAsPresent).on('change', function () { cfg.namedCountsAsPresent = this.checked; save(); rescan(); });
