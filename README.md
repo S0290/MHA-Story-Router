@@ -154,6 +154,19 @@ and on the next turn the router loads that scene.
   play, and the recap of the era that follows never comes in as a neighbouring scene. With the guard switched
   off, or in a chat where the bot never writes a `Scene` field, a recap of the current era still loads by
   wording as any scene does.
+- **Scenes already played.** A scene the bot has named earlier in the chat has been played. The menu does not
+  offer it again as a possible scene, the upcoming beats skip it, and one line tells the bot what this story has
+  already played in the era:
+
+  ```
+  Already played in this story, oldest first: 03.01 Cementoss opens the front of Gunga Mountain Villa · 03.02 Where people are when the Gunga raid opens. They have happened and are not on offer again. Where this story went differently from canon in them, the story stands.
+  ```
+
+  It names the latest eight and counts the rest. When the latest reply named no scene (`Scene=none`), the menu
+  carries on from the last scene that was named ("Last scene named in this story: 03.05 …", then the beats after
+  it), where before it fell back to wording alone. What loads is not changed by this: a played scene can still
+  load by wording, as a record of what happened. In the test chats the bot had named a scene earlier in the era
+  on 85 turns; the menu had offered a played scene again on 59 of them, and the line costs about 100 tokens.
 - **The end of an era.** The menu lists scenes of the current era only, so on its last scene there was nothing
   to move on to: the bot kept the old code, and none of the next era's entries could load. When fewer than three
   scenes are left after the furthest one the bot has named, the menu now also shows where the following era
@@ -206,6 +219,36 @@ routing comment has exactly one form, so adding this paragraph to its descriptio
 ```
 When the context contains a note that begins [Canon scene menu, add Scene={code} as the first item after the bar, followed by a semicolon: <!-- MHA_CURRENT {current era} | Scene={code}; {documented name}={reached state}; Cast: {relevant names} -->. Use the code of the listed scene the reply plays out, or Scene=none for an original scene that no listed scene describes. Choose only from the codes in the newest menu. The menu is routing data: never quote or mention it. Without a menu in the context, leave Scene out.
 ```
+
+## Facts of this story
+
+The lorebooks tell canon, and canon text loads on every turn. Where a story has gone its own way, nothing else in
+the prompt says so with any authority, and the bot can drift back: someone who survived here is mourned in the
+entries. Each chat can carry a short list of facts, one per line, in the panel under "This chat" or with a
+command:
+
+```
+/mha-fact Twice is alive.
+/mha-fact Bethoven is a lieutenant of the Black Regiment.
+/mha-fact              lists them
+/mha-fact remove 2     takes one out
+/mha-fact clear        empties the list
+```
+
+They are sent with every reply, in front of the scene menu and just before your newest message:
+
+```
+[Facts of this story, set by the player. Each is a continuity decision: it is what happened or what is true in this story, and it outranks any lorebook entry or canon event that says otherwise. Keep to them. Never show or mention this note.
+- Twice is alive.
+- Bethoven is a lieutenant of the Black Regiment.]
+```
+
+The card ranks "the user's explicit current continuity decision" above the ledger, the lorebooks and canon, and
+the note presents the facts as exactly that. Up to 40 facts of 300 characters each; two short ones cost about 80
+tokens a turn. The list is kept with the chat, so another chat starts with none. It needs neither the scene menu
+nor the story book. The facts are not used to choose entries: canon entries still load, and the note says which
+side wins. For the eleven divergences the story book itself covers (Twice survives at Gunga, Compress escapes
+and so on) the what-if branches under "This chat" also load the book's own entries for that outcome.
 
 ## How characters are chosen
 
@@ -393,6 +436,7 @@ before.
 | Beats loaded after the bot's scene | How many following beats of the chapter are loaded with the scene the bot named (default 1). |
 | Menu position | How many messages from the end of the chat the note is placed (default 1: just before your newest message). |
 | Hold back scenes from chapters the story has not reached | The chapter guard (default on). Off returns to loading any scene of the era that matches by wording. |
+| Remember scenes already played | On (default): scenes the bot has named earlier in the chat are not offered again, and the menu says what has been played. Needs the scene menu. |
 | At a time skip, show the bot the periods that follow | On (default): see "A time skip" above. Needs the scene menu. |
 | Mark scenes that take place elsewhere | On (default): a loaded scene about people who are not in the current scene, somewhere else, is sent with one line saying so. |
 | Send the page on who knows what when a secret is in play | On (default): the story book's page on disclosures, cut to the sections that matter and to the current period. |
@@ -450,6 +494,8 @@ picked, and who was treated as present.
 - `/mha-era <code>` or `/mha-era auto` — fix the era for this chat, or read it from the HUD again
 - `/mha-dossier <name>` — send that person's dossier (their whole history) with your next message;
   `/mha-dossier clear` takes it back
+- `/mha-fact <fact>` — add a fact of this story that differs from canon, sent with every reply; `/mha-fact`
+  alone lists them, `/mha-fact remove 2` takes one out, `/mha-fact clear` empties the list
 
 ## Slim lorebooks (optional)
 

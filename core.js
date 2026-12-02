@@ -35,6 +35,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     disclosures: true,
     // When the player asks for a time skip, or the last reply made one, the menu shows the periods that follow.
     skipHint: true,
+    // Scenes the bot has already named in this chat are not offered again, and the menu says what has been played.
+    playedScenes: true,
 });
 
 /** Thresholds a scene has to clear before it is injected. */
@@ -329,12 +331,15 @@ export function parseSceneChoice(rest) {
  * chapter it has named with a Scene code. Scenes it named in other eras do not count.
  * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
  * @param {string|null} era The current era
- * @returns {{chapter: number, code: string|null, named: number, furthest: string|null}|null} `furthest` is the
- *   code named in this era that lies furthest on in the book. null when no routing comment in the chat has a Scene
- *   field, which means the bot is not using the scene menu and nothing can be said about progress
+ * @returns {{chapter: number, code: string|null, named: number, furthest: string|null, played: string[], latest: string|null}|null}
+ *   `furthest` is the code named in this era that lies furthest on in the book, `played` every code named in
+ *   it in the order they were first named, `latest` the one named most recently. null when no routing comment in
+ *   the chat has a Scene field, which means the bot is not using the scene menu and nothing can be said about
+ *   progress
  */
 export function readProgress(messages, era) {
-    let chapter = 0, code = null, named = 0, usesMenu = false, furthest = null, furthestAt = -1;
+    let chapter = 0, code = null, named = 0, usesMenu = false, furthest = null, furthestAt = -1, latest = null;
+    const played = [];
     for (const m of messages ?? []) {
         if (!m || m.is_user) continue;
         const mes = String(m.mes ?? '');
@@ -345,6 +350,8 @@ export function readProgress(messages, era) {
         usesMenu = true;
         if (!choice.code || normalizeEra(current[1]) !== era) continue;
         named++;
+        if (!played.includes(choice.code)) played.push(choice.code);
+        latest = choice.code;
         const [ch, pos] = choice.code.split('.').map(Number);
         if (ch * 100 + pos > furthestAt) {
             furthestAt = ch * 100 + pos;
@@ -355,7 +362,7 @@ export function readProgress(messages, era) {
             code = choice.code;
         }
     }
-    return usesMenu ? { chapter, code, named, furthest } : null;
+    return usesMenu ? { chapter, code, named, furthest, played, latest } : null;
 }
 
 function splitSceneLine(value) {
@@ -534,6 +541,45 @@ export function buildQuery(segments) {
     }
     for (const [t, w] of query) query.set(t, Math.min(4, w));
     return query;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Facts of this story
+// ---------------------------------------------------------------------------------------------------------------
+
+/** How many facts a chat may carry, and how long one may be. */
+export const FACTS_LIMIT = Object.freeze({ lines: 40, chars: 300 });
+
+/**
+ * Tidies the player's list of facts: one per line, list marks and blank lines dropped, no line twice.
+ * @param {string|string[]} input Text with one fact per line, or a list
+ * @returns {string[]}
+ */
+export function cleanFacts(input) {
+    const lines = Array.isArray(input) ? input : String(input ?? '').split(/\r?\n/);
+    const out = [];
+    for (const raw of lines) {
+        const line = String(raw ?? '').replace(/^\s*(?:[-*•]|\d{1,2}[.)])\s+/, '').replace(/\s+/g, ' ').trim().slice(0, FACTS_LIMIT.chars);
+        if (line && !out.some(x => x.toLowerCase() === line.toLowerCase())) out.push(line);
+        if (out.length >= FACTS_LIMIT.lines) break;
+    }
+    return out;
+}
+
+/**
+ * The note that carries the player's facts to the bot. The lorebooks tell canon, and canon text loads every turn;
+ * where a story has gone its own way nothing else in the prompt says so with any authority. The card ranks "the
+ * user's explicit current continuity decision" above everything, so the facts are presented as exactly that.
+ * @param {string[]} facts
+ * @returns {string} Empty when there are none
+ */
+export function formatFacts(facts) {
+    const lines = cleanFacts(facts);
+    if (!lines.length) return '';
+    return [
+        '[Facts of this story, set by the player. Each is a continuity decision: it is what happened or what is true in this story, and it outranks any lorebook entry or canon event that says otherwise. Keep to them. Never show or mention this note.',
+        ...lines.map(line => `- ${line}`),
+    ].join('\n') + ']';
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1181,6 +1227,8 @@ function resolveChoice(eraIndex, scene, era) {
 
 /** Fewer scenes than this left in the era after the furthest one the bot has named: the era is ending. */
 const ERA_END_ZONE = 3;
+/** How many scenes the menu's "already played" line names; earlier ones are counted. */
+const PLAYED_SHOWN = 8;
 /** How many scenes of the following era the menu lists while an era is ending. */
 const NEXT_ERA_SCENES = 4;
 
@@ -1243,6 +1291,7 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
 export function formatMenu(menu) {
     const first = menu.current ?? menu.next[0] ?? menu.opening[0] ?? menu.others[0];
     if (!first) return '';
+    // (A menu with nothing on offer is not written, whatever has been played.)
     // A chapter's title is given once, on the first of its scenes.
     let named = new Set();
     const menuLine = doc => {
@@ -1258,9 +1307,14 @@ export function formatMenu(menu) {
         'Use the code of the scene below that your reply plays out. When the reply moves on to another listed scene, use that one. When it is an original scene that none of them describes, write Scene=none.',
     ];
     if (menu.current) lines.push(`Current: ${menuLine(menu.current)}`);
+    else if (menu.lastNamed) lines.push(`Last scene named in this story: ${menuLine(menu.lastNamed)}`);
     for (const doc of menu.next) lines.push(`Next: ${menuLine(doc)}`);
     for (const doc of menu.opening) lines.push(`The era opens with: ${menuLine(doc)}`);
     for (const doc of menu.others) lines.push(`${menu.current ? 'Also possible' : 'Possible'}: ${menuLine(doc)}`);
+    if (menu.played?.length) {
+        const earlier = menu.playedEarlier ? `${menu.playedEarlier} earlier ${menu.playedEarlier === 1 ? 'scene' : 'scenes'}, then ` : '';
+        lines.push(`Already played in this story, oldest first: ${earlier}${menu.played.map(doc => `${doc.code} ${doc.title}`).join(' · ')}. They have happened and are not on offer again. Where this story went differently from canon in them, the story stands.`);
+    }
     const ending = menu.ending;
     if (ending?.scenes.length) {
         // The next era numbers its chapters from 01 again, so its chapter titles are given afresh.
@@ -1290,36 +1344,48 @@ export function formatMenu(menu) {
  * Chooses what the menu offers: the scene the bot last named, the beats that follow it in the book, and the
  * scenes of the era that best match the conversation.
  */
-function buildMenu(eraIndex, era, choice, scored, cfg, ending = null) {
+function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null) {
     const brief = doc => ({ uid: doc.uid, code: doc.code, title: doc.title, chapterTitle: doc.chapterTitle });
     const current = choice.status === 'chosen' ? choice.doc : null;
+    // Scenes the bot has named earlier in this chat have been played. They are not offered again, the beats listed
+    // as next skip them, and when the latest reply named no scene the menu carries on from the last one named.
+    const remember = cfg.playedScenes && progress;
+    const playedDocs = remember ? (progress.played ?? []).map(code => eraIndex.byCode.get(code)).filter(doc => doc && doc !== current) : [];
+    const played = new Set(playedDocs.map(doc => doc.uid));
+    const lastNamed = remember && !current && progress.latest ? (eraIndex.byCode.get(progress.latest) ?? null) : null;
     const listed = new Set();
     const next = [];
-    if (current) {
-        listed.add(current.uid);
+    const from = current ?? lastNamed;
+    if (from) {
+        listed.add(from.uid);
         // A recap the bot named has no place in the order, so nothing follows it.
-        const at = eraIndex.ordered.indexOf(current);
-        for (const doc of at < 0 ? [] : eraIndex.ordered.slice(at + 1, at + 1 + Math.max(0, cfg.menuNext))) {
+        const at = eraIndex.ordered.indexOf(from);
+        for (const doc of at < 0 ? [] : eraIndex.ordered.slice(at + 1)) {
+            if (next.length >= Math.max(0, cfg.menuNext)) break;
+            if (played.has(doc.uid)) continue;
             next.push(doc);
             listed.add(doc.uid);
         }
     }
-    // Without a current scene there is room for more candidates.
-    const room = Math.max(0, cfg.menuOthers) + (current ? 0 : Math.max(0, cfg.menuNext));
+    // Without a scene to carry on from there is room for more candidates.
+    const room = Math.max(0, cfg.menuOthers) + (from ? 0 : Math.max(0, cfg.menuNext));
     const others = [];
     for (const s of scored) {
         if (others.length >= room) break;
         // A recap is reference for after the event, not a scene to play.
-        if (s.isNeighbour || s.doc.recap || listed.has(s.doc.uid)) continue;
+        if (s.isNeighbour || s.doc.recap || listed.has(s.doc.uid) || played.has(s.doc.uid)) continue;
         // A candidate has to share at least a name with the conversation, or most of the HUD's own line.
         if (s.names < 1 && s.line < 0.5) continue;
         others.push(s.doc);
         listed.add(s.doc.uid);
     }
     // A fresh era with nothing to go on: offer where it begins.
-    const opening = !current && !others.length ? eraIndex.ordered.slice(0, 3) : [];
+    const opening = !from && !others.length ? eraIndex.ordered.filter(doc => !played.has(doc.uid)).slice(0, 3) : [];
+    // The line of what has been played names the most recent ones and counts the rest.
+    const shown = playedDocs.slice(-PLAYED_SHOWN);
     const menu = {
         era, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(brief),
+        lastNamed: lastNamed && brief(lastNamed), played: shown.map(brief), playedEarlier: playedDocs.length - shown.length,
         ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })), skip: ending.skip ?? null, chain: ending.chain ?? [] },
     };
     return { ...menu, text: formatMenu(menu) };
@@ -1456,7 +1522,7 @@ export function select(index, state, settings = {}, prefs = {}) {
     // A time skip does the same from anywhere in the era, and adds the periods that follow with their months.
     const skip = cfg.sceneMenu && cfg.skipHint && eraIndex ? readSkip(state, era) : null;
     const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip) : null;
-    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending) : null;
+    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)
         .map(x => ({ uid: x.doc.uid, title: x.doc.title, era: x.doc.era, score: x.combined, coverage: x.coverage, hits: x.hits.map(label) }));

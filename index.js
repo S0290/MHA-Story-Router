@@ -11,7 +11,7 @@
  *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE } from './core.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, findMentions, normalizeName } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf, hideLaterLines, periodNumber } from './world.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
@@ -128,6 +128,8 @@ function chatPrefs() {
         eraOverride: typeof saved.eraOverride === 'string' ? saved.eraOverride : '',
         pins: Array.isArray(saved.pins) ? saved.pins : [],
         branches: Array.isArray(saved.branches) ? saved.branches : [],
+        // Where this story differs from canon, in the player's words (see formatFacts in core.js).
+        facts: cleanFacts(Array.isArray(saved.facts) ? saved.facts : []),
     };
 }
 
@@ -362,7 +364,10 @@ function applyMenu(decision) {
     const menu = cfg.enabled && cfg.sceneMenu ? decision?.books?.[0]?.result?.menu : null;
     // The state menu rides in the same note: one list of scenes, one list of the states people can move to.
     const states = cfg.routeCharacters && cfg.stateMenu ? decision?.characters?.[0]?.result?.stateMenuText : '';
-    const text = [menu?.text, states].filter(Boolean).join('\n');
+    // The player's facts of this story go out with every reply, whether or not the scene menu is in use.
+    const facts = decision ? formatFacts(chatPrefs().facts) : '';
+    if (decision) decision.facts = facts ? { lines: chatPrefs().facts.length, chars: facts.length } : null;
+    const text = [facts, menu?.text, states].filter(Boolean).join('\n');
     try {
         const c = ctx();
         if (text && typeof c.setExtensionPrompt === 'function') {
@@ -617,6 +622,10 @@ const PANEL_HTML = `
         <input id="mha_router_disclosures" type="checkbox">
         <span>Send the page on who knows what when a secret is in play</span>
       </label>
+      <label class="checkbox_label" for="mha_router_played" title="A scene the bot has named earlier in this chat has been played. With this on, the menu does not offer it again, the upcoming beats skip it, the menu carries on from the last scene named when the latest reply named none, and one line tells the bot what has been played.">
+        <input id="mha_router_played" type="checkbox">
+        <span>Remember scenes already played</span>
+      </label>
       <label class="checkbox_label" for="mha_router_hold_ahead">
         <input id="mha_router_hold_ahead" type="checkbox">
         <span>Hold back scenes from chapters the story has not reached</span>
@@ -710,6 +719,9 @@ const PANEL_HTML = `
       </div>
       <div id="mha_router_find_results" class="mha-router-list"></div>
       <div id="mha_router_pins" class="mha-router-list"></div>
+      <label for="mha_router_facts" title="Where this story differs from canon, one fact per line: who is alive, who knows what, what your character is. The lorebooks tell canon and load every turn; these lines are sent with every reply as your continuity decisions, which the card ranks above any lorebook entry. They are kept with this chat only.">Facts of this story (one per line)</label>
+      <textarea id="mha_router_facts" class="text_pole" rows="4" placeholder="Twice is alive.&#10;Bethoven is a lieutenant of the Black Regiment."></textarea>
+      <small id="mha_router_facts_note" class="mha-router-hint"></small>
       <details id="mha_router_branches_box">
         <summary>What-if branches</summary>
         <div id="mha_router_branches" class="mha-router-list"></div>
@@ -736,6 +748,10 @@ function renderChatControls() {
     const eraInput = document.getElementById('mha_router_era');
     if (!eraInput) return;
     if (document.activeElement !== eraInput) eraInput.value = prefs.eraOverride;
+    const factsBox = document.getElementById('mha_router_facts');
+    if (factsBox && document.activeElement !== factsBox) factsBox.value = prefs.facts.join('\n');
+    const note = formatFacts(prefs.facts);
+    $('#mha_router_facts_note').text(prefs.facts.length ? `${prefs.facts.length} ${prefs.facts.length === 1 ? 'fact' : 'facts'}, about ${Math.round(note.length / 4)} tokens with every reply.` : 'Nothing is sent while this is empty.');
 
     const pins = $('#mha_router_pins').empty();
     for (const uid of prefs.pins) {
@@ -847,6 +863,8 @@ function renderStatus() {
         if (r.eraKnown && !sceneCount) lines.push('<div class="mha-router-dim">No canon scene matches this moment closely enough.</div>');
         if (r.menu?.text) {
             const offered = (r.menu.current ? 1 : 0) + r.menu.next.length + r.menu.opening.length + r.menu.others.length + (r.menu.ending?.scenes.length ?? 0);
+            const playedCount = (r.menu.played?.length ?? 0) + (r.menu.playedEarlier ?? 0);
+            if (playedCount) lines.push(`<div class="mha-router-dim">${escapeHtml(`${playedCount} ${playedCount === 1 ? 'scene' : 'scenes'} of ${r.era} already played in this chat: not offered again.`)}</div>`);
             const sent = d.menuShown ? `Scene menu sent to the bot (${offered} scenes)` : `Scene menu (${offered} scenes; this SillyTavern build cannot add it to the prompt)`;
             if (r.menu.ending) lines.push(`<div class="mha-router-dim">${escapeHtml(endingText(r))}</div>`);
             lines.push(`<details><summary>${sent}</summary><div class="mha-router-menu">${escapeHtml(r.menu.text)}</div></details>`);
@@ -946,6 +964,7 @@ function bindPanel() {
     $('#mha_router_menu_load').val(cfg.chosenLookahead).on('change', function () { cfg.chosenLookahead = clamp(this.value, 0, 3, DEFAULT_SETTINGS.chosenLookahead); this.value = cfg.chosenLookahead; save(); rescan(); });
     $('#mha_router_menu_depth').val(cfg.menuDepth).on('change', function () { cfg.menuDepth = clamp(this.value, 0, 6, DEFAULT_SETTINGS.menuDepth); this.value = cfg.menuDepth; save(); rescan(); });
     $('#mha_router_hold_ahead').prop('checked', cfg.holdAhead).on('change', function () { cfg.holdAhead = this.checked; save(); rescan(); });
+    $('#mha_router_played').prop('checked', cfg.playedScenes).on('change', function () { cfg.playedScenes = this.checked; save(); rescan(); });
     $('#mha_router_skip_hint').prop('checked', cfg.skipHint).on('change', function () { cfg.skipHint = this.checked; save(); rescan(); });
     $('#mha_router_elsewhere').prop('checked', cfg.markElsewhere).on('change', function () { cfg.markElsewhere = this.checked; save(); rescan(); });
     $('#mha_router_disclosures').prop('checked', cfg.disclosures).on('change', function () { cfg.disclosures = this.checked; save(); rescan(); });
@@ -968,6 +987,14 @@ function bindPanel() {
     $('#mha_router_own_org').prop('checked', cfg.ownOrganisation).on('change', function () { cfg.ownOrganisation = this.checked; save(); rescan(); });
     $('#mha_router_hide_later').prop('checked', cfg.hideLater).on('change', function () { cfg.hideLater = this.checked; save(); rescan(); });
 
+    $('#mha_router_facts').on('change', function () {
+        const next = chatPrefs();
+        next.facts = cleanFacts(this.value);
+        saveChatPrefs(next);
+        this.value = next.facts.join('\n');
+        renderChatControls();
+        rescan();
+    });
     $('#mha_router_era').on('change', function () {
         const raw = String(this.value).trim();
         const era = raw ? normalizeEra(raw) : '';
@@ -1025,7 +1052,9 @@ function statusText() {
         const picks = r.picks.map(p => `- [${p.reason}] ${p.era ? `${p.era} · ` : ''}${p.title}${p.elsewhere ? ' (marked: elsewhere)' : ''}`).join('\n');
         const choice = r.eraKnown && r.choice && r.choice.status !== 'off' ? `\n${choiceText(r)}` : '';
         const ending = r.menu?.ending ? `\n${endingText(r)}` : '';
-        parts.push(`${book.world}: era ${r.era ?? 'unknown'} (${r.eraSource})${choice}${ending}\n${picks}`);
+        const playedCount = (r.menu?.played?.length ?? 0) + (r.menu?.playedEarlier ?? 0);
+        const playedLine = playedCount ? `\n${playedCount} ${playedCount === 1 ? 'scene' : 'scenes'} of ${r.era} already played in this chat: not offered again.` : '';
+        parts.push(`${book.world}: era ${r.era ?? 'unknown'} (${r.eraSource})${choice}${ending}${playedLine}\n${picks}`);
     }
     if (d.worlds.characters.length && !d.charactersOn) parts.push('Character routing is switched off.');
     for (const { world, result } of d.characters) {
@@ -1040,6 +1069,7 @@ function statusText() {
         if (result.dossierMisses?.length) parts.push(`No dossier exists for: ${result.dossierMisses.join(', ')}.`);
     }
     if (dossierAsk.length) parts.push(`Dossier going out with the next reply (/mha-dossier): ${dossierAsk.join(', ')}.`);
+    if (d.facts) parts.push(`Facts of this story: ${d.facts.lines} sent with every reply (about ${Math.round(d.facts.chars / 4)} tokens). /mha-fact lists them.`);
     if (d.worlds.world.length && !d.worldOn) parts.push('World routing is switched off.');
     for (const { world, result } of d.atlas) {
         if (!result.active) {
@@ -1117,6 +1147,35 @@ function registerCommands() {
         unnamedArgumentList: text('a name, or "clear"'),
         returns: 'whose dossier will be sent',
         helpString: 'Sends one person\'s dossier (their page plus their whole history, later events included) with the next reply. "/mha-dossier clear" takes it back.',
+    }));
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'mha-fact',
+        callback: async (_args, value) => {
+            const raw = String(value ?? '').trim();
+            const next = chatPrefs();
+            const listing = () => (next.facts.length ? next.facts.map((f, i) => `${i + 1}. ${f}`).join('\n') : 'This chat has no facts. Add one with /mha-fact followed by the fact.');
+            if (!raw || /^list$/i.test(raw)) return listing();
+            if (/^clear$/i.test(raw)) {
+                next.facts = [];
+            } else {
+                const remove = /^(?:remove|delete|del)\s+(\d{1,2})$/i.exec(raw);
+                if (remove) {
+                    const at = Number(remove[1]) - 1;
+                    if (at < 0 || at >= next.facts.length) return `There is no fact number ${remove[1]}.\n${listing()}`;
+                    next.facts = next.facts.filter((_f, i) => i !== at);
+                } else {
+                    if (next.facts.length >= FACTS_LIMIT.lines) return `This chat already has ${FACTS_LIMIT.lines} facts, which is the limit. Remove one first with /mha-fact remove and its number.`;
+                    next.facts = cleanFacts([...next.facts, raw]);
+                }
+            }
+            saveChatPrefs(next);
+            renderChatControls();
+            await rescan();
+            return listing();
+        },
+        unnamedArgumentList: text('a fact of this story, or "list", "remove 2", "clear"'),
+        returns: 'the facts of this chat',
+        helpString: 'Adds a fact of this story that differs from canon ("Twice is alive"). The facts of the chat are sent with every reply as the player\'s continuity decisions. "/mha-fact" alone lists them, "/mha-fact remove 2" takes one out, "/mha-fact clear" empties the list.',
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'mha-era',
