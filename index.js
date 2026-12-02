@@ -19,6 +19,14 @@ import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } f
 const MODULE = 'mha_story_router';
 const LOG = '[MHA - Helper Bot Extension]';
 const SCENE_BASE_ORDER = 210;
+/**
+ * The version of the code in this file, the same as in manifest.json (tests/version_try.mjs checks that they
+ * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
+ * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
+ */
+const VERSION = '1.22.0';
+/** How often, at most, the files on disk are looked at. */
+const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
 const SETTINGS_VERSION = 3;
 const FRESH_MS = 120000;
@@ -93,6 +101,11 @@ let lastDecision = null;
 let supported = true;
 /** True when saved settings were brought up to date and still have to be written back. */
 let settingsUpgraded = false;
+/** The version in manifest.json on disk when it is not the one running here, else null. */
+let installedVersion = null;
+let versionCheckedAt = 0;
+/** The installed version the player has already been told about, so that the notice comes once. */
+let versionWarned = '';
 
 const ctx = () => globalThis.SillyTavern.getContext();
 
@@ -579,6 +592,38 @@ async function loadFacts() {
     }
 }
 
+/** What to tell the player when this tab runs other code than is installed. */
+function staleText() {
+    return `This tab runs version ${VERSION} of the extension, but version ${installedVersion} is installed. Refresh the page to use it.`;
+}
+
+/**
+ * Looks at manifest.json on disk, at most once a minute, and says so once when it is a different version from
+ * the code running in this tab. A request to the player's own SillyTavern; nothing leaves the machine.
+ */
+async function checkVersion() {
+    const now = Date.now();
+    if (now - versionCheckedAt < VERSION_CHECK_MS) return;
+    versionCheckedAt = now;
+    try {
+        const url = new URL('./manifest.json', import.meta.url);
+        url.searchParams.set('t', String(now));
+        const response = await fetch(url, { cache: 'no-store' });
+        if (!response.ok) return;
+        const found = String((await response.json())?.version ?? '');
+        const was = installedVersion;
+        installedVersion = found && found !== VERSION ? found : null;
+        if (installedVersion && versionWarned !== installedVersion) {
+            versionWarned = installedVersion;
+            console.warn(LOG, staleText());
+            globalThis.toastr?.warning(staleText(), 'MHA - Helper Bot Extension', { timeOut: 20000, extendedTimeOut: 10000 });
+        }
+        if (was !== installedVersion) renderStatus();
+    } catch {
+        // The files could not be read just now: nothing to say, and the next check tries again.
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Settings panel
 // ---------------------------------------------------------------------------------------------------------------
@@ -591,7 +636,7 @@ const PANEL_HTML = `
 <div id="mha_router_panel" class="mha-router">
   <div class="inline-drawer">
     <div class="inline-drawer-toggle inline-drawer-header">
-      <b>MHA - Helper Bot Extension</b>
+      <b>MHA - Helper Bot Extension <small class="mha-router-dim" title="The version this tab is running. After an update, refresh the page to load the new one.">${VERSION}</small></b>
       <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
     </div>
     <div class="inline-drawer-content">
@@ -884,19 +929,22 @@ function renderStatus() {
     const box = $('#mha_router_status');
     if (!box.length) return;
     const d = lastDecision;
+    // A tab running other code than is installed says so above everything else.
+    const notice = installedVersion ? `<div class="mha-router-warn">${escapeHtml(staleText())}</div>` : '';
+    const say = text => box.html(`${notice}<div>${escapeHtml(text)}</div>`);
     if (!supported) {
-        box.text('This SillyTavern version is too old for the router (it has no WORLDINFO_ENTRIES_LOADED event). Update SillyTavern to use it.');
+        say('This SillyTavern version is too old for the router (it has no WORLDINFO_ENTRIES_LOADED event). Update SillyTavern to use it.');
         return;
     }
     if (!d) {
-        box.text('Open an MHA chat to see what the router picks.');
+        say('Open an MHA chat to see what the router picks.');
         return;
     }
     if (!(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length)) {
-        box.text('No MHA story, characters or world lorebook is active here, so there is nothing to route.');
+        say('No MHA story, characters or world lorebook is active here, so there is nothing to route.');
         return;
     }
-    const lines = [];
+    const lines = notice ? [notice] : [];
     const off = (names, what) => `<div class="mha-router-book">${escapeHtml(names.join(', '))}</div><div class="mha-router-dim">${what} routing is off. The book is using its own keys.</div>`;
 
     // ---- story ----
@@ -989,7 +1037,7 @@ function renderStatus() {
     if (d.later?.lines) lines.push(`<div class="mha-router-dim">Left out of ${d.later.entries} world ${d.later.entries === 1 ? 'entry' : 'entries'}: ${d.later.lines} ${d.later.lines === 1 ? 'line' : 'lines'} dated later than ${escapeHtml(d.state?.era ?? 'now')}.</div>`);
 
     const left = d.removed === null ? 'Preview' : `Left out of the scan: ${d.removed.story} story, ${d.removed.characters} character and ${d.removed.world} world entries`;
-    lines.push(`<div class="mha-router-dim">${left} · decided in ${d.ms.toFixed(0)} ms</div>`);
+    lines.push(`<div class="mha-router-dim">${left} · decided in ${d.ms.toFixed(0)} ms · version ${VERSION}</div>`);
     box.html(lines.join(''));
 }
 
@@ -1106,6 +1154,10 @@ function bindPanel() {
 // ---------------------------------------------------------------------------------------------------------------
 
 function statusText() {
+    return [installedVersion ? staleText() : '', statusBody()].filter(Boolean).join('\n\n');
+}
+
+function statusBody() {
     const d = lastDecision;
     if (!supported) return 'MHA - Helper Bot Extension: this SillyTavern version is too old (no WORLDINFO_ENTRIES_LOADED event).';
     if (!d || !(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length)) return 'MHA - Helper Bot Extension: no MHA story, characters or world lorebook is active in this chat.';
@@ -1288,7 +1340,7 @@ jQuery(() => {
         settings();
         supported = !!eventTypes.WORLDINFO_ENTRIES_LOADED;
 
-        eventSource.on(eventTypes.GENERATION_STARTED, (type, _options, dryRun) => { generation = { type, dryRun: !!dryRun, at: Date.now(), core: null }; });
+        eventSource.on(eventTypes.GENERATION_STARTED, (type, _options, dryRun) => { generation = { type, dryRun: !!dryRun, at: Date.now(), core: null }; checkVersion(); });
         // A dossier asked for with /mha-dossier goes out with one real reply. Dry runs (previews) do not use it up.
         eventSource.on(eventTypes.GENERATION_ENDED, () => { if (generation && !generation.dryRun && generation.type !== 'quiet') dossierAsk = []; generation = null; });
         eventSource.on(eventTypes.GENERATION_STOPPED, () => { generation = null; });
@@ -1303,7 +1355,7 @@ jQuery(() => {
         });
         eventSource.on(eventTypes.WORLDINFO_UPDATED, name => { indexCache.delete(name); situationCache.delete(name); placeCache.delete(name); bookInfo.delete(name); datedText.delete(name); });
         // A menu built for one chat must not reach another: it is rebuilt by the next scan of an MHA chat.
-        eventSource.on(eventTypes.CHAT_CHANGED, () => { generation = null; dossierAsk = []; applyMenu(null); setTimeout(renderChatControls, 0); });
+        eventSource.on(eventTypes.CHAT_CHANGED, () => { generation = null; dossierAsk = []; applyMenu(null); setTimeout(renderChatControls, 0); checkVersion(); });
 
         const host = document.getElementById('extensions_settings2') ?? document.getElementById('extensions_settings');
         if (host) {
@@ -1320,7 +1372,7 @@ jQuery(() => {
             settingsUpgraded = false;
             ctx().saveSettingsDebounced();
         });
-        console.log(LOG, 'ready');
+        console.log(LOG, `ready, version ${VERSION}`);
     } catch (error) {
         console.error(LOG, 'failed to start', error);
     }

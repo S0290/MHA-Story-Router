@@ -48,6 +48,26 @@ https://github.com/S0290/MHA-Story-Router
 
 The router is on as soon as it loads. Open Extensions → MHA - Helper Bot Extension to see what it is doing.
 
+**Updating.** Extensions → Manage extensions → update, then reload the page. A browser tab keeps running the
+code it loaded, so a tab that is not reloaded goes on with the old version for as long as it stays open; a second
+window left open for a day is still a day behind. The version a tab is running stands beside the extension's
+name in the panel and at the foot of the status. From 1.22.0 the extension also looks, at each reply and at most
+once a minute, at the version of its files on your SillyTavern, and says so once when that is not the version
+the tab runs:
+
+```
+This tab runs version 1.22.0 of the extension, but version 1.23.0 is installed. Refresh the page to use it.
+```
+
+The same line heads the status panel and `/mha-story` until the page is refreshed. The request goes to your own
+SillyTavern and nowhere else. A tab still running a version older than 1.22.0 cannot say this, so reload every
+open SillyTavern window once after updating to it.
+
+SillyTavern itself saves all of its settings from whichever window saves last. A window opened earlier holds an
+older copy of them, and when it saves, that copy replaces the newer one: a setting changed in another window, an
+edited persona, the options this extension has added since. The extension cannot prevent that. Keeping one
+window open, or reloading the others, does.
+
 **Remove.** Extensions → Manage extensions → delete it, or delete the folder.
 
 ## How a scene is chosen
