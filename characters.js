@@ -21,6 +21,9 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     maxPeople: 0,
     namedCountsAsPresent: true,
     mentionEntries: true,
+    // Someone talked about who has no short entry for the period gets a card instead: the "basic info" lines of
+    // their portrait for the period, about 50 tokens.
+    mentionCards: true,
     // A scene tracker in the bot's replies (see readTracker in core.js) places people the Cast line leaves out.
     // With this on they count as present and get their entries.
     trackerPresence: true,
@@ -87,8 +90,9 @@ const codeFamily = code => /^([A-Z]{1,4}\d{2})/.exec(String(code ?? ''))?.[1] ??
 
 /**
  * @param {object} facts Parsed characters.facts.json
- * @param {{joinNames?: boolean, placeStates?: boolean}} [options] Both default to on; switched off they give the
- *   index as it was built before 1.18.0, for comparing versions
+ * @param {{joinNames?: boolean, placeStates?: boolean, namesInsideNames?: boolean}} [options] The first two
+ *   default to on; switched off they give the index as it was built before 1.18.0, for comparing versions. With
+ *   `namesInsideNames` a name is also found inside another person's longer name, as it was before 1.20.0.
  */
 export function buildCharacterIndex(facts, options = {}) {
     const eraIndex = new Map(facts.eras.map((era, i) => [era, i]));
@@ -258,7 +262,7 @@ export function buildCharacterIndex(facts, options = {}) {
         }
     }
 
-    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false };
+    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames };
 }
 
 /**
@@ -329,24 +333,46 @@ export function findDossierRequests(index, text) {
     return [];
 }
 
-/** Names of known characters that appear in a piece of text, in order of first appearance. */
+/**
+ * Names of known characters that appear in a piece of text, in order of first appearance.
+ *
+ * A short name that stands inside another person's longer name is not that short name's owner: "Re-Destro" is
+ * not also Destro, "Enji Todoroki" is not also Shoto ("Todoroki"), "Tensei Iida" is not also Tenya. Inside a
+ * longer name of the same person it still counts ("Toya" in "Toya Todoroki", "Eri" in "Eri-chan").
+ */
 export function findMentions(index, text) {
     const found = [];
     const seen = new Set();
-    const collect = re => {
+    const spans = [];
+    // The same person: the two names share an entry, or the entries under the short name also answer to
+    // another word of the long one. The book files one person's entries under different names ("Shigaraki" for
+    // the portraits, which also answer to "Tomura"; "Tomura Shigaraki" for the states), so sharing an entry is
+    // too strict by itself. Sharing any name at all is too loose: both Iida brothers answer to "Ingenium".
+    const samePerson = (short, long) => {
+        const under = index.byName.get(short);
+        const theirs = new Set(index.byName.get(long));
+        if (under.some(e => theirs.has(e))) return true;
+        const others = long.split(/[\s-]+/).filter(w => w && w !== short);
+        return under.some(e => e.names.some(n => others.includes(norm(n))));
+    };
+    const collect = (re, long) => {
         if (!re || !text) return;
         re.lastIndex = 0;
         let m;
         while ((m = re.exec(text)) !== null) {
             const key = norm(m[0]);
-            if (!seen.has(key) && index.byName.has(key)) {
+            if (!index.byName.has(key)) continue;
+            const end = m.index + m[0].length;
+            if (long) spans.push({ from: m.index, to: end, key });
+            else if (!index.insideToo && spans.some(s => m.index >= s.from && end <= s.to && !samePerson(key, s.key))) continue;
+            if (!seen.has(key)) {
                 seen.add(key);
                 found.push({ name: m[0], at: m.index });
             }
         }
     };
-    collect(index.mentionMulti);
-    collect(index.mentionSingle);
+    collect(index.mentionMulti, true);
+    collect(index.mentionSingle, false);
     return found.sort((a, b) => a.at - b.at).map(x => x.name);
 }
 
@@ -404,6 +430,11 @@ const IDENTITY_SECRETS = Object.freeze([
 const HIDDEN_HANDS = Object.freeze([['All For One', 22], ['Kyudai Garaki', 18]]);
 /** From this period on the story is over and nothing in a record is ahead of it. */
 const STORY_OVER = 23;
+/** The section a card for someone only talked about is made of, how much of it, and how many cards a turn. */
+const CARD_SECTION = 'BASIC INFO';
+const CARD_CHARS = 800;
+const CARD_PEOPLE = 10;
+const CARD_NOTE = 'talked about, not in the scene';
 
 /**
  * Words that show a scene has turned to someone's past: remembering, growing up, a time long ago, someone who
@@ -551,12 +582,28 @@ export function addRecordInfo(index, entries) {
     const long = new Map();
     const named = new Map();
     const backstory = new Map();
+    const basic = new Map();
+    const identities = new Set(IDENTITY_SECRETS.flatMap(([names]) => names));
+    // Nearly no line names one of them: a quick look first, and the full reading of names only where it does.
+    const maybeIdentity = new RegExp([...identities].map(escapeRegex).join('|'), 'i');
     const wanted = new Set([BACKSTORY, ...MANNER_SECTIONS]);
     for (const e of entries) {
         const rule = index.byUid.get(e.uid);
         if (!rule || rule.comment !== e.comment) continue;
         const text = String(e.content ?? '');
         if (rule.kind !== 'r') named.set(e.uid, new Set(findMentions(index, text).map(norm)));
+        // Portraits that open with the person's basic lines: what a card for someone only talked about is made of.
+        // Line by line, with the second names each line uses, so that a card can be measured before it is cut.
+        if (rule.kind === 'p' && text.includes(`[${CARD_SECTION}]`)) {
+            const { head, sections } = splitRecord(text);
+            const info = sections.find(s => s.heading === CARD_SECTION);
+            if (info?.body) {
+                basic.set(e.uid, {
+                    head: head.split('\n')[0].length,
+                    lines: info.body.split('\n').map(line => ({ len: line.trim().length, names: maybeIdentity.test(line) ? findMentions(index, line).map(norm).filter(n => identities.has(n)) : [] })),
+                });
+            }
+        }
         if (!text.includes(`[${BACKSTORY}]`) && !text.includes(`[${MANNER_SECTIONS[0]}]`)) continue;
         const { head, sections } = splitRecord(text);
         const back = sections.find(s => s.heading === BACKSTORY);
@@ -578,7 +625,7 @@ export function addRecordInfo(index, entries) {
         for (const e of index.byName.get(norm(name)) ?? []) for (const n of e.names) secrets.set(norm(n), { from, own: false });
     }
     for (const [names, from] of IDENTITY_SECRETS) for (const n of names) secrets.set(n, { from, own: true });
-    index.records = { long, named, backstory, secrets };
+    index.records = { long, named, backstory, secrets, basic };
     return index.records;
 }
 
@@ -586,7 +633,9 @@ export function addRecordInfo(index, entries) {
  * Cuts a long record down to the sections chosen for this turn.
  * @param {ReturnType<typeof buildCharacterIndex>} index
  * @param {string} text The record's full text
- * @param {{uid: number, sections: string[], period: number, sealed: string[]}} cut As chosen by selectCharacters
+ * @param {{uid: number, sections: string[], period: number, sealed: string[], whole?: boolean, limit?: number, note?: string}} cut
+ *   As chosen by selectCharacters. `whole` sends the sections as written (a portrait's own text for its own
+ *   period needs no cut), `limit` ends each at that many characters, `note` goes behind the title.
  * @returns {string} Empty when nothing of those sections may go out
  */
 export function cutRecord(index, text, cut) {
@@ -599,6 +648,20 @@ export function cutRecord(index, text, cut) {
     for (const s of sections) {
         if (!cut.sections.includes(s.heading) || done.has(s.heading)) continue;
         done.add(s.heading);
+        if (cut.whole) {
+            // As written, line by line: without the lines that name something still secret, and whole lines up
+            // to the limit (at least the first).
+            const lines = s.body.split('\n').filter(line => !sealed.size || !findMentions(index, line).some(n => sealed.has(norm(n))));
+            let body = '';
+            for (const line of lines) {
+                if (cut.limit && body.trim() && body.length + line.length + 1 > cut.limit) break;
+                body += (body ? '\n' : '') + line;
+            }
+            body = body.replace(/\n{3,}/g, '\n\n').trim();
+            if (cut.limit) body = body.slice(0, cut.limit * 2);
+            if (body) out.push(`---\n[${s.heading}]\n---\n${body}`);
+            continue;
+        }
         const paragraphs = paragraphsOf(s.body);
         const read = s.heading === BACKSTORY ? paragraphs.map(withoutLooksAhead) : paragraphs;
         const kept = keptParagraphs(s.heading, read.map(p => paragraphInfo(index, own, p)), cut.period, sealed);
@@ -608,7 +671,7 @@ export function cutRecord(index, text, cut) {
     }
     if (!out.length) return '';
     const title = head.split('\n')[0].trim();
-    return `${title ? `${title} (further detail)\n\n` : ''}${out.join('\n\n')}`;
+    return `${title ? `${title} (${cut.note ?? 'further detail'})\n\n` : ''}${out.join('\n\n')}`;
 }
 
 const has = (mask, i) => ((mask >> BigInt(i)) & 1n) === 1n;
@@ -970,16 +1033,58 @@ export function selectCharacters(index, state, settings = {}) {
     }
 
     // ---- who is only talked about ---------------------------------------------------------------------------------
+    result.cards = [];
     if (cfg.mentionEntries) {
         let mentions = 0;
+        // Everyone who got a short entry this turn, under every name they go by, and the names that found none.
+        const talkedOf = new Set();
+        const without = [];
         for (const name of findMentions(index, state.recentText ?? '')) {
             if (cfg.maxMentions > 0 && mentions >= cfg.maxMentions) break;
             if (claimed.has(norm(name))) continue;
             claimed.add(norm(name));
-            const brief = entriesFor([name]).filter(e => e.kind === 'm' && !presentUids.has(e.uid) && has(e.def | e.prim, eraIdx)).sort(byPriority)[0];
-            if (!brief || picked.has(brief.uid)) continue;
+            const theirs = entriesFor([name]);
+            const brief = theirs.filter(e => e.kind === 'm' && !presentUids.has(e.uid) && has(e.def | e.prim, eraIdx)).sort(byPriority)[0];
+            if (!brief) {
+                without.push({ name, theirs });
+                continue;
+            }
+            for (const e of theirs) for (const n of e.names) talkedOf.add(norm(n));
+            if (picked.has(brief.uid)) continue;
             mentions++;
             pick(brief, name, 'only mentioned');
+        }
+        // Cards. The book's short entries cover only some periods and some of a person's names; whoever is
+        // talked about and got none gets the basic-info lines of the portrait they would get if they were here:
+        // the one for this era, else the one whose range covers it, else the last earlier one. Never a later
+        // one, which would describe what has not happened yet. One per person, after the short entries, so that
+        // a person found under one name with a short entry does not get a card under another.
+        const basic = cfg.mentionCards ? index.records?.basic : null;
+        const period = periodOf(state.era);
+        for (const { name, theirs } of basic ? without : []) {
+            if (result.cards.length >= CARD_PEOPLE || (cfg.maxMentions > 0 && mentions >= cfg.maxMentions)) break;
+            const aliases = new Set(theirs.flatMap(e => e.names.map(norm)));
+            if ([...aliases].some(a => talkedOf.has(a))) continue;
+            const portraits = theirs.filter(e => e.kind === 'p' && basic.has(e.uid) && !presentUids.has(e.uid) && !picked.has(e.uid));
+            const earlier = e => { for (let i = eraIdx - 1; i >= 0; i--) if (has(e.def | e.prim, i)) return eraIdx - i; return null; };
+            const portrait = portraits.filter(e => has(e.def, eraIdx)).sort(byPriority)[0]
+                ?? portraits.filter(e => has(e.prim, eraIdx)).sort((a, b) => byPriority(a, b) || b.chars - a.chars)[0]
+                ?? portraits.filter(e => earlier(e) !== null).sort((a, b) => earlier(a) - earlier(b) || byPriority(a, b))[0];
+            if (!portrait) continue;
+            // A line that says who the person really is before the story has (IDENTITY_SECRETS) is left off the
+            // card: the portrait tells the bot how to keep that to itself, and the card does not carry that part.
+            // A card with nothing else on it is not sent.
+            const sealed = [...index.records.secrets].filter(([n, s]) => s.own && period < s.from && aliases.has(n)).map(([n]) => n);
+            const info = basic.get(portrait.uid);
+            const size = info.lines.filter(l => !l.names.some(n => sealed.includes(n))).reduce((sum, l) => sum + l.len + 1, 0);
+            if (size < 20) continue;
+            for (const a of aliases) talkedOf.add(a);
+            mentions++;
+            picked.set(portrait.uid, {
+                uid: portrait.uid, title: portrait.comment, chars: info.head + Math.min(size, CARD_CHARS) + 60, person: name, reason: 'only mentioned (a card from the portrait)', kind: portrait.kind,
+                cut: { uid: portrait.uid, sections: [CARD_SECTION], period, sealed, whole: true, limit: CARD_CHARS, note: CARD_NOTE },
+            });
+            result.cards.push({ name, uid: portrait.uid, title: portrait.comment });
         }
     }
 

@@ -319,9 +319,44 @@ Tomura Shigaraki: T03 The question Stain leaves behind (now, from an earlier per
 In the test chats 239 of the 4,535 codes the bot assigned were outside the period their state belongs to, nearly
 all of them carried over like this.
 
-Someone who is only talked about gets their short "character when mentioned" entry, if they have one. Everyone
-else gets nothing. If a reply was cut short and has no routing comment, the cast carries over from the last reply
-that had one.
+**People who are only talked about.** Someone named in the messages being read who is not in the scene gets
+their "character when mentioned" entry, if the book has one for the period. It has 115 of them (about 780 tokens
+each) for 613 people, and many answer to one name or a few periods only: Stain and Kurogiri have none, Midnight's
+is written for other periods than the first term, Shoto's answers to "Shoto" and not to "Todoroki". In the test
+chats a known person was talked about with nothing loaded about once a turn.
+
+Such a person now gets a **card**: the "basic info" lines of the portrait they would get if they were in the
+scene, marked as not being there.
+
+```
+## Chizome Akaguro / Stain — Core Character (talked about, not in the scene)
+
+---
+[BASIC INFO]
+---
+Name: Chizome Akaguro. Operating name: Stain, the Hero Killer. Stendhal belongs to his past.
+Status: Acts on his own judgment. Quirk: Bloodcurdle.
+```
+
+- The portrait is chosen as for someone present: the one for this era, else the one whose range covers it, else
+  the last earlier one. Never a later one, so a card says nothing the period does not.
+- A line that says who the person really is is left off until the story has got there (the same four people as
+  for backstories): Kurogiri's card names Oboro Shirakumo from MHA-17 on. The portrait itself tells the bot how
+  to keep that quiet; the card does not carry that part.
+- At most 800 characters of it, one card a person, ten cards a turn, and the "Short entries per turn" limit
+  covers them too. Where a short entry exists, that entry is sent as before and no card.
+- In the test chats: a card on 785 of 1,600 turns, 1,384 in all, about 95 tokens on a typical such turn; averaged
+  over every turn that is 64 tokens. Someone with no portrait that has such lines still gets nothing.
+
+**A short name inside a longer one.** Names are found in running text, and a short name used to be found inside
+another person's longer name as well: "Re-Destro" was also Destro, "Enji Todoroki" and "Fuyumi Todoroki" were
+also Shoto (who answers to "Todoroki"), "Yoichi Shigaraki" was also Tomura. Written in your own message, that put
+the second person in the scene with their full entries. A short name inside a longer name now counts only when
+both belong to the same person ("Toya" in "Toya Todoroki", "Shigaraki" in "Tomura Shigaraki", "Eri" in
+"Eri-chan"); by itself elsewhere in the same text it is found as before. In the test chats this changed 14
+turns, each about 890 tokens lighter.
+
+If a reply was cut short and has no routing comment, the cast carries over from the last reply that had one.
 
 ### A scene tracker
 
@@ -568,6 +603,7 @@ before.
 | Short entries per turn | Upper limit on short entries for people who are only talked about. 0 (default) means everyone mentioned. |
 | People you name in your message count as present | On (default): naming someone gives them full entries at once. Off: they get the short entry until the bot puts them in the Cast line. |
 | Short entries for people only mentioned | Off loads nothing for people who are not in the scene. |
+| A short card for people talked about who have no short entry | On (default): someone talked about for whom the book has no "when mentioned" entry in this period gets the basic-info lines of their portrait for the period, about 50 tokens, marked as not in the scene. Up to ten a turn. Needs the setting above. |
 | Count people a scene tracker places in the scene | On (default): people a hidden World_Update block places in the scene get their entries, after the Cast. Nothing happens in a chat without such a block. |
 | State menu | On (default): the bot is shown the states the people in the scene can move to. Off: people stay in the era's starting state unless the bot happens to know a code. |
 | Add a person's backstory when the scene turns to their past | On (default): a word about the past in your message or the bot's last reply adds the Backstory section of the long record of each person that exchange names, up to three a turn, cut off before the period being played and before anything it would give away. |
@@ -741,6 +777,8 @@ Characters book:
 - "The scene turns to someone's past" is judged from a list of words. A reminiscence that uses none of them adds
   nothing, and "I remember where I parked" adds the backstory of whoever is named beside it. When a scene about
   the past turns into a fight and the words stop, the backstories go again a turn or two later.
+- A card is only as good as the "basic info" lines of the portrait it comes from: usually name, role and Quirk,
+  sometimes a birthday and a height. People whose only entries are states or short notes get none.
 - Character routing is only as good as the bot's Cast line and state codes. Someone in the room whom the bot
   neither lists nor names, and you do not name, gets nothing that turn.
 - A topic entry is found by the terms in its rule table. The book's own keys sometimes accept other spellings

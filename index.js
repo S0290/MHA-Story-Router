@@ -681,6 +681,10 @@ const PANEL_HTML = `
         <input id="mha_router_mentions" type="checkbox">
         <span>Short entries for people only mentioned</span>
       </label>
+      <label class="checkbox_label" for="mha_router_cards" title="The book has a short entry for people who are talked about, but only for some periods (All Might's applies in MHA-16 and the films). In the others such a person got nothing. With this on they get a card: the basic-info lines of their portrait for the current period, about 50 tokens, marked as talked about and not in the scene. Up to ten a turn.">
+        <input id="mha_router_cards" type="checkbox">
+        <span>A short card for people talked about who have no short entry</span>
+      </label>
       <label class="checkbox_label" for="mha_router_tracker" title="Some setups have the bot end each reply with a hidden World_Update block that tracks who is in the scene (the Megumin Suite does). The Cast line stops at about six names; the tracker lists everyone. With this on, people it places in the scene get their entries too, after the Cast, at the usual cost per person. Without such a block in the chat this does nothing.">
         <input id="mha_router_tracker" type="checkbox">
         <span>Count people a scene tracker places in the scene</span>
@@ -946,7 +950,7 @@ function renderStatus() {
         const mentioned = (result.picks ?? []).filter(p => !listed.has(p.uid));
         if (mentioned.length) {
             lines.push('<div class="mha-router-pick"><b>Only mentioned</b></div>');
-            for (const p of mentioned) lines.push(`<div class="mha-router-sub">${escapeHtml(p.title)}</div>`);
+            for (const p of mentioned) lines.push(`<div class="mha-router-sub">${escapeHtml(p.title)}${p.cut ? ` <span class="mha-router-dim">(${escapeHtml(sectionsText(p))})</span>` : ''}</div>`);
         }
         if (!(result.people ?? []).length && !mentioned.length) lines.push('<div class="mha-router-dim">Nobody from the book is in this scene.</div>');
         if ((result.unknown ?? []).length) lines.push(`<div class="mha-router-dim">Not in the book: ${escapeHtml(result.unknown.join(', '))}</div>`);
@@ -1023,6 +1027,7 @@ function bindPanel() {
     $('#mha_router_mention_max').val(cfg.maxMentions).on('change', function () { cfg.maxMentions = clamp(this.value, 0, 60, CHARACTER_DEFAULTS.maxMentions); this.value = cfg.maxMentions; save(); rescan(); });
     $('#mha_router_world_quirks').val(cfg.maxQuirks).on('change', function () { cfg.maxQuirks = clamp(this.value, 0, 60, WORLD_DEFAULTS.maxQuirks); this.value = cfg.maxQuirks; save(); rescan(); });
     $('#mha_router_mentions').prop('checked', cfg.mentionEntries).on('change', function () { cfg.mentionEntries = this.checked; save(); rescan(); });
+    $('#mha_router_cards').prop('checked', cfg.mentionCards).on('change', function () { cfg.mentionCards = this.checked; save(); rescan(); });
     $('#mha_router_states').prop('checked', cfg.stateMenu).on('change', function () { cfg.stateMenu = this.checked; save(); rescan(); });
     $('#mha_router_backstory').prop('checked', cfg.backstory).on('change', function () { cfg.backstory = this.checked; save(); rescan(); });
     $('#mha_router_manner').prop('checked', cfg.mannerWhenThin).on('change', function () { cfg.mannerWhenThin = this.checked; save(); rescan(); });
