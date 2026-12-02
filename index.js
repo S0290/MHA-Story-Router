@@ -12,7 +12,7 @@
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
 import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
-import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, findMentions, normalizeName, addRecordInfo, cutRecord } from './characters.js';
+import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, findMentions, normalizeName, addRecordInfo, addStartingStates, cutRecord } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf, hideLaterLines, periodNumber } from './world.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 
@@ -24,7 +24,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.23.1';
+const VERSION = '1.24.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -228,6 +228,13 @@ function classify(world, entries) {
             console.log(LOG, `read ${records.long.size} long records of "${world}" in ${Math.round(performance.now() - started)} ms`);
         } catch (error) {
             console.error(LOG, 'could not read the long records; no sections of them will be sent', error);
+        }
+        // The book's own tables of the state each person starts a period in.
+        try {
+            const starts = addStartingStates(info.index, entries);
+            console.log(LOG, `read the starting states of ${starts.people} people from "${world}"`);
+        } catch (error) {
+            console.error(LOG, 'could not read the tables of starting states; the entries\' own periods decide', error);
         }
     }
     bookInfo.set(world, info);
@@ -759,6 +766,10 @@ const PANEL_HTML = `
         <input id="mha_router_need_first" type="checkbox">
         <span>State menu: people without a code first</span>
       </label>
+      <label class="checkbox_label" for="mha_router_book_starts" title="The characters book has, for its main people, a table of the state each starts a period in (ERA STARTING DEFAULTS on their progression page). With this on, someone the bot has given no code gets that state. Off: the periods on the entries decide, as before 1.24.0; they say when an entry's keys fire, and for about one person-period in seven that is another state or none (a licensed Ochaco started MHA-11 unlicensed).">
+        <input id="mha_router_book_starts" type="checkbox">
+        <span>Start people in the state the book lists for the period</span>
+      </label>
       <label class="checkbox_label" for="mha_router_stand_in" title="A state loads when the bot writes a code for the person or the book has a default for the period. Otherwise the person has a portrait and no state: in the test chats that was one person in five. With this on they get the state they were in when the period opened (about 400 tokens), and the menu marks it (now, by default) so the bot keeps or replaces it. Never a state that begins in the current period, never an old one (seven periods at most, two for a state that describes a single moment), none for someone canon has dead by now, and none for someone your facts for the story name.">
         <input id="mha_router_stand_in" type="checkbox">
         <span>A stand-in state for people the bot gave none</span>
@@ -1100,6 +1111,7 @@ function bindPanel() {
     $('#mha_router_states').prop('checked', cfg.stateMenu).on('change', function () { cfg.stateMenu = this.checked; save(); rescan(); });
     $('#mha_router_need_first').prop('checked', cfg.menuNeedFirst).on('change', function () { cfg.menuNeedFirst = this.checked; save(); rescan(); });
     $('#mha_router_stand_in').prop('checked', cfg.standInStates).on('change', function () { cfg.standInStates = this.checked; save(); rescan(); });
+    $('#mha_router_book_starts').prop('checked', cfg.bookStarts).on('change', function () { cfg.bookStarts = this.checked; save(); rescan(); });
     $('#mha_router_backstory').prop('checked', cfg.backstory).on('change', function () { cfg.backstory = this.checked; save(); rescan(); });
     $('#mha_router_manner').prop('checked', cfg.mannerWhenThin).on('change', function () { cfg.mannerWhenThin = this.checked; save(); rescan(); });
     $('#mha_router_named').prop('checked', cfg.namedCountsAsPresent).on('change', function () { cfg.namedCountsAsPresent = this.checked; save(); rescan(); });

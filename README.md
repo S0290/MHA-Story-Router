@@ -378,6 +378,30 @@ Tomura Shigaraki: T03 The question Stain leaves behind (now, from an earlier per
 In the test chats 239 of the 4,535 codes the bot assigned were outside the period their state belongs to, nearly
 all of them carried over like this.
 
+**The state a person starts a period in.** For its main people the book has a page ("… — progression
+reference") with a table of the state each starts a period in:
+
+```
+ERA STARTING DEFAULTS
+MHA-07, MHA-08, MHA-09, MHA-10, MHA-FILM-01 -> OC02
+MHA-11 -> OC03
+```
+
+The extension used to go by the periods on the entries alone. Those say when an entry's keys fire, which is not
+the same: a note of Ochaco's written for the licence exam fires through MHA-11, so in a story that had reached
+MHA-11 a licensed Ochaco on patrol with Ryukyu was given OC02, the state from before her licence, and the menu
+told the bot to keep it. Over the 23 people and 609 person-period pairs of those tables the entries gave the
+table's state on 518; on the rest another state (56) or none (35).
+
+Now, for someone the bot has given no code, the table decides. An entry of the period that is the table's state
+or a moment of it (S08G where the table says S08) is kept as it was. Otherwise the table's state is loaded, and
+the status says "state OC03 (the book's starting state for this era)". Where no entry of the period was the
+default before, the state is added to what the person has and takes nothing away. A code the bot wrote always
+wins. Someone your facts for the story name is left to the older rules, since canon's course is not your story's
+for them, and a row of a table that says in words that there is no automatic state gives none. In the test
+chats this changed the state of someone in the scene on 80 of 1,772 turns, never of anyone with a code, and the
+size of what loads stayed the same.
+
 **A stand-in state.** A state loads when the bot writes a code for the person, or the book has a default for the
 era. For the second row of a scene neither tends to happen: in the test chats 44% of the people in scenes had a
 portrait and no state, and for a fifth of all people the book had states that applied (Compress, Gigantomachia,
@@ -708,6 +732,7 @@ before.
 | Count people a scene tracker places in the scene | On (default): people a hidden World_Update block places in the scene get their entries, after the Cast. Nothing happens in a chat without such a block. |
 | State menu | On (default): the bot is shown the states the people in the scene can move to. Off: people stay in the era's starting state unless the bot happens to know a code. |
 | State menu: people without a code first | On (default): the menu's four places go first to people the bot has given no code yet. Off: the first four of the scene. |
+| Start people in the state the book lists for the period | On (default): someone the bot has given no code gets the state the book's own table names for the period (see "The state a person starts a period in"). Off: the periods on the entries decide, as before 1.24.0. |
 | A stand-in state for people the bot gave none | On (default): someone in the scene with no code from the bot and no default in the book gets the state they were in when the period opened, marked "(now, by default)" in the menu. Never one from the current period, never an old one, none for someone canon has gone or your facts name. |
 | Add a person's backstory when the scene turns to their past | On (default): a word about the past in your message or the bot's last reply adds the Backstory section of the long record of each person that exchange names, up to three a turn, cut off before the period being played and before anything it would give away. |
 | Add how a person speaks and behaves when little else is loaded | On (default): someone in the scene with under about 600 tokens loaded also gets Speech style, Mannerisms and Personality from their long record, up to about 1,500 tokens in all, for up to four people a turn. |
@@ -882,6 +907,9 @@ Characters book:
 - "The scene turns to someone's past" is judged from a list of words. A reminiscence that uses none of them adds
   nothing, and "I remember where I parked" adds the backstory of whoever is named beside it. When a scene about
   the past turns into a fight and the words stop, the backstories go again a turn or two later.
+- The book's table of starting states covers 23 people. Everyone else is placed by the periods on their entries
+  and, failing that, by a stand-in, as before. The table gives the state a person opens the period in: later in
+  the period the bot has to move them on from the state menu.
 - A stand-in state is canon's answer to "where was this person when the period opened". Where your story has
   already changed that person's situation, it is wrong until the bot writes another code or you name the person
   in a fact. Which states mean "this person is gone" is read from their titles, as this book words them.

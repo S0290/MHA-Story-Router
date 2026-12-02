@@ -34,6 +34,9 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     stateMenuOptions: 5,
     // People who have no code from the bot yet come first in the state menu, ahead of those who have one.
     menuNeedFirst: true,
+    // The book's own table of the state each person starts a period in ("ERA STARTING DEFAULTS" on a person's
+    // progression page) decides the state of someone the bot has given no code, ahead of the entries' own periods.
+    bookStarts: true,
     // Someone in the scene for whom the bot assigned no code and the book has no default for the era gets a
     // stand-in: the state they were in when the period opened (see standInFor in selectCharacters).
     standInStates: true,
@@ -638,6 +641,64 @@ export function addRecordInfo(index, entries) {
     return index.records;
 }
 
+/** The heading, on a person's progression page, of the table of the state they start each period in. */
+const STARTS_HEADING = 'ERA STARTING DEFAULTS';
+
+/**
+ * Reads the book's own tables of starting states. A person's "progression reference" page lists, period by
+ * period, the state code they begin it in:
+ *
+ *     ERA STARTING DEFAULTS
+ *     MHA-07, MHA-08, MHA-09, MHA-10, MHA-FILM-01 -> OC02
+ *     MHA-11 -> OC03
+ *
+ * The periods on the entries themselves say when an entry's keys fire, which is not the same thing: a note
+ * written for the licence exam fires through MHA-11 and made a licensed Ochaco start that period unlicensed.
+ * The result is kept on the index as `starts` (a name → period → code); without it nothing changes.
+ * @param {ReturnType<typeof buildCharacterIndex>} index
+ * @param {{uid: number, comment: string, content: string}[]} entries The characters lorebook's entries
+ */
+export function addStartingStates(index, entries) {
+    const starts = new Map();
+    let people = 0;
+    for (const e of entries) {
+        const text = String(e.content ?? '');
+        const at = text.indexOf(STARTS_HEADING);
+        if (at < 0) continue;
+        const rule = index.byUid.get(e.uid);
+        if (!rule || rule.comment !== e.comment) continue;
+        const table = new Map();
+        let started = false;
+        for (const line of text.slice(at + STARTS_HEADING.length).split(/\r?\n/)) {
+            if (!line.includes('->')) {
+                // Blank lines may precede the table; anything else, or a blank line after its first row, ends it.
+                if (started || line.trim()) break;
+                continue;
+            }
+            started = true;
+            // A row can say in words that its periods have no automatic state; those are left to the other rules.
+            const row = /^\s*([A-Z0-9,\s-]+?)\s*->\s*([A-Z]+\d+[A-Z]*)\s*$/.exec(line);
+            if (!row) continue;
+            for (const era of row[1].split(',')) {
+                const i = index.eraIndex.get(era.trim());
+                if (i !== undefined) table.set(i, row[2]);
+            }
+        }
+        if (!table.size) continue;
+        people++;
+        const label = /Continuity-comment label:\s*([^\r\n]+)/.exec(text)?.[1] ?? '';
+        for (const name of [...label.split(/\s*\/\s*/), ...rule.names]) {
+            const key = norm(name);
+            if (key && !starts.has(key)) starts.set(key, table);
+        }
+    }
+    index.starts = starts;
+    return { people, names: starts.size };
+}
+
+/** OC03G is a moment of OC03: the same stretch of a person's life. */
+const sameState = (a, b) => (/^[A-Z]+\d+/.exec(String(a))?.[0] ?? a) === (/^[A-Z]+\d+/.exec(String(b))?.[0] ?? b);
+
 /**
  * Cuts a long record down to the sections chosen for this turn.
  * @param {ReturnType<typeof buildCharacterIndex>} index
@@ -816,7 +877,9 @@ export function selectCharacters(index, state, settings = {}) {
     // The state menu marks it "(now, by default)", so the bot keeps or replaces it, and from then on it is the
     // bot's own code.
     const nowPeriod = /^MHA-\d\d$/.test(String(state.era)) ? periodOf(state.era) : null;
-    const factsText = cfg.standInStates ? norm((state.facts ?? []).join('\n')) : '';
+    const factsText = cfg.standInStates || cfg.bookStarts ? norm((state.facts ?? []).join('\n')) : '';
+    /** The player's facts for the story name this person: the story has left canon for them. */
+    const inFacts = person => !!factsText && [...person.aliases].some(a => a.length >= 3 && new RegExp(`(?<![a-z0-9])${escapeRegex(a)}(?![a-z0-9])`).test(factsText));
     const standInFor = (states, person) => {
         if (!cfg.standInStates || nowPeriod === null) return null;
         const begun = e => {
@@ -828,7 +891,7 @@ export function selectCharacters(index, state, settings = {}) {
         };
         const known = states.filter(e => e.code).map(e => ({ e, from: begun(e) })).filter(x => x.from !== null);
         if (known.some(x => GONE_STATE.test(stateTitle(x.e)))) return null;
-        if (factsText && [...person.aliases].some(a => a.length >= 3 && new RegExp(`(?<![a-z0-9])${escapeRegex(a)}(?![a-z0-9])`).test(factsText))) return null;
+        if (inFacts(person)) return null;
         const earlier = known.filter(x => x.from < nowPeriod && has(x.e.usable ?? 0n, eraIdx));
         if (!earlier.length) return null;
         const latest = Math.max(...earlier.map(x => x.from));
@@ -885,6 +948,7 @@ export function selectCharacters(index, state, settings = {}) {
         const states = all.filter(e => e.kind === 's');
         let chosen = null;
         let why = '';
+        let keepNotes = false;
         if (person.code) {
             const coded = states.filter(e => e.code === person.code);
             chosen = coded.filter(e => has(e.expl, eraIdx)).sort(byPriority)[0]
@@ -894,7 +958,32 @@ export function selectCharacters(index, state, settings = {}) {
         }
         if (!chosen) {
             const defaults = states.filter(e => has(e.def, eraIdx)).sort(byPriority);
-            if (defaults.length) {
+            // The book's own table says which state this person starts the period in. An entry whose keys fire in
+            // this period is kept when it is that state or a moment of it; otherwise the table's state is used.
+            // Not for someone the player's facts name: canon's course is not this story's for them.
+            const table = cfg.bookStarts && index.starts && !inFacts(person)
+                ? [...person.names.map(norm), ...person.aliases].map(n => index.starts.get(n)).find(Boolean) : null;
+            const start = table?.get(eraIdx) ?? null;
+            if (start) {
+                const same = defaults.find(e => sameState(e.code, start));
+                if (same) {
+                    chosen = same;
+                    why = `state ${same.code} (default for this era)`;
+                } else {
+                    // The code has to be one of this person's own, so a table reached through a shared name does nothing.
+                    const coded = states.filter(e => e.code === start);
+                    chosen = coded.filter(e => has(e.expl, eraIdx)).sort(byPriority)[0]
+                        ?? coded.filter(e => has(e.prim | e.def, eraIdx)).sort(byPriority)[0]
+                        ?? coded.sort(byPriority)[0] ?? null;
+                    if (chosen) {
+                        why = `state ${start} (the book's starting state for this era)`;
+                        // Where no entry of this period was the default, the state fills a gap: it is added to
+                        // the period's notes as a stand-in would be, and takes none of them away.
+                        keepNotes = !defaults.length;
+                    }
+                }
+            }
+            if (!chosen && defaults.length) {
                 chosen = defaults[0];
                 why = `state ${chosen.code} (default for this era)`;
             }
@@ -912,7 +1001,7 @@ export function selectCharacters(index, state, settings = {}) {
             // A progression group yields one entry: the state replaces that group's short period notes. A stand-in
             // does not: the note is written for this period and the stand-in comes from an earlier one, so the
             // note stays and the stand-in is added to it.
-            if (chosen.group && !standIn) {
+            if (chosen.group && !standIn && !keepNotes) {
                 for (const [uid, p] of picked) {
                     if (p.person === person.label && p.kind === 'p' && index.byUid.get(uid).group === chosen.group) picked.delete(uid);
                 }
