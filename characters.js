@@ -21,6 +21,9 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     maxPeople: 0,
     namedCountsAsPresent: true,
     mentionEntries: true,
+    // A scene tracker in the bot's replies (see readTracker in core.js) places people the Cast line leaves out.
+    // With this on they count as present and get their entries.
+    trackerPresence: true,
     maxMentions: 0,
     // State menu: the bot is shown the states each person in the scene can move to, so it can advance them.
     stateMenu: true,
@@ -330,6 +333,9 @@ export function selectCharacters(index, state, settings = {}) {
         for (const e of entriesFor(a.names)) for (const n of e.names) aliases.add(norm(n));
         if ([...aliases].some(n => inLatestReply.has(n))) addPerson(a.names.join(' / '), 'tracked by the bot and in its latest reply');
     }
+    // A scene tracker lists everyone physically there, where the Cast line stops at about six. They come after the
+    // people above, so a limit on people per turn keeps the Cast first.
+    if (cfg.trackerPresence) for (const name of state.trackerPresent ?? []) addPerson(name, 'placed in the scene by the tracker');
 
     let counted = 0;
     const presentUids = new Set();
@@ -457,6 +463,22 @@ export function selectCharacters(index, state, settings = {}) {
     result.stateMenuText = formatStateMenu(result.stateMenu, state.era);
     // Everyone who got a full entry, with every spelling of their name, so the world book can bring their
     // Quirks along. Cast order is kept.
+    // Two answers to "who is here", for telling whether a loaded story scene takes place elsewhere. Physically
+    // there: the Cast line and whoever a scene tracker places, under every name they go by. Around: those plus
+    // everyone counted as present above and everyone the bot's latest reply names, for a chat with no tracker,
+    // where the Cast line alone (about six names) cannot rule anyone out.
+    const everyName = label => {
+        const names = String(label).replace(/\([^)]*\)/g, ' ').split(/\s*\/\s*/).map(x => x.trim()).filter(Boolean);
+        const all = new Set(names.map(norm));
+        for (const e of entriesFor(names)) for (const n of e.names) all.add(norm(n));
+        return all;
+    };
+    const physical = new Set();
+    for (const name of [...(state.cast ?? []), ...(state.trackerSeen ?? state.trackerPresent ?? [])]) for (const a of everyName(name)) physical.add(a);
+    const around = new Set([...claimed, ...physical]);
+    for (const name of inLatestReply) for (const a of everyName(name)) around.add(a);
+    result.physical = [...physical];
+    result.around = [...around];
     result.presentPeople = result.people.filter(p => p.entries?.length).map(p => ({
         label: p.label,
         aliases: [...new Set(p.entries.flatMap(uid => index.byUid.get(uid).names.map(norm)))],

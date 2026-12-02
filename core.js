@@ -28,6 +28,13 @@ export const DEFAULT_SETTINGS = Object.freeze({
     // furthest chapter the bot has named in the current era. It needs the scene menu, which is how the bot names.
     holdAhead: true,
     aheadChapters: 1,
+    // A loaded scene whose people are not in the current scene, and which is somewhere else, is sent with a line
+    // saying so (see sceneIsElsewhere).
+    markElsewhere: true,
+    // The book's page on who knows which secret is sent, cut to the current period, when a secret is in play.
+    disclosures: true,
+    // When the player asks for a time skip, or the last reply made one, the menu shows the periods that follow.
+    skipHint: true,
 });
 
 /** Thresholds a scene has to clear before it is injected. */
@@ -375,6 +382,8 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         sceneTitle: '', beat: '', location: '',
         /** The HUD's Affiliation line: the player's own organisation and rank. */
         affiliation: '',
+        /** The HUD's Time line, and that of the bot's reply before it with the era it carried: for time skips. */
+        time: '', prevTime: '', prevEra: null,
         cast: [], branches: [],
         assignments: [],
         castCarried: false,
@@ -468,6 +477,19 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         }
         if (hud?.fields.location) state.location = hud.fields.location.replace(/\*+/g, '').trim();
         if (hud?.fields.affiliation) state.affiliation = hud.fields.affiliation.replace(/\*+/g, '').trim();
+        if (hud?.fields.time) {
+            state.time = hud.fields.time.replace(/\*+/g, '').trim();
+            // The bot's reply before this one, to see whether the clock jumped between them.
+            for (let i = messages.indexOf(lastBot) - 1; i >= 0 && i >= messages.length - 8; i--) {
+                if (messages[i].is_user) continue;
+                const earlier = parseHud(String(messages[i].mes ?? ''));
+                if (!earlier?.fields.time) continue;
+                state.prevTime = earlier.fields.time.replace(/\*+/g, '').trim();
+                const comment = lastMatch(RE_CURRENT, String(messages[i].mes ?? ''));
+                state.prevEra = comment ? normalizeEra(comment[1]) : (splitSceneLine(earlier.fields.scene ?? earlier.fields.stage).era ?? null);
+                break;
+            }
+        }
 
         const branches = lastMatch(RE_BRANCHES, mes);
         if (branches) state.branches = branches[1].split(/\s+/).filter(Boolean);
@@ -515,6 +537,352 @@ export function buildQuery(segments) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The scene tracker some setups add to each reply
+// ---------------------------------------------------------------------------------------------------------------
+
+const RE_TRACKER_BLOCK = /<World_(State|Update)>([\s\S]*?)(?:<\/World_\1>|$)/gi;
+const RE_TRACKER_FIELD = /^(.{1,60}?)\.(?:Outfit|Position|Mood|Agenda|Secret|Condition|Carrying)\s*:/i;
+/** A tracked person counts as present while the tracker has touched them within this many of the bot's replies. */
+const TRACKER_STALE = 8;
+
+/**
+ * Who a scene tracker places in the scene. Some setups (the Megumin Suite's World State, for one) have the bot end
+ * each reply with a hidden block: a full `<World_State>` at first, then a `<World_Update>` listing what changed:
+ * "+ Name" when someone enters, "- Name: where they went" when someone leaves, "Name.Position: …" for someone who
+ * is there. The Cast line of the routing comment is kept to about six names, so in a full room the tracker knows
+ * more. The blocks are replayed in order. Someone counts as present when they entered or had a field written since
+ * the last change of place, within the last few replies, and have not left since.
+ * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, oldest first
+ * @returns {{present: string[], used: boolean}} Names as the tracker writes them, first seen first. `used` is
+ *   false when the chat has no such block
+ */
+export function readTracker(messages) {
+    const clean = name => String(name).replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+    const touched = new Map();
+    let reply = 0, moved = 0, used = false;
+    for (const m of messages ?? []) {
+        if (!m || m.is_user) continue;
+        const mes = String(m.mes ?? '');
+        if (!mes.trim()) continue;
+        reply++;
+        if (!mes.includes('<World_')) continue;
+        RE_TRACKER_BLOCK.lastIndex = 0;
+        let block;
+        while ((block = RE_TRACKER_BLOCK.exec(mes)) !== null) {
+            used = true;
+            // A full state replaces whatever was known before it.
+            if (block[1].toLowerCase() === 'state') {
+                touched.clear();
+                moved = reply;
+            }
+            for (const raw of block[2].split(/\r?\n/)) {
+                const line = raw.trim();
+                let x;
+                if (/^Loc\s*:/i.test(line)) moved = reply;
+                else if ((x = /^\+\s*(.{1,60})$/.exec(line))) touched.set(clean(x[1]), reply);
+                else if ((x = /^-\s*([^:]{1,60})(?::|$)/.exec(line))) touched.delete(clean(x[1]));
+                else if ((x = /^Offscreen\s*:\s*([^=]{1,60})=/i.exec(line))) touched.delete(clean(x[1]));
+                else if ((x = RE_TRACKER_FIELD.exec(line))) touched.set(clean(x[1]), reply);
+            }
+        }
+    }
+    const present = [...touched].filter(([name, at]) => name && at >= moved && at > reply - TRACKER_STALE).map(([name]) => name);
+    return { present, used };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Time skips
+// ---------------------------------------------------------------------------------------------------------------
+
+const MONTH_NAMES = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const RE_DATE = new RegExp(String.raw`\b(?:(early|mid|late)[\s-]+)?(${MONTH_NAMES.join('|')})\b(?:\s+(\d{1,2})\b)?`, 'i');
+
+/**
+ * A HUD date as a day of the year, near enough to tell a jump of weeks from a change of hour.
+ * @param {string} text "April 4 · 09:05 (Morning)", "Late May — Night", "December 3, Thursday, late afternoon"
+ * @returns {number|null} null when no month is named
+ */
+export function dayOfYear(text) {
+    const m = RE_DATE.exec(String(text ?? ''));
+    if (!m) return null;
+    const day = m[3] ? Math.min(31, Number(m[3])) : ({ early: 5, mid: 15, late: 25 }[String(m[1] ?? '').toLowerCase()] ?? 15);
+    return Math.round(MONTH_NAMES.indexOf(m[2].toLowerCase()) * 30.4 + day);
+}
+
+const SKIP_NUMBER = String.raw`half\s+an?|\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:a\s+)?few|several|(?:a\s+)?couple(?:\s+of)?`;
+const SKIP_COUNT = Object.freeze({ a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, few: 3, several: 4, couple: 2 });
+const SKIP_UNIT = Object.freeze({ day: 1, week: 7, month: 30, year: 365 });
+const RE_SKIP_SPAN = new RegExp(String.raw`(?:\b(${SKIP_NUMBER})\s+)?\b(day|week|month|year)(s?)\s+(?:later|pass(?:es|ed)?|go(?:es)?\s+by|went\s+by|ha(?:ve|s)\s+passed)\b`, 'i');
+const RE_SKIP_COMMAND = new RegExp(String.raw`\b(?:time[\s-]?skip|skip\s+(?:ahead|forward)|fast[\s-]?forward)\b(?:[^.\n]{0,40}?\b(${SKIP_NUMBER})\s+(day|week|month|year)s?\b)?`, 'i');
+/** A skip shorter than this stays inside its period and needs no hint. */
+const SKIP_MIN_DAYS = 7;
+/** The clock has to move this far between two replies to count as a skip the bot made. */
+const CLOCK_JUMP_DAYS = 28;
+
+function skipDays(number, unit, plural) {
+    const word = String(number ?? '').toLowerCase().replace(/^a\s+/, '').replace(/\s+of$/, '').trim();
+    // "Months later" with no number means a few of them.
+    const count = /^half\b/.test(word) ? 0.5 : /^\d+$/.test(word) ? Number(word) : (SKIP_COUNT[word] ?? (plural ? 3 : 1));
+    return Math.round(count * SKIP_UNIT[String(unit).toLowerCase()]);
+}
+
+/**
+ * A time skip that can carry the story out of its period: asked for in the player's newest message ("2 MONTHS
+ * LATER", "Timeskip three weeks."), or made by the bot's last reply, whose HUD date jumped while the era stayed.
+ * @param {ReturnType<typeof readState>} state
+ * @param {string|null} era The era in use
+ * @returns {{source: 'message'|'clock', days: number|null, from?: string, to?: string}|null}
+ */
+export function readSkip(state, era) {
+    // A stage command in the same message has already settled the period.
+    if (!state || state.eraSource === 'your stage command') return null;
+    const text = String(state.userText ?? '');
+    const span = RE_SKIP_SPAN.exec(text);
+    const command = RE_SKIP_COMMAND.exec(text);
+    if (span || command) {
+        const days = span ? skipDays(span[1], span[2], !!span[3]) : (command[2] ? skipDays(command[1], command[2], false) : null);
+        return days === null || days >= SKIP_MIN_DAYS ? { source: 'message', days } : null;
+    }
+    const before = dayOfYear(state.prevTime), now = dayOfYear(state.time);
+    if (before !== null && now !== null && state.prevEra && state.prevEra === era) {
+        const days = (now - before + 365) % 365;
+        const date = text => RE_DATE.exec(text)[0].trim();
+        if (days >= CLOCK_JUMP_DAYS && days <= 300) return { source: 'clock', days, from: date(state.prevTime), to: date(state.time) };
+    }
+    return null;
+}
+
+function spanText(days) {
+    if (days === null || days === undefined) return '';
+    if (days >= 330) return Math.round(days / 365) <= 1 ? 'about a year' : `about ${Math.round(days / 365)} years`;
+    if (days >= 25) return Math.round(days / 30) <= 1 ? 'about a month' : `about ${Math.round(days / 30)} months`;
+    return Math.round(days / 7) <= 1 ? 'about a week' : `about ${Math.round(days / 7)} weeks`;
+}
+
+/**
+ * Roughly when each main-story period falls, in a school year that starts in April. The story book names a month
+ * for a handful of periods only (the late-November ranking, the late-March raids, April on the streets); the rest
+ * follows the usual calendar of the series. It is a guide for a time skip and nothing more: a campaign keeps its
+ * own clock, and the bot is told to go by where its story stands.
+ */
+const ERA_CALENDAR = Object.freeze({
+    'MHA-00': 'the months up to late February', 'MHA-01': 'late February', 'MHA-02': 'early April', 'MHA-03': 'April',
+    'MHA-04': 'April', 'MHA-05': 'early May', 'MHA-06': 'May to early June', 'MHA-07': 'late June to July',
+    'MHA-08': 'late July to August', 'MHA-09': 'August', 'MHA-10': 'late August to September',
+    'MHA-11': 'September to October', 'MHA-12': 'October to November', 'MHA-13': 'November', 'MHA-14': 'late November',
+    'MHA-15': 'late November to December', 'MHA-16': 'December', 'MHA-17': 'late December to late March',
+    'MHA-18': 'late March to early April', 'MHA-19': 'April', 'MHA-24': 'eight years on',
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Who knows what
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The story book's page "MHA Story — major disclosures and their audiences". */
+const DISCLOSURE_ID = 'disclosure-reference';
+/** The page's opening section, which says how information travels. It goes out with any other section. */
+const DISCLOSURE_LEAD = 'WITNESSES AND DISCLOSURES';
+/**
+ * The page's sections, and the words that show one of its secrets is being talked about. A person's name alone
+ * is not enough for the first section, because its people are in most scenes.
+ */
+const DISCLOSURE_SECTIONS = Object.freeze([
+    { heading: 'ALL MIGHT, OFA AND AFO', terms: ['One For All', 'OFA', 'All For One', 'AFO', 'vestige', 'vestiges', 'Blackwhip', 'successor', 'true form', 'inherited', 'inheritance'] },
+    { heading: 'THE LEAGUE AND TODOROKIS', terms: ['Dabi', 'Toya', 'Hawks', 'Jeanist', 'Best Jeanist', 'Tenko', 'Nana', 'Rei', 'Todoroki family'] },
+    { heading: 'KUROGIRI, ERI AND AOYAMA', terms: ['Kurogiri', 'Oboro', 'Shirakumo', 'Eri', 'Rewind', 'Aoyama', 'Yuga'] },
+    { heading: 'COMMISSION LEADERSHIP', terms: ['Nagant', 'Commission', 'president', 'chairman', 'Mera'] },
+]);
+/** Signs that who knows what is at stake in the scene: something hidden, found out, told or passed on. */
+const SECRECY_CUES = Object.freeze(['secret*', 'find out', 'finds out', 'found out', 'figure out', 'figured out', 'figures out',
+    'who knows', 'who else knows', 'nobody knows', 'no one knows', 'anyone know', 'anyone else know', 'anyone knows',
+    'anyone else knows', 'knows about', 'know about', 'knew about', 'reveal*', 'expos*', 'confess*', 'hiding',
+    'hides', 'hid', 'hidden', 'conceal*', 'cover story', 'his cover', 'her cover', 'my cover', 'your cover', 'their cover',
+    'undercover', 'double agent', 'spy', 'spies', 'spying', 'mole', 'traitor*', 'infiltrat*', 'true identity', 'real identity',
+    'real name', 'truth about', 'the truth', 'lying', 'lied', 'rumor*', 'rumour*', 'leak*', 'overhear*', 'overheard', 'eavesdrop*',
+    'suspect*', 'suspicio*', 'broadcast*', 'recording*', 'footage', 'keep it quiet', 'kept quiet', 'tell no one', 'tell anyone',
+    'told anyone', 'told no one', 'behind his back', 'behind her back', 'behind their backs', 'pretend*', 'fake', 'faking', 'faked']);
+/**
+ * The period from which each sentence of the page may be shown, by how the sentence begins. The page tells the
+ * whole story's revelations in undated sentences, so it cannot be sent as it stands: in MHA-10 it would give away
+ * who Dabi is, the traitor, and who dies at Gunga. A standing secret that the other two books also keep until its
+ * reveal (Dabi's name, the Aoyamas, Jeanist's staged death) is dated to the reveal. A sentence that is not listed
+ * shows only once the story is over.
+ */
+const DISCLOSURE_FROM = Object.freeze([
+    ['A witness, confession, interview', 0], ['Knowing a hero\'s name', 0],
+    ['Izuku learns All Might\'s injury', 0], ['A small established circle', 0], ['Kamino publicly exposes', 9],
+    ['Izuku receives OFA', 0], ['Katsuki reaches the decisive', 10], ['Blackwhip\'s Joint Training', 15],
+    ['During the first war, OFA\'s name', 18], ['The subsequent hospital discussions', 19],
+    ['Hawks and Jeanist receive a private', 18], ['Shelter residents know', 19], ['AFO\'s public appearance and capture', 9],
+    ['His physical prison escape', 18],
+    ['AFO reveals Tomura\'s relationship', 9], ['Izuku\'s later vestige contact', 22], ['AFO\'s final revelations', 22],
+    ['Dabi conceals his Toya identity', 18], ['His war broadcast exposes', 18], ['Jeanist\'s arrival at Jaku', 18],
+    ['A civilian who has only watched', 18], ['Shoto and Endeavor hear Toya', 18], ['Rei encounters the broadcast', 18],
+    ['The family\'s conversation at Endeavor\'s', 18], ['A later account of Toya\'s recovery', 22],
+    ['Dabi attacks Hawks\'s standing', 18], ['When Hawks kills Jin', 18], ['If Jin survives', 18], ['Dabi can still lie', 18],
+    ['Hawks subsequently addresses', 19], ['Records of his instructions', 19], ['Endeavor receives the coded book', 17],
+    ['Hawks and Jeanist\'s staged death', 18], ['Dabi\'s doubts and recordings', 18],
+    ['Kurogiri\'s capture after Kamino', 11], ['Identification of Oboro\'s remains', 17], ['Their emotional contact produces', 17],
+    ['Spinner\'s later intervention', 22], ['Eri\'s exploitation is uncovered', 11], ['The rescue team learns more', 11],
+    ['Rewind training, Mirio\'s restoration', 18], ['The Aoyama family and AFO know', 21], ['Hagakure\'s discovery', 21],
+    ['The classmates\' willingness', 21],
+    ['Lady Nagant killed', 19], ['Izuku learns that history', 19], ['The female president killed', 18],
+    ['Dabi\'s broadcast and Hawks\'s public reply', 19], ['The account of killings ordered', 19],
+    ['The public remembers her', 19], ['A disclosure to a colleague', 19], ['During the Final War Principal Nezu', 22],
+    ['Hawks enters the presidency', 23], ['The date of an attack', 18],
+]);
+const DISCLOSURE_UNLISTED = 23;
+/** A section goes out only when it has at least this many sentences to show for the period. */
+const DISCLOSURE_MIN_SENTENCES = 2;
+/** Where a film sits in the main story, as in the world book. */
+const FILM_PERIOD = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 15, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
+
+/** The main-story period an era stands at, as a number, or null for Vigilantes. */
+function storyPeriod(era) {
+    const main = /^MHA-(\d\d)$/.exec(String(era ?? ''));
+    return main ? Number(main[1]) : (FILM_PERIOD[era] ?? null);
+}
+
+const straight = text => String(text ?? '').replace(/[’‘`]/g, '\'');
+
+/**
+ * The disclosures page cut down to the sections asked for and to what has been revealed by the given period.
+ * @param {string} content The page as the book has it
+ * @param {string[]} headings Section headings to keep, besides the opening one
+ * @param {number} period The main-story period the story is in
+ * @returns {{text: string, sentences: number, hidden: number, sections: string[]}} `sections` lists the kept
+ *   sections that still have something to say
+ */
+export function disclosureText(content, headings, period) {
+    const want = new Set([DISCLOSURE_LEAD, ...headings]);
+    const out = [];
+    const kept = [];
+    let sentences = 0, hidden = 0;
+    const parts = String(content ?? '').split(/^\[([^\]\n]+)\]\s*$/m);
+    // parts: text before the first heading, then heading and body in turn.
+    const title = parts[0].trim();
+    for (let i = 1; i + 1 < parts.length; i += 2) {
+        const heading = parts[i].trim();
+        if (!want.has(heading)) continue;
+        const lines = [];
+        let own = 0;
+        for (const paragraph of parts[i + 1].split(/\r?\n/)) {
+            const shown = [];
+            for (const sentence of paragraph.split(/(?<=[.!?])\s+(?=[A-Z"“])/)) {
+                if (!sentence.trim()) continue;
+                const start = straight(sentence.trim());
+                const from = DISCLOSURE_FROM.find(([prefix]) => start.startsWith(prefix))?.[1] ?? DISCLOSURE_UNLISTED;
+                if (from <= period) shown.push(sentence.trim()); else hidden++;
+            }
+            if (shown.length) lines.push(shown.join(' '));
+            own += shown.length;
+        }
+        // A section that has one thing to say so far, or nothing, is not worth sending yet.
+        if (!lines.length || (heading !== DISCLOSURE_LEAD && own < DISCLOSURE_MIN_SENTENCES)) {
+            hidden += own;
+            continue;
+        }
+        sentences += own;
+        if (heading !== DISCLOSURE_LEAD) kept.push(heading);
+        out.push(`[${heading}]\n${lines.join('\n')}`);
+    }
+    if (!kept.length) return { text: '', sentences: 0, hidden, sections: [] };
+    return { text: [title, ...out].filter(Boolean).join('\n\n'), sentences, hidden, sections: kept };
+}
+
+function cueRegex(list, flags) {
+    const body = list.map(raw => {
+        const open = raw.endsWith('*');
+        return escapeRegexText(open ? raw.slice(0, -1) : raw).replace(/ /g, '\\s+') + (open ? '[a-z]*' : '');
+    }).join('|');
+    return new RegExp(`(?<![A-Za-z0-9])(?:${body})(?![A-Za-z0-9])`, flags);
+}
+const escapeRegexText = s => s.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
+const RE_SECRECY = cueRegex(SECRECY_CUES, 'gi');
+const DISCLOSURE_TERMS = DISCLOSURE_SECTIONS.map(s => ({ heading: s.heading, re: cueRegex(s.terms, 'g') }));
+
+/**
+ * Which sections of the disclosures page the scene calls for: one of the section's secrets or people is named in
+ * the player's newest message or the bot's latest reply, and the same text shows that who knows what is at stake.
+ * @param {ReturnType<typeof readState>} state
+ * @returns {{headings: string[], signs: string[]}|null}
+ */
+export function disclosureCall(state) {
+    const now = straight([state?.userText, state?.botText].join(' \n '));
+    RE_SECRECY.lastIndex = 0;
+    const cues = [...new Set([...now.matchAll(RE_SECRECY)].map(m => m[0].toLowerCase()))];
+    if (!cues.length) return null;
+    const found = [];
+    for (const section of DISCLOSURE_TERMS) {
+        section.re.lastIndex = 0;
+        const names = [...new Set([...now.matchAll(section.re)].map(m => m[0]))];
+        if (names.length) found.push({ heading: section.heading, names, hits: [...now.matchAll(section.re)].length });
+    }
+    if (!found.length) return null;
+    found.sort((a, b) => b.hits - a.hits);
+    const top = found.slice(0, 2);
+    return { headings: top.map(x => x.heading), signs: [...top.flatMap(x => x.names.slice(0, 2)), ...cues.slice(0, 2)] };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Scenes that take place elsewhere
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The line put in front of a loaded scene that takes place away from the current one. */
+export const ELSEWHERE_NOTE = '[Elsewhere: none of the people in this entry are in the current scene. It is background for the narrator. Nobody in the current scene sees it or knows of it unless word actually reaches them.]';
+
+/**
+ * Whether a loaded scene takes place away from the current one. About a third of the scenes that load by wording
+ * are about other people somewhere else (the heroes' side of a raid while the player sits with the villains), and
+ * as plain text nothing tells the bot that the people in the room do not know it. The test is cautious, because
+ * a wrong "nobody here sees this" is worse than a missing one: the scene has to name known characters, none of
+ * them may be in the current scene under any of their names, and neither it nor the chapter it belongs to may
+ * share a place name with the HUD's Location line. That last rule leaves out the room upstairs in the same
+ * building, and it also leaves out the heroes breaking into the hall the player is standing in, who are in no
+ * list of who is present.
+ * @param {ReturnType<typeof buildIndex>} index
+ * @param {object} doc The scene, from the index
+ * @param {string[]} people Normalised names of the known characters the scene's text mentions
+ * @param {Set<string>} present Every normalised name of everyone in the current scene
+ * @param {string} location The HUD's Location line
+ */
+export function sceneIsElsewhere(index, doc, people, present, location) {
+    if (!doc || !people?.length || !present?.size || !location) return false;
+    if (people.some(name => present.has(name))) return false;
+    const chapter = index.eras.get(doc.era)?.chapterNames?.get(doc.chapter);
+    for (const t of new Set(tokenize(location))) if (index.proper.has(t) && (doc.tf.has(t) || chapter?.has(t))) return false;
+    return true;
+}
+
+/**
+ * Which of the chosen scenes take place away from the current one (see sceneIsElsewhere). Only scenes found by
+ * wording and "next beats" are looked at: a scene the bot named is the one being played. A scene from the chapter
+ * the story is in is never marked either, because that chapter is the front the player is on even when its scenes
+ * do not name the place (two brothers fighting at Kamino while the player stands in Kamino with someone else).
+ * Nothing is marked on a turn without a HUD location and a Cast line: there is nothing to judge by.
+ * @param {ReturnType<typeof buildIndex>} index
+ * @param {ReturnType<typeof select>} result
+ * @param {{location: string, cast: string[]}} state
+ * @param {Set<string>} present Every normalised name of everyone in the current scene
+ * @param {(uid: number) => string[]|undefined} peopleOf Normalised names of the known characters a scene mentions
+ * @returns {Set<number>} Entry numbers of the scenes to mark
+ */
+export function scenesElsewhere(index, result, state, present, peopleOf) {
+    const marked = new Set();
+    if (!state?.location || !(state.cast?.length > 0) || !present?.size) return marked;
+    const chapters = new Set();
+    if (result.choice?.code) chapters.add(Number(result.choice.code.split('.')[0]));
+    if (result.progress?.named) chapters.add(result.progress.chapter);
+    for (const p of result.picks ?? []) {
+        if (!p.era || !(p.reason === 'next beat' || p.reason.startsWith('matches the scene'))) continue;
+        if (p.era === result.era && chapters.has(p.chapter)) continue;
+        const people = peopleOf(p.uid);
+        if (people && sceneIsElsewhere(index, index.docs.get(p.uid), people, present, state.location)) marked.add(p.uid);
+    }
+    return marked;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Index
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -549,6 +917,8 @@ function titleOf(comment) {
  * puts away its completed hero-name boards") is an ordinary scene.
  */
 const RECAP_MIN_CHARS = 2400;
+/** A name found in at least this share of a chapter's scenes counts as one the chapter is about. */
+const CHAPTER_NAME_SHARE = 0.25;
 const isRecap = (title, chars) => /^looking back on\b/i.test(title)
     || (/\b(?:completed|concluded)\b/i.test(title) && chars >= RECAP_MIN_CHARS);
 
@@ -589,6 +959,8 @@ export function buildIndex(entries) {
             chapterTitle: dossier.title ?? '',
             chars: String(e.content ?? '').length,
             recap: isRecap(title, String(e.content ?? '').length),
+            // A reference page is cut to fit the moment when it is chosen, so its text stays at hand.
+            text: meta.kind === 'reference' ? String(e.content ?? '') : null,
             tf: new Map(),
             len: 0,
             titleTerms: new Set(),
@@ -661,6 +1033,19 @@ export function buildIndex(entries) {
         eraIndex.lastChapter = eraIndex.ordered.length ? eraIndex.ordered[eraIndex.ordered.length - 1].chapter : 0;
         eraIndex.byCode = new Map();
         for (const doc of inOrder) if (!eraIndex.byCode.has(doc.code)) eraIndex.byCode.set(doc.code, doc);
+        // The names a chapter keeps coming back to. Its scenes are set where the chapter is set, even when one of
+        // them does not say so ("Great Glacial Aegir catches up to Toya" never names Kamino).
+        eraIndex.chapterNames = new Map();
+        const byChapter = new Map();
+        for (const doc of eraIndex.docs) {
+            if (!byChapter.has(doc.chapter)) byChapter.set(doc.chapter, []);
+            byChapter.get(doc.chapter).push(doc);
+        }
+        for (const [chapter, list] of byChapter) {
+            const counts = new Map();
+            for (const doc of list) for (const t of doc.tf.keys()) if (proper.has(t)) counts.set(t, (counts.get(t) ?? 0) + 1);
+            eraIndex.chapterNames.set(chapter, new Set([...counts].filter(([, n]) => n >= 2 && n >= list.length * CHAPTER_NAME_SHARE).map(([t]) => t)));
+        }
         // A term has to be rare both inside the era and across the whole book to count as distinctive,
         // and ordinary vocabulary counts for much less than a name does.
         eraIndex.idf = t => Math.min(idf(n, eraIndex.df.get(t) ?? 0), idf(globalN, globalDf.get(t) ?? 0));
@@ -820,7 +1205,7 @@ export function followingEra(index, era) {
  * old code, and none of the new era's entries can load.
  * @returns {{era: string, title: string, last: object, atLast: boolean, scenes: {doc: object, opening: boolean}[]}|null}
  */
-function eraEnding(index, era, eraIndex, choice, progress, state, cfg) {
+function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null) {
     const nextEra = followingEra(index, era);
     const nextIndex = nextEra ? index.eras.get(nextEra) : null;
     if (!nextIndex?.ordered.length || !eraIndex.ordered.length) return null;
@@ -828,7 +1213,8 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg) {
     const named = [choice.status === 'chosen' ? choice.doc : null, progress?.furthest ? eraIndex.byCode.get(progress.furthest) : null];
     const at = Math.max(-1, ...named.filter(Boolean).map(doc => eraIndex.ordered.indexOf(doc)));
     const left = eraIndex.ordered.length - 1 - at;
-    if (at < 0 || left >= ERA_END_ZONE) return null;
+    // A time skip can leave the era from anywhere in it.
+    if (!skip && (at < 0 || left >= ERA_END_ZONE)) return null;
     // The next era's scenes that fit what is going on now, then the scene it opens with.
     const scenes = [];
     for (const s of rankScenes(index, nextEra, state, { ...cfg, neighbourEras: false })) {
@@ -840,7 +1226,12 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg) {
         if (scenes.length >= Math.max(scenes.filter(x => !x.opening).length + 1, 3)) break;
         if (!scenes.some(x => x.doc === doc)) scenes.push({ doc, opening: true });
     }
-    return { era: nextEra, title: nextIndex.overview?.title ?? '', last: eraIndex.ordered[eraIndex.ordered.length - 1], atLast: left === 0, scenes };
+    // For a skip: this era and the two after it, with roughly when each falls.
+    const chain = [];
+    if (skip) {
+        for (let e = era; e && chain.length < 3; e = followingEra(index, e)) chain.push({ era: e, title: index.eras.get(e)?.overview?.title ?? '', when: ERA_CALENDAR[e] ?? '' });
+    }
+    return { era: nextEra, title: nextIndex.overview?.title ?? '', last: eraIndex.ordered[eraIndex.ordered.length - 1], atLast: at >= 0 && left === 0, scenes, skip, chain };
 }
 
 /**
@@ -875,7 +1266,17 @@ export function formatMenu(menu) {
         // The next era numbers its chapters from 01 again, so its chapter titles are given afresh.
         named = new Set();
         const where = ending.atLast ? `${ending.last.code} is the last scene of ${menu.era}` : `${menu.era} is almost over: its last scene is ${ending.last.code}`;
-        lines.push(
+        if (ending.skip) {
+            const span = spanText(ending.skip.days);
+            const order = ending.chain.map(c => `${c.era}${c.title ? ` ${c.title}` : ''}${c.when ? ` (usually ${c.when})` : ''}`).join(', then ');
+            lines.push(
+                ending.skip.source === 'clock'
+                    ? `The last reply moved the clock on${span ? ` ${span}` : ''} (${ending.skip.from} to ${ending.skip.to}) and kept ${menu.era}.`
+                    : `The player's message asks for a time skip${span ? ` of ${span}` : ''}.`,
+                `A skip can carry the story out of ${menu.era}. In story order: ${order}. The months are a rough guide; this story keeps its own calendar.`,
+                `Decide which period the story stands in after the skip, from what has happened in it and how much time has passed. If that is a later period, write its code in place of ${menu.era} in the HUD's Scene line and in the comment in that same reply, for example: <!-- MHA_CURRENT ${ending.era} | Scene=${ending.scenes[0].doc.code}; {assignments}; Cast: {names} -->. Otherwise keep ${menu.era}.`,
+            );
+        } else lines.push(
             `${where}. After it the story continues in ${ending.era}${ending.title ? ` (${ending.title})` : ''}, whose scenes have their own codes.`,
             `When your reply plays one of the ${ending.era} scenes below, or the story has otherwise left ${menu.era} behind, change the period in that same reply: write ${ending.era} in place of ${menu.era} in the HUD's Scene line and in the comment, with the new scene's code, for example: <!-- MHA_CURRENT ${ending.era} | Scene=${ending.scenes[0].doc.code}; {assignments}; Cast: {names} -->`,
             `Until then keep ${menu.era}.`,
@@ -919,7 +1320,7 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null) {
     const opening = !current && !others.length ? eraIndex.ordered.slice(0, 3) : [];
     const menu = {
         era, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(brief),
-        ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })) },
+        ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })), skip: ending.skip ?? null, chain: ending.chain ?? [] },
     };
     return { ...menu, text: formatMenu(menu) };
 }
@@ -1052,7 +1453,9 @@ export function select(index, state, settings = {}, prefs = {}) {
     }
 
     // While the era is ending, the menu also shows where the following one begins.
-    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg) : null;
+    // A time skip does the same from anywhere in the era, and adds the periods that follow with their months.
+    const skip = cfg.sceneMenu && cfg.skipHint && eraIndex ? readSkip(state, era) : null;
+    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip) : null;
     result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)
@@ -1067,6 +1470,19 @@ export function select(index, state, settings = {}, prefs = {}) {
     }
 
     for (const uid of prefs.pins ?? []) pick(index.docs.get(Number(uid)), 'pinned');
+
+    // Who knows what: the page on disclosures, cut to the secrets in play and to what this period has revealed.
+    result.disclosure = null;
+    const period = storyPeriod(era);
+    const page = cfg.disclosures && period !== null && result.eraKnown ? index.special.reference.find(d => d.id === DISCLOSURE_ID && d.text) : null;
+    const call = page ? disclosureCall(state) : null;
+    if (call) {
+        const cut = disclosureText(page.text, call.headings, period);
+        if (cut.text) {
+            pick(page, `who knows what (${call.signs.slice(0, 3).join(', ')})`, { chars: cut.text.length, text: cut.text, sections: cut.sections });
+            result.disclosure = { sections: cut.sections, sentences: cut.sentences, hidden: cut.hidden };
+        }
+    }
 
     result.picks = [...chosen.values()].sort((a, b) =>
         (a.era ? 1 : 0) - (b.era ? 1 : 0)

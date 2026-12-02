@@ -57,6 +57,50 @@ distinctive details match. Names count for much more than ordinary words. The si
 in when it contains most of the HUD's own one-line description of the moment. When nothing fits (an original scene
 that canon has no entry for), only the overview and continuity entries stay on.
 
+**Scenes that take place elsewhere.** A scene can load by wording although it is about other people somewhere
+else: the fight in the laboratory at Jaku while the player sits in Deika watching a feed. As plain text nothing
+tells the bot that the people in the room do not know it. Such a scene is sent with one line in front of it:
+
+```
+[Elsewhere: none of the people in this entry are in the current scene. It is background for the narrator. Nobody in the current scene sees it or knows of it unless word actually reaches them.]
+```
+
+The test is cautious, because a wrong "nobody here sees this" is worse than a missing one. The scene has to name
+characters the characters book knows, none of them may be in the current scene under any of their names, and
+neither it nor the chapter it belongs to may share a place name with the HUD's Location line (so the room
+upstairs in the same building is never "elsewhere", and neither are the heroes breaking into the hall the player
+stands in). A scene from the chapter the story is in is not marked either. Who is in the scene: with a
+scene tracker in the chat (see below), the Cast line and whoever the tracker places; without one, also everyone
+the router counts as present and everyone the bot's latest reply names, because the Cast line alone cannot rule
+anyone out. A scene the bot named, the overview and pinned entries are never marked, and nothing is marked on a
+turn that has no HUD location or Cast line. It is rare: in the test chats 73 of the 3,975 scenes that could be
+judged were marked, about one in fifty, on 41 turns (about 50 tokens each); half of all loaded scenes had someone
+of theirs in the Cast line, and another 2,010 were on turns of older chats with nothing to judge by. The line is added
+to the copy that is sent; the lorebook is not changed. The status shows "(marked: elsewhere)".
+
+**Who knows what.** The story book has a page, "major disclosures and their audiences" (1,294 tokens), that says
+who learned which secret and when. It has no keys in the slim book and covers the whole story in undated
+sentences, so sending it as it stands would give away who Dabi is, the traitor and who dies at Gunga. The router
+sends it cut three ways:
+
+- only when a secret is in play: your newest message or the bot's latest reply has a sign of something hidden,
+  found out or passed on ("secret", "found out", "pretending", "his cover", "suspect", "footage", "knows about"
+  and the like) together with a person or secret of one of the page's sections;
+- only the sections that matter, two at most, with the page's opening lines: One For All and All For One (called
+  by "One For All", "OFA", "vestige", "Blackwhip" and so on, not by a person's name, since its people are in
+  most scenes); the League and the Todorokis (Dabi, Toya, Hawks, Jeanist, Tenko, Nana, Rei); Kurogiri, Eri and
+  Aoyama; the Commission's leadership (Nagant, the Commission, its president);
+- only what the story has revealed by the current period. Each of the page's 54 sentences is dated in the
+  extension by how it begins (`DISCLOSURE_FROM` in `core.js`). A secret that the other two books also keep
+  until its reveal (Dabi's name, the Aoyamas, Jeanist's staged death) is dated to the reveal. A section with
+  fewer than two sentences to show so far is left out, and a sentence the table does not list shows only once
+  the story is over. In a film the period is that of the main story around it; in Vigilantes the page is not
+  used.
+
+In the test chats it loaded on 16% of turns, about 310 tokens when it did (about 50 a turn over all turns). What
+it adds to the prompt is the copy made for that turn; the lorebook is not changed. The book's other two reference pages (the list of periods and the
+Vigilantes chronology) still load only when pinned.
+
 ## The scene menu
 
 Wording only goes so far: when a scene is described in a single line, it loads the right entry 59% of the time.
@@ -129,6 +173,23 @@ and on the next turn the router loads that scene.
   flashback or the last era. The status panel says "MHA-17 is ending" while this is shown. The bot still decides
   when to switch. To switch yourself at any time, write `Set stage MHA-18.` in your message: the router reads
   that on the same turn.
+- **A time skip.** The same lead is shown from anywhere in an era when your message asks for a skip of a week
+  or more ("2 MONTHS LATER", "three weeks later", "a month passes", "Timeskip two weeks."), or when the last
+  reply moved the HUD date four weeks or more and kept the era. It lists the current era and the two after it,
+  with roughly when each falls, and leaves the decision to the bot:
+
+  ```
+  The player's message asks for a time skip of about 2 months.
+  A skip can carry the story out of MHA-16. In story order: MHA-16 League of Villains and Meta Liberation Army (usually December), then MHA-17 Endeavor Agency and the winter bridge toward the raids (usually late December to late March), then MHA-18 Spring mobilization at Gunga and Jaku (usually late March to early April). The months are a rough guide; this story keeps its own calendar.
+  Decide which period the story stands in after the skip, from what has happened in it and how much time has passed. If that is a later period, write its code in place of MHA-16 in the HUD's Scene line and in the comment in that same reply, for example: <!-- MHA_CURRENT MHA-17 | Scene=01.02; {assignments}; Cast: {names} -->. Otherwise keep MHA-16.
+  ```
+
+  The months are for MHA-00 to MHA-19 and MHA-24 only. The story book names a month for a handful of periods
+  (the late-November ranking, the late-March raids, April on the streets); the rest follows the usual calendar
+  of the series, and nothing is given for MHA-20 to MHA-23, where it is not clear enough. There is no clock
+  running in the background: without a skip the calendar is never brought up, so a campaign that lives in one
+  period for months is left alone. In the test chats the lead showed on 11 of about 1,600 turns (about 250
+  tokens each).
 - **`Scene=none`** means the bot considers the scene original. Only a very clear wording match still loads.
 - **No `Scene` field** (the bot ignored the menu, or the reply was cut short): everything works as it did without
   the menu. A choice carries over for two replies that have no routing comment.
@@ -180,6 +241,22 @@ The bot answers with the `Name=CODE` items it already writes. This costs about 2
 Someone who is only talked about gets their short "character when mentioned" entry, if they have one. Everyone
 else gets nothing. If a reply was cut short and has no routing comment, the cast carries over from the last reply
 that had one.
+
+### A scene tracker
+
+The card asks for about six names in the Cast line. Some setups add a tracker that knows more: the Megumin
+Suite's World State has the bot end each reply with a hidden block, a full `<World_State>` at first and then a
+`<World_Update>` with what changed ("+ Hawks" when someone enters, "- Dabi: gone to the roof" when someone
+leaves, "Geten.Position: by the window" for someone who is there). The router replays those blocks through the
+chat. Someone counts as present when they entered or had a field written since the last change of place, within
+the last eight replies, and have not left since. They get their entries like anyone in the Cast line, after the
+Cast, so a limit on people per turn keeps the Cast first. A name the characters book does not know is ignored.
+
+This costs what a person costs. In the test chats, which all use such a tracker, it added people on 27% of
+turns, 2.8 a turn, about 5,900 tokens on such a turn (1,600 a turn over all turns); 72% of the people it added
+were named in the bot's latest reply, so it is not listing people long gone. Switch it off in the panel
+("Count people a scene tracker places in the scene") to go back to the Cast line. In a chat without such a
+block it does nothing. The tracker is read either way to tell which scenes take place elsewhere (see above).
 
 ### Dossiers
 
@@ -316,12 +393,16 @@ before.
 | Beats loaded after the bot's scene | How many following beats of the chapter are loaded with the scene the bot named (default 1). |
 | Menu position | How many messages from the end of the chat the note is placed (default 1: just before your newest message). |
 | Hold back scenes from chapters the story has not reached | The chapter guard (default on). Off returns to loading any scene of the era that matches by wording. |
+| At a time skip, show the bot the periods that follow | On (default): see "A time skip" above. Needs the scene menu. |
+| Mark scenes that take place elsewhere | On (default): a loaded scene about people who are not in the current scene, somewhere else, is sent with one line saying so. |
+| Send the page on who knows what when a secret is in play | On (default): the story book's page on disclosures, cut to the sections that matter and to the current period. |
 | Chapters of leeway | How many chapters past the furthest one the bot has named may still load by wording (default 1). |
 | Route the characters lorebook | Off returns the characters book to its own keys. |
 | People per turn | Upper limit on people who get full entries. 0 (default) means everyone in the scene. With a limit, Cast order decides who comes first. |
 | Short entries per turn | Upper limit on short entries for people who are only talked about. 0 (default) means everyone mentioned. |
 | People you name in your message count as present | On (default): naming someone gives them full entries at once. Off: they get the short entry until the bot puts them in the Cast line. |
 | Short entries for people only mentioned | Off loads nothing for people who are not in the scene. |
+| Count people a scene tracker places in the scene | On (default): people a hidden World_Update block places in the scene get their entries, after the Cast. Nothing happens in a chat without such a block. |
 | State menu | On (default): the bot is shown the states the people in the scene can move to. Off: people stay in the era's starting state unless the bot happens to know a code. |
 | Dossiers (whole history) | On request (default): a side character's dossier is sent when your message asks for it, after `/mha-dossier`, and for people in the scene in MHA-23 and MHA-24. Always: for everyone in the scene who has one, spoilers included. Off: never. |
 | Route the world lorebook | Off returns the world book to its own keys. |
@@ -472,6 +553,10 @@ Characters book:
   costs about 2,500 tokens per turn, so Class 1-A and its teacher in one room come to roughly 59,000 tokens where
   an ordinary turn is about 17,000. SillyTavern's own World Info budget still applies and drops whatever does not
   fit, so set it high enough for your largest scenes, or set "People per turn" to a number.
+- "Elsewhere" is judged from names. A scene about unnamed people, or about someone the characters book does not
+  know, is never marked, and a scene at the same named place is never marked even when it happens in another
+  room. The page on who knows what is dated by hand in the extension for one version of the story book: if the
+  book's page is reworded, sentences that no longer match the table are held back until the story is over.
 - Character routing is only as good as the bot's Cast line and state codes. Someone in the room whom the bot
   neither lists nor names, and you do not name, gets nothing that turn.
 - A topic entry is found by the terms in its rule table. The book's own keys sometimes accept other spellings

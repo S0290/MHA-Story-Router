@@ -11,8 +11,8 @@
  *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, select, rankScenes, searchTitles, normalizeEra } from './core.js';
-import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep } from './characters.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE } from './core.js';
+import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, findMentions, normalizeName } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf, hideLaterLines, periodNumber } from './world.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 
@@ -61,6 +61,26 @@ function countLater(decision, cfg) {
     }
     return later;
 }
+/**
+ * The known characters each story scene names, by book and entry number, worked out the first time the scene is
+ * chosen. The status panel is redrawn between scans, when the entries' text is not at hand.
+ * @type {Map<string, string[]>}
+ */
+const scenePeople = new Map();
+
+/** Marks the chosen story scenes that take place away from the current scene (see scenesElsewhere in core.js). */
+function markElsewhere(decision, cfg) {
+    const present = new Set(decision.present ?? []);
+    let marked = 0;
+    for (const { world, result } of decision.books ?? []) {
+        const index = indexCache.get(world)?.index;
+        const away = cfg.markElsewhere && index ? scenesElsewhere(index, result, decision.state, present, uid => scenePeople.get(`${world}.${uid}`)) : new Set();
+        for (const p of result.picks) p.elsewhere = away.has(p.uid);
+        marked += away.size;
+    }
+    return marked;
+}
+
 /** @type {Map<string, {count: number, kind: string, index: any, source: string, loaded: string}>} What each active lorebook is, and its rules */
 const bookInfo = new Map();
 /** The generation currently in flight, so the scan can use exactly the messages SillyTavern will send. */
@@ -222,7 +242,10 @@ function decide(worlds) {
     const state = readState(currentMessages(), { readDepth: cfg.readDepth });
     const prefs = chatPrefs();
     const era = normalizeEra(prefs.eraOverride) ?? state.era;
-    const routed = { ...state, era, dossierRequests: dossierAsk };
+    // A scene tracker in the bot's replies, when the chat has one, says who else is physically there.
+    // Whether they also get entries is a setting; who is physically there is read either way.
+    const tracker = readTracker(wholeChat());
+    const routed = { ...state, era, dossierRequests: dossierAsk, trackerPresent: cfg.trackerPresence ? tracker.present : [], trackerSeen: tracker.present };
     const rulesOf = world => bookInfo.get(world)?.index ?? null;
 
     const books = [];
@@ -294,6 +317,9 @@ function decide(worlds) {
         charactersOn: !!cfg.routeCharacters,
         worldOn: !!cfg.routeWorld,
         books, characters, atlas,
+        // Every name of everyone in the scene, for telling which loaded scenes take place elsewhere.
+        present: (tracker.used ? cast?.physical : cast?.around) ?? [],
+        tracker: tracker.used ? tracker.present.length : null,
         removed: null,
         state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast },
         duplicateBooks: worlds.story.length > 1 || worlds.characters.length > 1 || worlds.world.length > 1,
@@ -310,6 +336,7 @@ function preview() {
     if (cfg.routeWorld && worlds.world.some(w => !situationCache.has(w))) return false;
     lastDecision = decide(worlds);
     lastDecision.later = countLater(lastDecision, cfg);
+    markElsewhere(lastDecision, cfg);
     applyMenu(lastDecision);
     renderStatus();
     renderChatControls();
@@ -381,6 +408,19 @@ function onEntriesLoaded(lists) {
     }
     const decision = decide(worlds);
 
+    // Who each chosen scene is about, so that scenes about other people somewhere else can be marked as such.
+    const castRules = bookInfo.get(worlds.characters[0])?.index ?? shipped.characters;
+    if (castRules && cfg.markElsewhere) {
+        for (const { world, result } of decision.books) {
+            const wanted = new Set(result.picks.filter(p => p.era).map(p => p.uid));
+            for (const e of byWorld.get(world) ?? []) {
+                const key = `${world}.${e.uid}`;
+                if (wanted.has(e.uid) && !scenePeople.has(key)) scenePeople.set(key, [...new Set(findMentions(castRules, String(e.content ?? '')).map(normalizeName))]);
+            }
+        }
+    }
+    markElsewhere(decision, cfg);
+
     // Story: chosen entries stay, reference pages keep their own keys, the rest leave the scan.
     const storyKeep = new Map();
     const storyNative = new Set();
@@ -417,17 +457,26 @@ function onEntriesLoaded(lists) {
             const world = e?.world;
             if (storyRouted.has(world) && isStoryEntry(e)) {
                 const key = `${world}.${e.uid}`;
-                if (storyNative.has(key)) {
+                const pick = storyKeep.get(key);
+                // A reference page that was not chosen keeps its own keys.
+                if (storyNative.has(key) && !pick) {
                     list[write++] = e;
                     continue;
                 }
-                const pick = storyKeep.get(key);
                 if (!pick || e.disable) {
                     if (pick) pick.skipped = 'disabled in the lorebook';
                     removed.story++;
                     continue;
                 }
                 switchOn(e);
+                // These are SillyTavern's copies for this scan, so the lorebook itself stays as it is. The page on
+                // who knows what goes out cut to the secrets in play and to this period; a scene that takes place
+                // away from the current one gets a line saying so.
+                if (pick.text) e.content = pick.text;
+                else if (pick.elsewhere) {
+                    e.content = `${ELSEWHERE_NOTE}\n${e.content}`;
+                    pick.chars = e.content.length;
+                }
                 // Later beats sit closer to the chat than earlier ones.
                 if (sceneRank.has(key)) e.order = SCENE_BASE_ORDER + sceneRank.get(key) / 100;
                 list[write++] = e;
@@ -556,6 +605,18 @@ const PANEL_HTML = `
         <label for="mha_router_menu_depth">Menu position (messages from the end)</label>
         <input id="mha_router_menu_depth" class="text_pole" type="number" min="0" max="6" step="1">
       </div>
+      <label class="checkbox_label" for="mha_router_skip_hint" title="When your message asks for a time skip of a week or more (&quot;2 months later&quot;, &quot;Timeskip three weeks.&quot;), or the last reply jumped the clock and kept the era, the scene menu lists the periods that follow with roughly when each falls, and asks the bot to set the period that fits where the story stands. About 250 tokens on those turns only.">
+        <input id="mha_router_skip_hint" type="checkbox">
+        <span>At a time skip, show the bot the periods that follow</span>
+      </label>
+      <label class="checkbox_label" for="mha_router_elsewhere" title="About a third of the canon scenes that load are about other people somewhere else. With this on, such a scene is sent with one line saying that nobody in the current scene sees it or knows of it. It is added to the copy that is sent; the lorebook is not changed.">
+        <input id="mha_router_elsewhere" type="checkbox">
+        <span>Mark scenes that take place elsewhere</span>
+      </label>
+      <label class="checkbox_label" for="mha_router_disclosures" title="The story book has a page on who knows which secret. It covers the whole story, so it is sent only when a secret is being talked about, only the sections that matter, and only what has been revealed by the current period (300 to 600 tokens when it loads).">
+        <input id="mha_router_disclosures" type="checkbox">
+        <span>Send the page on who knows what when a secret is in play</span>
+      </label>
       <label class="checkbox_label" for="mha_router_hold_ahead">
         <input id="mha_router_hold_ahead" type="checkbox">
         <span>Hold back scenes from chapters the story has not reached</span>
@@ -585,6 +646,10 @@ const PANEL_HTML = `
       <label class="checkbox_label" for="mha_router_mentions">
         <input id="mha_router_mentions" type="checkbox">
         <span>Short entries for people only mentioned</span>
+      </label>
+      <label class="checkbox_label" for="mha_router_tracker" title="Some setups have the bot end each reply with a hidden World_Update block that tracks who is in the scene (the Megumin Suite does). The Cast line stops at about six names; the tracker lists everyone. With this on, people it places in the scene get their entries too, after the Cast, at the usual cost per person. Without such a block in the chat this does nothing.">
+        <input id="mha_router_tracker" type="checkbox">
+        <span>Count people a scene tracker places in the scene</span>
       </label>
       <label class="checkbox_label" for="mha_router_states">
         <input id="mha_router_states" type="checkbox">
@@ -718,6 +783,7 @@ function progressText(result) {
 /** What the status says while the era is ending and the menu leads into the following one. */
 function endingText(result) {
     const next = result.menu.ending.era;
+    if (result.menu.ending.skip) return `Time skip: the menu shows the bot the periods that follow ${result.era} and asks it to set the one the story now stands in. To set it yourself, write "Set stage ${next}." (or another code) in your message.`;
     return `${result.era} is ending: the menu also shows the bot where ${next} begins and asks it to switch the code when the story gets there. To switch it yourself, write "Set stage ${next}." in your message.`;
 }
 
@@ -774,7 +840,8 @@ function renderStatus() {
         for (const p of r.picks) {
             const detail = p.score ? ` <span class="mha-router-dim">score ${p.score.toFixed(0)} · ${escapeHtml((p.hits ?? []).slice(0, 6).join(', '))}</span>` : '';
             const skipped = p.skipped ? ` <span class="mha-router-warn">(${escapeHtml(p.skipped)})</span>` : '';
-            lines.push(`<div class="mha-router-pick"><span class="mha-router-tag">${escapeHtml(p.reason)}</span> ${escapeHtml(p.era ? `${p.era} · ` : '')}${escapeHtml(p.title)}${detail}${skipped}</div>`);
+            const away = p.elsewhere ? ' <span class="mha-router-dim">(marked: elsewhere)</span>' : '';
+            lines.push(`<div class="mha-router-pick"><span class="mha-router-tag">${escapeHtml(p.reason)}</span> ${escapeHtml(p.era ? `${p.era} · ` : '')}${escapeHtml(p.title)}${away}${detail}${skipped}</div>`);
         }
         const sceneCount = r.picks.filter(p => p.era && p.kind !== 'overview').length;
         if (r.eraKnown && !sceneCount) lines.push('<div class="mha-router-dim">No canon scene matches this moment closely enough.</div>');
@@ -879,6 +946,10 @@ function bindPanel() {
     $('#mha_router_menu_load').val(cfg.chosenLookahead).on('change', function () { cfg.chosenLookahead = clamp(this.value, 0, 3, DEFAULT_SETTINGS.chosenLookahead); this.value = cfg.chosenLookahead; save(); rescan(); });
     $('#mha_router_menu_depth').val(cfg.menuDepth).on('change', function () { cfg.menuDepth = clamp(this.value, 0, 6, DEFAULT_SETTINGS.menuDepth); this.value = cfg.menuDepth; save(); rescan(); });
     $('#mha_router_hold_ahead').prop('checked', cfg.holdAhead).on('change', function () { cfg.holdAhead = this.checked; save(); rescan(); });
+    $('#mha_router_skip_hint').prop('checked', cfg.skipHint).on('change', function () { cfg.skipHint = this.checked; save(); rescan(); });
+    $('#mha_router_elsewhere').prop('checked', cfg.markElsewhere).on('change', function () { cfg.markElsewhere = this.checked; save(); rescan(); });
+    $('#mha_router_disclosures').prop('checked', cfg.disclosures).on('change', function () { cfg.disclosures = this.checked; save(); rescan(); });
+    $('#mha_router_tracker').prop('checked', cfg.trackerPresence).on('change', function () { cfg.trackerPresence = this.checked; save(); rescan(); });
     $('#mha_router_ahead_chapters').val(cfg.aheadChapters).on('change', function () { cfg.aheadChapters = clamp(this.value, 0, 20, DEFAULT_SETTINGS.aheadChapters); this.value = cfg.aheadChapters; save(); rescan(); });
     $('#mha_router_notify').prop('checked', cfg.notify).on('change', function () { cfg.notify = this.checked; save(); });
     $('#mha_router_chars').prop('checked', cfg.routeCharacters).on('change', function () { cfg.routeCharacters = this.checked; save(); rescan(); });
@@ -951,7 +1022,7 @@ function statusText() {
     if (d.worlds.story.length && !d.storyOn) parts.push('Story routing is switched off.');
     for (const book of d.books) {
         const r = book.result;
-        const picks = r.picks.map(p => `- [${p.reason}] ${p.era ? `${p.era} · ` : ''}${p.title}`).join('\n');
+        const picks = r.picks.map(p => `- [${p.reason}] ${p.era ? `${p.era} · ` : ''}${p.title}${p.elsewhere ? ' (marked: elsewhere)' : ''}`).join('\n');
         const choice = r.eraKnown && r.choice && r.choice.status !== 'off' ? `\n${choiceText(r)}` : '';
         const ending = r.menu?.ending ? `\n${endingText(r)}` : '';
         parts.push(`${book.world}: era ${r.era ?? 'unknown'} (${r.eraSource})${choice}${ending}\n${picks}`);
@@ -964,6 +1035,8 @@ function statusText() {
         }
         const picks = result.picks.map(p => `- [${p.reason}] ${p.title}`).join('\n');
         parts.push(`${world}: ${result.people.filter(p => p.entries?.length).map(p => p.label).join(', ') || 'nobody from the book in the scene'}\n${picks}`);
+        const tracked = result.people.filter(p => p.entries?.length && p.source === 'placed in the scene by the tracker').map(p => p.label);
+        if (tracked.length) parts.push(`Not in the Cast line, placed in the scene by the tracker: ${tracked.join(', ')}.`);
         if (result.dossierMisses?.length) parts.push(`No dossier exists for: ${result.dossierMisses.join(', ')}.`);
     }
     if (dossierAsk.length) parts.push(`Dossier going out with the next reply (/mha-dossier): ${dossierAsk.join(', ')}.`);
