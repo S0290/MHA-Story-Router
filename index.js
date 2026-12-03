@@ -24,7 +24,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.24.0';
+const VERSION = '1.25.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -49,24 +49,33 @@ const SITUATION_MIN_SCORE = 35;
  */
 const datedText = new Map();
 
-/** How much of the chosen world entries is dated later than the story's period, and so left out of what is sent. */
+/**
+ * How much of the chosen entries is dated later than the story's period, and so left out of what is sent: world
+ * entries, and character portraits written for several periods.
+ */
 function countLater(decision, cfg) {
-    const later = { lines: 0, entries: 0 };
+    const later = { lines: 0, entries: 0, portraitLines: 0, portraits: 0 };
     const period = cfg.hideLater ? periodNumber(decision.state?.era) : null;
     if (period === null) return later;
-    for (const { world, result } of decision.atlas ?? []) {
-        const texts = datedText.get(world);
-        if (!texts || !result.active) continue;
-        for (const p of result.picks) {
-            const text = texts.get(p.uid);
-            if (text === undefined) continue;
-            const hidden = hideLaterLines(text, period).hidden;
-            if (!hidden) continue;
-            p.hidden = hidden;
-            later.lines += hidden;
-            later.entries++;
+    const count = (books, lines, entries) => {
+        for (const { world, result } of books ?? []) {
+            const texts = datedText.get(world);
+            if (!texts || !result.active) continue;
+            for (const p of result.picks) {
+                const text = texts.get(p.uid);
+                // A portrait cut down to a card or to some sections is not counted: what is left out of the whole
+                // says nothing about the part that is sent.
+                if (text === undefined || p.cut) continue;
+                const hidden = hideLaterLines(text, period).hidden;
+                if (!hidden) continue;
+                p.hidden = hidden;
+                later[lines] += hidden;
+                later[entries]++;
+            }
         }
-    }
+    };
+    count(decision.atlas, 'lines', 'entries');
+    count(decision.characters, 'portraitLines', 'portraits');
     return later;
 }
 /**
@@ -440,8 +449,8 @@ function onEntriesLoaded(lists) {
             getPlaceIndex(world, byWorld.get(world));
         }
     }
-    // Remember the full text of the dated world entries before anything is cut from the copies below.
-    for (const world of worlds.world) {
+    // Remember the full text of the dated entries, world and characters, before anything is cut from the copies below.
+    for (const world of [...worlds.world, ...worlds.characters]) {
         datedText.set(world, new Map(byWorld.get(world).filter(e => e.extensions?.mha_router?.dated === true).map(e => [e.uid, String(e.content ?? '')])));
     }
     const decision = decide(worlds);
@@ -484,8 +493,9 @@ function onEntriesLoaded(lists) {
     }
 
     const removed = { story: 0, characters: 0, world: 0 };
-    // World entries written for several periods ("dated" in their rule) lose what is dated later than now. The
-    // entries in these lists are SillyTavern's copies for this scan, so the lorebook itself stays as it is.
+    // Entries written for several periods ("dated" in their rule: world entries, and character portraits) lose
+    // what is dated later than now. The entries in these lists are SillyTavern's copies for this scan, so the
+    // lorebook itself stays as it is.
     const period = cfg.hideLater ? periodNumber(decision.state?.era) : null;
     const later = countLater(decision, cfg);
     for (const list of allLists) {
@@ -545,7 +555,7 @@ function onEntriesLoaded(lists) {
                     pick.chars = text.length;
                 }
                 switchOn(e);
-                if (table.counter === 'world' && period !== null && e.extensions?.mha_router?.dated === true) {
+                if (period !== null && e.extensions?.mha_router?.dated === true) {
                     const cut = hideLaterLines(e.content, period);
                     if (cut.hidden) {
                         e.content = cut.text;
@@ -805,7 +815,7 @@ const PANEL_HTML = `
         <input id="mha_router_own_org" type="checkbox">
         <span>Load the page of your own organisation (HUD Affiliation line)</span>
       </label>
-      <label class="checkbox_label" for="mha_router_hide_later" title="An entry written for several periods marks later developments with a period code, such as (MHA-22). With this on, those lines are left out until the story reaches that period. The lorebook itself is not changed.">
+      <label class="checkbox_label" for="mha_router_hide_later" title="An entry written for several periods marks later developments with a period code, such as (MHA-22). With this on, those lines are left out until the story reaches that period. It applies to world entries and to character portraits whose rule says they are dated. The lorebook itself is not changed.">
         <input id="mha_router_hide_later" type="checkbox">
         <span>Leave out lines dated later than the current period</span>
       </label>
@@ -1057,6 +1067,7 @@ function renderStatus() {
         if (!result.picks.length) lines.push('<div class="mha-router-dim">Nothing from the world book is in play right now.</div>');
     }
     if (d.later?.lines) lines.push(`<div class="mha-router-dim">Left out of ${d.later.entries} world ${d.later.entries === 1 ? 'entry' : 'entries'}: ${d.later.lines} ${d.later.lines === 1 ? 'line' : 'lines'} dated later than ${escapeHtml(d.state?.era ?? 'now')}.</div>`);
+    if (d.later?.portraitLines) lines.push(`<div class="mha-router-dim">Left out of ${d.later.portraits} character ${d.later.portraits === 1 ? 'portrait' : 'portraits'}: ${d.later.portraitLines} ${d.later.portraitLines === 1 ? 'line' : 'lines'} dated later than ${escapeHtml(d.state?.era ?? 'now')}.</div>`);
 
     const left = d.removed === null ? 'Preview' : `Left out of the scan: ${d.removed.story} story, ${d.removed.characters} character and ${d.removed.world} world entries`;
     lines.push(`<div class="mha-router-dim">${left} · decided in ${d.ms.toFixed(0)} ms · version ${VERSION}</div>`);
@@ -1222,6 +1233,7 @@ function statusBody() {
         parts.push(`${world}:\n${result.picks.map(p => `- [${p.reason}${p.term ? `: ${p.term}` : ''}] ${p.title}`).join('\n') || '- nothing in play'}`);
     }
     if (d.later?.lines) parts.push(`Left out of ${d.later.entries} world ${d.later.entries === 1 ? 'entry' : 'entries'}: ${d.later.lines} ${d.later.lines === 1 ? 'line' : 'lines'} dated later than ${d.state?.era ?? 'now'}.`);
+    if (d.later?.portraitLines) parts.push(`Left out of ${d.later.portraits} character ${d.later.portraits === 1 ? 'portrait' : 'portraits'}: ${d.later.portraitLines} ${d.later.portraitLines === 1 ? 'line' : 'lines'} dated later than ${d.state?.era ?? 'now'}.`);
     return parts.join('\n\n');
 }
 

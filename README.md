@@ -497,6 +497,25 @@ were named in the bot's latest reply, so it is not listing people long gone. Swi
 ("Count people a scene tracker places in the scene") to go back to the Cast line. In a chat without such a
 block it does nothing. The tracker is read either way to tell which scenes take place elsewhere (see above).
 
+### Portraits written for several periods
+
+A person's portrait for the school years loads from the entrance exam to the war. Whatever it says about a
+work-study mentor, a licence or a villain's place in the League is true only from some point in that span, and
+said plainly it tells the model in MHA-03 what happens in MHA-11. A portrait can therefore mark later developments
+the way world entries do, with a period code on a bullet:
+
+```
+- Ochaco Uraraka: classmate and her closest friend at U.A.
+- Hero name (MHA-06): Froppy, the Rainy Season Hero, chosen in the class naming exercise.
+- Ryukyu and Nejire Hado (MHA-11): the Dragon Hero, her work-study mentor, and the third-year senior on the same team.
+```
+
+For a portrait whose rule says `"dated": true`, a bullet dated later than the period the story is in is left out
+of what is sent and comes back when the story gets there; the rules are those of "Lines dated later" under the
+world entries, and so is the switch in the panel. Text without a code is never touched, and the lorebook is not
+changed. The status says "Left out of 2 character portraits: 17 lines dated later than MHA-03." A portrait cut
+down to a card for someone only talked about loses its later lines the same way.
+
 ### Sections of the long records
 
 Most people have a long record in the book that never loads by era: "Endeavor — persistent core — subsequent
@@ -676,7 +695,8 @@ the period the story is in, and puts it back once the story gets there:
 A film counts as the point of the main story it is set at, the Vigilantes strands as the very start. The
 lorebook is not changed: this works on the copy of the entry that SillyTavern scans, so the entry reads in full
 in the World Info editor. It only knows what carries a code; a later event written without one is not caught.
-An entry without `"dated": true` is sent as it is. Switch the whole thing off with "Leave out lines dated later
+Character portraits marked `"dated": true` are treated the same way (see "Portraits written for several
+periods"). An entry without `"dated": true` is sent as it is. Switch the whole thing off with "Leave out lines dated later
 than the current period" in the panel.
 
 **Tiered places.** A place entry can say where it sits in a hierarchy: world, nation, location, exact spot.
@@ -744,7 +764,7 @@ before.
 | Rule cards per turn | Upper limit on rule cards loaded from signs in the scene (default 2). Zero switches them off. |
 | Quirk theory cards per turn | Upper limit on Quirk theory cards, counted apart from the rule cards (default 2). Zero switches them off. |
 | Load the page of your own organisation | On (default): the organisation named in the HUD's Affiliation line brings its page for the current period every turn, on top of the limit on named entries. |
-| Leave out lines dated later than the current period | In world entries marked as dated, hides what carries a later period code until the story reaches it (default on). The status panel says how many lines were left out. |
+| Leave out lines dated later than the current period | In world entries and character portraits marked as dated, hides what carries a later period code until the story reaches it (default on). The status panel says how many lines were left out. |
 | Show what was picked on each reply | A small notice listing the chosen scenes and people. |
 
 Matching levels, measured on the story book (4,521 entries) and 52 turns from real play:
