@@ -516,6 +516,18 @@ world entries, and so is the switch in the panel. Text without a code is never t
 changed. The status says "Left out of 2 character portraits: 17 lines dated later than MHA-03." A portrait cut
 down to a card for someone only talked about loses its later lines the same way.
 
+Everything else that reads such a portrait reads it as it is sent in the current period:
+
+- A hidden line tells nothing yet. Hawks's portrait gives his birth name on a line dated MHA-18; until then the
+  name does not count as told, and the backstory of his long record stays held back (see "Secrets" below).
+- A backstory inside the portrait counts by what is sent of it, when the extension decides whether the long
+  record's backstory would add anything.
+- Facts added to a portrait afterwards do not make it "enough loaded". A rule can say how many characters of the
+  entry they are, `"added": 2371`, and those are left out when the extension decides whether a person has
+  little loaded (see "How a person speaks and behaves" below): the facts say who the person is and whom they know,
+  not how they talk. Without this, 35 short portraits that gained facts lost their manner sections, Tsuyu
+  Asui's for MHA-22 among them.
+
 ### Sections of the long records
 
 Most people have a long record in the book that never loads by era: "Endeavor — persistent core — subsequent
@@ -548,7 +560,8 @@ Marriage and children: Enji chooses Rei for her ice Quirk through a Quirk marria
 The era portraits carry a backstory of their own, but a short one: Endeavor's first-term portrait has 207
 characters of it where the long record has 2,796. A long record's backstory is added only when it holds clearly
 more than the person's entries for the turn already do (at least 400 characters and half as much again), so a
-side character whose page tells it all gets nothing extra.
+side character whose page tells it all gets nothing extra. In a portrait written for several periods, lines that
+are still hidden are not counted.
 
 A backstory tells the life in order, well past the story's start, so it is cut:
 
@@ -570,7 +583,7 @@ A backstory tells the life in order, well past the story's start, so it is cut:
   until MHA-18 (MHA-17 for Kurogiri). Only in that person's own record: "Toya" in Endeavor's backstory is his lost
   son. Before that period the paragraph goes out when the person's entries chosen for the turn already use the
   name (the book's own decision), when your facts for the story do, or when a message of the chat has named it
-  together with the person.
+  together with the person. A name on a line that is hidden in this period is not in use yet.
 - *A hidden hand.* All For One until MHA-22 and Garaki until MHA-18, under every name the book gives them, in
   anybody's record: who gave Aoyama his Quirk, who kept Toya alive. Such a paragraph goes out only when the
   person's entries for the turn name that hand too (All Might's and Shigaraki's do), or your facts do. The chat is
@@ -580,8 +593,8 @@ When a whole backstory is held this way, the status says so and names what it wo
 with `/mha-fact` releases it: `/mha-fact Dabi is Toya Todoroki`.
 
 **How a person speaks and behaves, when little else is loaded.** In a few periods someone has only a short entry
-(Tsuyu Asui's portrait for MHA-22 is 491 tokens). A person in the scene with under about 600 tokens loaded also
-gets `SPEECH STYLE`, then `MANNERISMS`, then `PERSONALITY` from their long record, one section after another until
+(Tsuyu Asui's portrait for MHA-22 is 491 tokens). A person in the scene with under about 600 tokens loaded,
+not counting facts a rule marks as `"added"`, also gets `SPEECH STYLE`, then `MANNERISMS`, then `PERSONALITY` from their long record, one section after another until
 they have about 1,500 tokens, for up to four people a turn. Tsuyu gets the first two (1,482 tokens); someone with
 a shorter record gets all three. Paragraphs that name a later event are left out.
 
@@ -878,6 +891,10 @@ Characters book:
   is the normal choice for the current era
 - `code`, `code_eras` — the state code, and the eras in which the bot may assign it
 - `group` — entries with the same group belong to one progression line; a state replaces that line's period notes
+- `dated` — `true` on a portrait that marks later developments with period codes: lines dated later than the
+  current period are left out of what is sent
+- `added` — how many characters of a portrait are facts added to it afterwards; they are not counted when the
+  extension decides whether little is loaded for the person
 
 ### Editing and adding entries
 

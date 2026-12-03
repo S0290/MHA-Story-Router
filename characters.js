@@ -14,6 +14,8 @@
  * Pure logic, no SillyTavern or DOM dependencies.
  */
 
+import { hideLaterLines, periodNumber } from './world.js';
+
 export const CHARACTER_DEFAULTS = Object.freeze({
     routeCharacters: true,
     // Upper limits on people per turn. 0 means no limit: everyone in the scene gets their entries, and everyone
@@ -112,6 +114,8 @@ export function buildCharacterIndex(facts, options = {}) {
         group: f.g ?? '',
         order: f.o,
         chars: f.s,
+        // Of those characters, how many are facts added to the portrait afterwards (the rule's "added").
+        added: f.a ?? 0,
         def: BigInt('0x' + f.e),
         prim: BigInt('0x' + f.p),
         expl: BigInt('0x' + f.x),
@@ -594,6 +598,10 @@ export function addRecordInfo(index, entries) {
     const long = new Map();
     const named = new Map();
     const backstory = new Map();
+    // The backstory text of portraits written for several periods ("dated"), to be measured as it is sent.
+    const datedBack = new Map();
+    // Their whole text too: the names such a portrait uses are read from what is sent of it in the current period.
+    const datedText = new Map();
     const basic = new Map();
     const identities = new Set(IDENTITY_SECRETS.flatMap(([names]) => names));
     // Nearly no line names one of them: a quick look first, and the full reading of names only where it does.
@@ -604,6 +612,8 @@ export function addRecordInfo(index, entries) {
         if (!rule || rule.comment !== e.comment) continue;
         const text = String(e.content ?? '');
         if (rule.kind !== 'r') named.set(e.uid, new Set(findMentions(index, text).map(norm)));
+        const dated = e.extensions?.mha_router?.dated === true && /MHA-\d\d/.test(text);
+        if (dated && rule.kind !== 'r') datedText.set(e.uid, text);
         // Portraits that open with the person's basic lines: what a card for someone only talked about is made of.
         // Line by line, with the second names each line uses, so that a card can be measured before it is cut.
         if (rule.kind === 'p' && text.includes(`[${CARD_SECTION}]`)) {
@@ -620,6 +630,7 @@ export function addRecordInfo(index, entries) {
         const { head, sections } = splitRecord(text);
         const back = sections.find(s => s.heading === BACKSTORY);
         if (back) backstory.set(e.uid, back.body.length);
+        if (back && dated && /MHA-\d\d/.test(back.body)) datedBack.set(e.uid, back.body);
         // A long record: a dossier, or a portrait that belongs to no era of its own.
         const isLong = rule.kind === 'r' ? !!rule.person : rule.kind === 'p' && rule.def === 0n;
         if (!isLong) continue;
@@ -637,7 +648,7 @@ export function addRecordInfo(index, entries) {
         for (const e of index.byName.get(norm(name)) ?? []) for (const n of e.names) secrets.set(norm(n), { from, own: false });
     }
     for (const [names, from] of IDENTITY_SECRETS) for (const n of names) secrets.set(n, { from, own: true });
-    index.records = { long, named, backstory, secrets, basic };
+    index.records = { long, named, backstory, datedBack, datedText, namedAt: new Map(), secrets, basic };
     return index.records;
 }
 
@@ -1074,6 +1085,17 @@ export function selectCharacters(index, state, settings = {}) {
     const records = index.records;
     if (records && (cfg.backstory || cfg.mannerWhenThin)) {
         const period = periodOf(state.era);
+        // A portrait written for several periods goes out without its lines dated later than now (index.js hides
+        // them with the same call). What such a line says, and whom it names, the bot has not been told yet.
+        const sendPeriod = cfg.hideLater === false ? null : periodNumber(state.era);
+        const namesSent = uid => {
+            const whole = sendPeriod === null ? undefined : records.datedText?.get(uid);
+            if (whole === undefined) return records.named.get(uid) ?? [];
+            const key = `${uid}|${sendPeriod}`;
+            let names = records.namedAt.get(key);
+            if (!names) records.namedAt.set(key, names = new Set(findMentions(index, hideLaterLines(whole, sendPeriod).text).map(norm)));
+            return names;
+        };
         const exchange = `${state.userText ?? ''}\n${state.botText ?? ''}`;
         // A scene about the past stays one for a while, though not every message of it says "remember". The past
         // is in play when the newest exchange has such a word, or the messages being read (the newest and the
@@ -1134,11 +1156,11 @@ export function selectCharacters(index, state, settings = {}) {
             const long = [...new Set(candidates)].filter(e => records.long.has(e.uid) && !picked.has(e.uid));
             if (!long.length) continue;
             // Known this turn: the name the person is in the scene under, the names in the titles of the entries
-            // chosen for them, and every name those entries use in their text.
+            // chosen for them, and every name those entries use in their text as it is sent.
             const known = new Set(person.names.map(norm));
             for (const p of own) {
                 for (const part of String(p.title).split(/\s+[—–]\s+/)[0].split(/\s*\/\s*/)) known.add(norm(part));
-                for (const n of records.named.get(p.uid) ?? []) known.add(n);
+                for (const n of namesSent(p.uid)) known.add(n);
             }
             const sceneNames = [...new Set(person.names.map(norm))];
             const aliases = new Set([...person.aliases, ...names.map(norm)]);
@@ -1169,7 +1191,13 @@ export function selectCharacters(index, state, settings = {}) {
             const best = headings => long.map(e => measure(e, headings)).sort((a, b) => b.chars - a.chars || a.entry.uid - b.entry.uid)[0];
 
             if (pastInPlay && named !== null && backstories < BACKSTORY_PEOPLE) {
-                const have = own.reduce((sum, p) => sum + (p.cut ? 0 : records.backstory.get(p.uid) ?? 0), 0);
+                // What the person's entries already tell of the past, as it is sent: a line of a dated portrait
+                // that is still hidden in this period tells nothing yet.
+                const backOf = uid => {
+                    const body = sendPeriod === null ? undefined : records.datedBack?.get(uid);
+                    return body === undefined ? records.backstory.get(uid) ?? 0 : hideLaterLines(body, sendPeriod).text.length;
+                };
+                const have = own.reduce((sum, p) => sum + (p.cut ? 0 : backOf(p.uid)), 0);
                 const found = best([BACKSTORY]);
                 if (found.chars >= BACKSTORY_MIN && found.chars >= have + BACKSTORY_GAIN && found.chars >= have * 1.5) {
                     backstories++;
@@ -1178,7 +1206,10 @@ export function selectCharacters(index, state, settings = {}) {
                     result.sections.push({ label: row.label, uid: found.entry.uid, title: found.entry.comment, what: 'backstory', chars: 0, held: [...found.sealed] });
                 }
             }
-            const loaded = own.filter(p => !p.cut).reduce((sum, p) => sum + p.chars, 0);
+            // Facts added to a portrait afterwards say who the person is and whom they know, not how they speak
+            // and carry themself. They are left out of the count, so a short portrait that gained facts is topped
+            // up exactly as it was before.
+            const loaded = own.filter(p => !p.cut).reduce((sum, p) => sum + p.chars - (index.byUid.get(p.uid)?.added ?? 0), 0);
             if (cfg.mannerWhenThin && loaded < THIN_CHARS && thinPeople < MANNER_PEOPLE) {
                 const found = best(MANNER_SECTIONS);
                 // One section after another, in the order above, until the person has about enough.

@@ -106,6 +106,8 @@ export function charactersFactsFromEntries(entries) {
         };
         if (r.code) fact.d = String(r.code);
         if (r.group) fact.g = String(r.group);
+        // How much of a portrait is facts added to it afterwards (see "Portraits written for several periods").
+        if (Number(r.added) > 0) fact.a = Number(r.added);
         out.push(fact);
     }
     return { version: 1, source: 'rules stored on the entries', eras: [...ERAS], groups: {}, entries: out };
