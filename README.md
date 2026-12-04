@@ -246,8 +246,9 @@ and on the next turn the router loads that scene.
   the matches by wording, and the lead above is shown with it first. The scene still has to pass on the whole
   conversation as any neighbouring scene must. In the test chats this happened on 2 of about 1,700 turns.
 - **A time skip.** The same lead is shown from anywhere in an era when your message asks for a skip of a week
-  or more ("2 MONTHS LATER", "three weeks later", "a month passes", "Timeskip two weeks."), or when the last
-  reply moved the HUD date four weeks or more and kept the era. It lists the current era and the two after it,
+  or more ("2 MONTHS LATER", "three weeks later", "a month passes", "Timeskip two weeks."), or says time has
+  passed without saying how much ("MUCH LATER", "Some time passes.", "A lot more time passed"; "a bit later" and
+  "a while later" do not count), or when the last reply moved the HUD date four weeks or more and kept the era. It lists the current era and the two after it,
   with roughly when each falls, and leaves the decision to the bot:
 
   ```

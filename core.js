@@ -676,6 +676,12 @@ const SKIP_COUNT = Object.freeze({ a: 1, an: 1, one: 1, two: 2, three: 3, four: 
 const SKIP_UNIT = Object.freeze({ day: 1, week: 7, month: 30, year: 365 });
 const RE_SKIP_SPAN = new RegExp(String.raw`(?:\b(${SKIP_NUMBER})\s+)?\b(day|week|month|year)(s?)\s+(?:later|pass(?:es|ed)?|go(?:es)?\s+by|went\s+by|ha(?:ve|s)\s+passed)\b`, 'i');
 const RE_SKIP_COMMAND = new RegExp(String.raw`\b(?:time[\s-]?skip|skip\s+(?:ahead|forward)|fast[\s-]?forward)\b(?:[^.\n]{0,40}?\b(${SKIP_NUMBER})\s+(day|week|month|year)s?\b)?`, 'i');
+/**
+ * Time passing with no length given: "MUCH LATER", "Some time passes.", "A lot more time passed". On the real chats
+ * the bot's clock moved a week or more after 7 of the 9 such messages that had a dated HUD on both sides. "A bit
+ * later", "a while later" and a bare "later" are left out: they are usually hours.
+ */
+const RE_SKIP_VAGUE = new RegExp(String.raw`\b(?:much|long|(?:a\s+)?(?:long|good)\s+(?:while|time)|some\s+time|quite\s+(?:a\s+while|some\s+time))\s+later\b|\btime\s+(?:passes|passed|goes\s+by|went\s+by|flies|flew)\b|\b(?:a\s+lot\s+(?:of\s+|more\s+)?|lots\s+(?:of\s+|more\s+)?|much\s+(?:more\s+)?)time\s+(?:passes|passed|goes\s+by|went\s+by|has\s+passed|had\s+passed)\b`, 'i');
 /** A skip shorter than this stays inside its period and needs no hint. */
 const SKIP_MIN_DAYS = 7;
 /** The clock has to move this far between two replies to count as a skip the bot made. */
@@ -690,7 +696,7 @@ function skipDays(number, unit, plural) {
 
 /**
  * A time skip that can carry the story out of its period: asked for in the player's newest message ("2 MONTHS
- * LATER", "Timeskip three weeks."), or made by the bot's last reply, whose HUD date jumped while the era stayed.
+ * LATER", "Timeskip three weeks.", or with no length, "MUCH LATER"), or made by the bot's last reply, whose HUD date jumped while the era stayed.
  * @param {ReturnType<typeof readState>} state
  * @param {string|null} era The era in use
  * @returns {{source: 'message'|'clock', days: number|null, from?: string, to?: string}|null}
@@ -705,6 +711,8 @@ export function readSkip(state, era) {
         const days = span ? skipDays(span[1], span[2], !!span[3]) : (command[2] ? skipDays(command[1], command[2], false) : null);
         return days === null || days >= SKIP_MIN_DAYS ? { source: 'message', days } : null;
     }
+    // Its length unknown, the skip is offered as one: the bot is told to keep the period if the story is still in it.
+    if (RE_SKIP_VAGUE.test(text)) return { source: 'message', days: null };
     const before = dayOfYear(state.prevTime), now = dayOfYear(state.time);
     if (before !== null && now !== null && state.prevEra && state.prevEra === era) {
         const days = (now - before + 365) % 365;
