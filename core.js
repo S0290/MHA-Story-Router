@@ -1262,6 +1262,8 @@ const SAID_WORDS = 3;
 const PLAYED_SHOWN = 8;
 /** How many scenes of the following era the menu lists while an era is ending. */
 const NEXT_ERA_SCENES = 4;
+/** How far into the following era a scene may lie and still be offered by wording while this era runs out. */
+const NEXT_ERA_EARLY = 10;
 
 /**
  * The era the story moves on to. The main story and Vigilantes each run in order; a film or a flashback returns
@@ -1324,9 +1326,14 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
     // The next era's scenes that fit what is going on now, then the scene it opens with. A scene the player's
     // message points to comes first.
     const scenes = first && byMatch ? [{ doc: first, opening: false }] : [];
+    // An era that is running out leads into where the next one opens: that scene comes first, so the example in
+    // the menu names it, and the matches by wording follow it.
+    if (!skip && !byMatch) scenes.push({ doc: nextIndex.ordered[0], opening: true });
     for (const s of rankScenes(index, nextEra, state, { ...cfg, neighbourEras: false })) {
         if (scenes.length >= NEXT_ERA_SCENES - 1) break;
         if (s.doc.recap || (s.names < 1 && s.line < 0.5) || scenes.some(x => x.doc === s.doc)) continue;
+        // Near the end of an era only the first scenes of the next one are on the way; a match deep inside it is not.
+        if (!skip && !byMatch && nextIndex.ordered.indexOf(s.doc) >= NEXT_ERA_EARLY) continue;
         scenes.push({ doc: s.doc, opening: false });
     }
     for (const doc of nextIndex.ordered) {

@@ -201,15 +201,18 @@ and on the next turn the router loads that scene.
 
   ```
   10.01 is the last scene of MHA-17. After it the story continues in MHA-18 (Spring mobilization at Gunga and Jaku), whose scenes have their own codes.
-  When your reply plays one of the MHA-18 scenes below, or the story has otherwise left MHA-17 behind, change the period in that same reply: write MHA-18 in place of MHA-17 in the HUD's Scene line and in the comment, with the new scene's code, for example: <!-- MHA_CURRENT MHA-18 | Scene=03.01; {assignments}; Cast: {names} -->
+  When your reply plays one of the MHA-18 scenes below, or the story has otherwise left MHA-17 behind, change the period in that same reply: write MHA-18 in place of MHA-17 in the HUD's Scene line and in the comment, with the new scene's code, for example: <!-- MHA_CURRENT MHA-18 | Scene=01.02; {assignments}; Cast: {names} -->
   Until then keep MHA-17.
-  In MHA-18: 03.01 Cementoss opens the front of Gunga Mountain Villa (chapter 03: Gunga's entrances and the forest reserve)
-  In MHA-18: 04.07 Upstairs at Gunga, Jin gets a second chance (chapter 04: Hawks and Jin, the last Double and a second chance)
   MHA-18 opens with: 01.02 Raid assignments at Jaku and Gunga (chapter 01: The assignments and the streets left behind)
+  In MHA-18: 01.04 Spring-break students discover they have all been called out on the same day
+  In MHA-18: 01.06 The two team leaders are given separate targets
   ```
 
-  It lists up to three scenes of the following era that fit the conversation and the scene that era opens with
-  (about 250 tokens while it shows). The main story and Vigilantes each run in order; nothing follows a film, a
+  It lists the scene the following era opens with first, so the example code is that scene, then up to two of its
+  first ten scenes that fit the conversation (about 250 tokens while it shows). A scene from deeper in the next era
+  is not offered here: a match by wording at this point is mostly the old era's own ending, and before 1.25.3 it
+  could put a mid-era code such as the Nomu fight in the example. After a time skip the lead lists the scenes that
+  fit first, as before. The main story and Vigilantes each run in order; nothing follows a film, a
   flashback or the last era. The status panel says "MHA-17 is ending" while this is shown. The bot still decides
   when to switch. To switch yourself at any time, write `Set stage MHA-18.` in your message: the router reads
   that on the same turn.
