@@ -24,7 +24,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.25.4';
+const VERSION = '1.25.5';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -759,6 +759,10 @@ const PANEL_HTML = `
         <input id="mha_router_tracker" type="checkbox">
         <span>Count people a scene tracker places in the scene</span>
       </label>
+      <label class="checkbox_label" for="mha_router_creatures" title="The bot keeps the Cast line and the tracker for people, so Nomu and High-Ends fighting in a scene are never listed there. With this on, a creature page (Nomu, High-End Nomu, the Monster Cat) loads when the bot's latest reply or the HUD's Scene line names it. These pages are short, about 100 to 250 tokens.">
+        <input id="mha_router_creatures" type="checkbox">
+        <span>Count creatures the bot's reply names (Nomu, High-Ends)</span>
+      </label>
       <label class="checkbox_label" for="mha_router_backstory" title="Most people have a long record in the book that never loads: 5,000 to 15,000 tokens telling their whole life. When your message or the bot's last reply turns to the past (remember, years ago, as a child, came back…), or the last few messages do so twice, each person in the scene whom they name gets the Backstory section of that record, for up to three people per turn, about 200 to 800 tokens each. It stops before the period being played, and before anything that would give away who someone really is or a tie to All For One, unless this period's entries or your facts for the story (/mha-fact) have already brought that up.">
         <input id="mha_router_backstory" type="checkbox">
         <span>Add a person's backstory when the scene turns to their past</span>
@@ -1111,6 +1115,7 @@ function bindPanel() {
     $('#mha_router_elsewhere').prop('checked', cfg.markElsewhere).on('change', function () { cfg.markElsewhere = this.checked; save(); rescan(); });
     $('#mha_router_disclosures').prop('checked', cfg.disclosures).on('change', function () { cfg.disclosures = this.checked; save(); rescan(); });
     $('#mha_router_tracker').prop('checked', cfg.trackerPresence).on('change', function () { cfg.trackerPresence = this.checked; save(); rescan(); });
+    $('#mha_router_creatures').prop('checked', cfg.creaturesPresent).on('change', function () { cfg.creaturesPresent = this.checked; save(); rescan(); });
     $('#mha_router_ahead_chapters').val(cfg.aheadChapters).on('change', function () { cfg.aheadChapters = clamp(this.value, 0, 20, DEFAULT_SETTINGS.aheadChapters); this.value = cfg.aheadChapters; save(); rescan(); });
     $('#mha_router_notify').prop('checked', cfg.notify).on('change', function () { cfg.notify = this.checked; save(); });
     $('#mha_router_chars').prop('checked', cfg.routeCharacters).on('change', function () { cfg.routeCharacters = this.checked; save(); rescan(); });

@@ -6,8 +6,8 @@
  * extracted once by running each entry's own keys against synthetic scenes. This module applies them:
  *
  *   - someone in the scene (in the bot's Cast line, named in the player's newest message, or tracked with a
- *     state code and named in the bot's latest reply) gets the portraits meant for the current era and exactly
- *     one progression state;
+ *     state code and named in the bot's latest reply; a creature named in that reply) gets the portraits meant for
+ *     the current era and exactly one progression state;
  *   - someone only talked about gets their short "when mentioned" entry, if they have one;
  *   - everyone else gets nothing.
  *
@@ -29,6 +29,9 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     // A scene tracker in the bot's replies (see readTracker in core.js) places people the Cast line leaves out.
     // With this on they count as present and get their entries.
     trackerPresence: true,
+    // Creatures (Nomu, High-Ends, the Monster Cat) never go in the Cast line, which the bot keeps for people. With
+    // this on, one named in the bot's latest reply or in the HUD's Scene line is in the scene and gets its page.
+    creaturesPresent: true,
     maxMentions: 0,
     // State menu: the bot is shown the states each person in the scene can move to, so it can advance them.
     stateMenu: true,
@@ -101,6 +104,12 @@ const NOT_A_MENTION = new Set(['all', 'one', 'the', 'man', 'kid', 'boy', 'girl',
  * "Curious’s voice" and "with Curious in the alley" still are.
  */
 const ALSO_A_WORD = new Set(['curious']);
+/**
+ * Names of more than one word that are also an ordinary adjective, and so count only when written with a capital:
+ * the High-Ends against "high-end prosthetic legs" and "a high-end fashion house". A longer name holding one is
+ * read as usual ("high-end Nomu" is High-End Nomu).
+ */
+const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends']);
 const opensSentence = (text, at) => /(?:^|[.!?:;"“”`*(\n—–]|\.\.\.)\s*$/.test(text.slice(Math.max(0, at - 6), at));
 const goesOnAsAWord = (text, end) => /^(?:[,.!?;:~-]|\s+and\b)/.test(text.slice(end, end + 5));
 
@@ -289,7 +298,17 @@ export function buildCharacterIndex(facts, options = {}) {
     const periodEra = new Map();
     facts.eras.forEach((era, i) => { const main = /^MHA-(\d\d)$/.exec(era); if (main) periodEra.set(Number(main[1]), i); });
 
-    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra };
+    // Creatures: the names of the book's "Creature — …" pages (Nomu, High-End Nomu, the Monster Cat), and of the
+    // other pages that answer to one of those names ("High-End Nomu — recognition before the laboratory
+    // outcomes"). The word "Creature" itself, which those pages also answer to, is not one.
+    const creatureNames = new Set();
+    for (const e of entries) {
+        if (!routable.has(e.uid) || !/^Creature\s+[—–]/.test(e.comment)) continue;
+        for (const n of e.names) if (norm(n) !== 'creature') creatureNames.add(norm(n));
+    }
+    for (const key of [...creatureNames]) for (const e of byName.get(key) ?? []) for (const n of e.names) if (norm(n) !== 'creature') creatureNames.add(norm(n));
+
+    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames };
 }
 
 /**
@@ -389,6 +408,7 @@ export function findMentions(index, text) {
         while ((m = re.exec(text)) !== null) {
             const key = norm(m[0]);
             if (!index.byName.has(key)) continue;
+            if (CAPITALS_ONLY.has(key) && !/^[A-Z]/.test(m[0])) continue;
             const end = m.index + m[0].length;
             if (long) spans.push({ from: m.index, to: end, key });
             else if (!index.insideToo && spans.some(s => m.index >= s.from && end <= s.to && !samePerson(key, s.key))) continue;
@@ -904,6 +924,13 @@ export function selectCharacters(index, state, settings = {}) {
     // A scene tracker lists everyone physically there, where the Cast line stops at about six. They come after the
     // people above, so a limit on people per turn keeps the Cast first.
     if (cfg.trackerPresence) for (const name of state.trackerPresent ?? []) addPerson(name, 'placed in the scene by the tracker');
+    // Creatures never go in the Cast line or the tracker, which the bot keeps for people: the High-Ends fought
+    // through twenty replies in the Jaku laboratory without once being listed. One named in the latest reply, or
+    // in the HUD's Scene line, is in the scene.
+    if (cfg.creaturesPresent && index.creatureNames?.size) {
+        for (const name of findMentions(index, state.botText ?? '')) if (index.creatureNames.has(norm(name))) addPerson(name, 'a creature named in the latest reply');
+        for (const name of findSceneLineMentions(index, state.beat)) if (index.creatureNames.has(norm(name))) addPerson(name, 'a creature named in the Scene line');
+    }
 
     // ---- a stand-in state -----------------------------------------------------------------------------------------
     // A state loads when the bot writes a code for the person or the book has a default for the era. For the

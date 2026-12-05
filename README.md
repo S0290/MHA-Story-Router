@@ -522,6 +522,16 @@ were named in the bot's latest reply, so it is not listing people long gone. Swi
 ("Count people a scene tracker places in the scene") to go back to the Cast line. In a chat without such a
 block it does nothing. The tracker is read either way to tell which scenes take place elsewhere (see above).
 
+### Creatures
+
+The bot keeps the Cast line for people, so a Nomu, a High-End or the Monster Cat never gets there, and a scene
+tracker leaves them out as well. A creature page (one whose title starts "Creature —", and the pages that share
+its names) therefore counts as present when the bot's latest reply or the HUD's Scene line names it: "the
+High-End lands on the roof" loads the High-End page of the current period, while "high-end" written small, as in
+"high-end prosthetic legs", is not a name at all. Only creature pages work this way; a person named in the reply
+but left out of the Cast line is still only talked about. Switch it off in the panel ("Count creatures the bot's
+reply names") to go back to the Cast line alone.
+
 ### Portraits written for several periods
 
 A person's portrait for the school years loads from the entrance exam to the war. Whatever it says about a
