@@ -42,9 +42,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     // A story of its own names no scenes, so the chapter guard has nothing to go by. With this on its place in
     // the period is then taken from the scene that matches the moment best, not from the period's first chapter.
     guardFromMatch: true,
-    // A story that followed the book and then left the chapter it was in names no scene for a while. With this on,
-    // once the last scene named lies near the end of its chapter, it is moved on to the later chapter the best
-    // matches agree on (see stalledAt).
+    // A story that followed the book and then left the chapter it was in answers the menu with Scene=none. With
+    // this on, once the last scene named lies near the end of its chapter, it is moved on to the later chapter the
+    // best matches agree on (see stalledAt).
     moveOnStall: true,
     // Scenes the bot has already named in this chat are not offered again, and the menu says what has been played.
     playedScenes: true,
@@ -1265,9 +1265,19 @@ const GUARD_OWN_AFTER = 2;
  * least one: after a chapter's last scene the menu already offers where the next chapter begins.
  */
 const STALL_END_ZONE = 4;
-/** Of the best matches, how many are compared and how many of them have to lie in the same chapter. */
-const STALL_TOP = 3;
-const STALL_AGREE = 2;
+/**
+ * Of the best matches, how many are compared and how many of them have to lie in the same chapter. Three of five
+ * rather than two of three: a word or two in the latest reply can put a scene from far ahead at the very top
+ * ("One For All" brought up "17.34 Hawks asks Endeavor what One For All means" at Jaku).
+ */
+const STALL_TOP = 5;
+const STALL_AGREE = 3;
+/**
+ * How many replies in a row have to answer Scene=none after the scene named near a chapter's end. One: the reply
+ * that leaves the chapter is often already playing a scene of the next one (at Jaku, Shigaraki calling Machia,
+ * 07.02), and the menu it was shown had only the old chapter's last beats on offer.
+ */
+const STALL_AFTER = 1;
 /** How many of a scene's distinctive words the player's newest message has to hit, a name among them, to point at it. */
 const SAID_WORDS = 3;
 /** How many scenes the menu's "already played" line names; earlier ones are counted. */
@@ -1365,20 +1375,21 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
 
 /**
  * The chapter a story has moved on to after leaving the one it was following, or 0. The bot named scenes of this
- * era, the last of them near the end of its chapter, then answered the menu with Scene=none reply after reply:
- * the story has gone somewhere the menu did not offer. In the real chats, when a story that had named no scene two
- * replies or more named one of the same era again, it was in another chapter 59 times in 66. Without this the menu kept offering the old chapter's last
- * beats, which no longer fit, strict matching after Scene=none loaded nothing, and the chapter guard held back the
- * chapter the story had reached. (When the last scene named closes its chapter, the menu already moves on to the
- * next one. On the real chats, moving such a story by its matches sent a camp raid that was just beginning to the
- * chapter where it ends.) Two of the three best matches that have not been played (in this era, at the
- * usual sensitivity) have to lie in the same chapter, and it has to be later than any chapter named.
+ * era, the last of them near the end of its chapter, then answered the menu with Scene=none: the story has gone
+ * somewhere the menu did not offer. In the real chats, when a story that had named no scene two replies or more
+ * named one of the same era again, it was in another chapter 59 times in 66. Without this the menu kept offering
+ * the old chapter's last beats, which no longer fit, strict matching after Scene=none loaded nothing, and the
+ * chapter guard held back the chapter the story had reached. (When the last scene named closes its chapter, the
+ * menu already moves on to the next one. On the real chats, moving such a story by its matches sent a camp raid
+ * that was just beginning to the chapter where it ends.) Three of the five best matches that have not been played
+ * (in this era, at the usual sensitivity) have to lie in the same chapter, and it has to be later than any chapter
+ * named.
  * @param {object[]} scored rankScenes at the usual sensitivity
  * @param {ReturnType<typeof readProgress>} progress
  * @returns {number}
  */
 function stalledAt(eraIndex, era, scored, progress) {
-    if (!progress?.named || (progress.streak ?? 0) < GUARD_OWN_AFTER) return 0;
+    if (!progress?.named || (progress.streak ?? 0) < STALL_AFTER) return 0;
     const last = eraIndex.byCode.get(progress.latest);
     if (!last) return 0;
     // (A recap has no place in the order.)
@@ -1550,7 +1561,7 @@ export function select(index, state, settings = {}, prefs = {}) {
     // story has left the chapter it was following (see stalledAt): the scenes of the chapter it is in now are what
     // it needs, and the matches at the usual sensitivity are what tell which chapter that is.
     const calledOriginal = choice.status === 'none' && choice.age === 0;
-    const mayStall = cfg.sceneMenu && cfg.moveOnStall && !!eraIndex && !!prefs.progress?.named && (prefs.progress.streak ?? 0) >= GUARD_OWN_AFTER;
+    const mayStall = cfg.sceneMenu && cfg.moveOnStall && !!eraIndex && !!prefs.progress?.named && (prefs.progress.streak ?? 0) >= STALL_AFTER;
     const usual = mayStall || !calledOriginal ? rankScenes(index, era, state, cfg) : null;
     const moved = mayStall ? stalledAt(eraIndex, era, usual, prefs.progress) : 0;
     const strict = calledOriginal && !moved;
