@@ -91,7 +91,18 @@ const STATE_FROM = Object.freeze({
 
 /** Ordinary words that also appear as a name or alias; never treated as a mention on their own. */
 const NOT_A_MENTION = new Set(['all', 'one', 'the', 'man', 'kid', 'boy', 'girl', 'big', 'sis', 'second', 'third', 'first',
-    'doctor', 'native', 'manual', 'gentle', 'father', 'mother', 'chief', 'principal', 'leader', 'boss', 'master', 'king', 'child']);
+    'doctor', 'native', 'manual', 'gentle', 'father', 'mother', 'chief', 'principal', 'leader', 'boss', 'master', 'king', 'child',
+    // Yo Shindo's hero name; in the chats nearly always "the Grand Commander" or "the Subterranean Grand Assembly".
+    'grand']);
+/**
+ * Names that are also an ordinary word at the start of a sentence: Chitose Kizuki's codename Curious against
+ * "Curious, she leans in" or "Mood: Curious and casual". Such a name is not a mention where it opens a sentence and
+ * is followed by a punctuation mark, a hyphen or "and" ("Curious-curious~"); "Curious requests an interview",
+ * "Curious’s voice" and "with Curious in the alley" still are.
+ */
+const ALSO_A_WORD = new Set(['curious']);
+const opensSentence = (text, at) => /(?:^|[.!?:;"“”`*(\n—–]|\.\.\.)\s*$/.test(text.slice(Math.max(0, at - 6), at));
+const goesOnAsAWord = (text, end) => /^(?:[,.!?;:~-]|\s+and\b)/.test(text.slice(end, end + 5));
 
 /** Where a film sits in the main story, as in the world book. */
 const FILM_PERIOD = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 15, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
@@ -381,6 +392,7 @@ export function findMentions(index, text) {
             const end = m.index + m[0].length;
             if (long) spans.push({ from: m.index, to: end, key });
             else if (!index.insideToo && spans.some(s => m.index >= s.from && end <= s.to && !samePerson(key, s.key))) continue;
+            if (!long && ALSO_A_WORD.has(key) && opensSentence(text, m.index) && goesOnAsAWord(text, end)) continue;
             if (!seen.has(key)) {
                 seen.add(key);
                 found.push({ name: m[0], at: m.index });
@@ -390,6 +402,24 @@ export function findMentions(index, text) {
     collect(index.mentionMulti, true);
     collect(index.mentionSingle, false);
     return found.sort((a, b) => a.at - b.at).map(x => x.name);
+}
+
+/**
+ * Names of known characters in the HUD's Scene line (the part after the period and the chapter), in order.
+ *
+ * The bot often names someone there and nowhere else: "Chargebolt absorbs the Amplivolt discharge" while the
+ * prose only says "the electric commander". Each part between bars is read on its own. A part written in title
+ * case ("Midnight Spoils and Cold Scavengers", "Blueflame Wash in the East Wing") capitalises ordinary words, so
+ * there only names of more than one word count.
+ */
+export function findSceneLineMentions(index, line) {
+    const found = [];
+    for (const part of String(line ?? '').split('|')) {
+        const words = part.match(/[A-Za-z][A-Za-z'’-]{3,}/g) ?? [];
+        const titleCase = words.length >= 3 && words.every(w => /^[A-Z]/.test(w));
+        for (const name of findMentions(index, part)) if (!titleCase || /[\s-]/.test(name)) found.push(name);
+    }
+    return found;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1235,7 +1265,12 @@ export function selectCharacters(index, state, settings = {}) {
         // Everyone who got a short entry this turn, under every name they go by, and the names that found none.
         const talkedOf = new Set();
         const without = [];
-        for (const name of findMentions(index, state.recentText ?? '')) {
+        // Names in the HUD's Scene line first: it says what is happening now, and the bot often names someone
+        // there and nowhere else. They are talked about, not placed in the scene: the line also names people who
+        // are only heard or thought of ("All For One's voice halts the titan").
+        const sceneLine = findSceneLineMentions(index, state.beat);
+        const fromLine = name => sceneLine.some(n => norm(n) === norm(name));
+        for (const name of [...sceneLine, ...findMentions(index, state.recentText ?? '')]) {
             if (cfg.maxMentions > 0 && mentions >= cfg.maxMentions) break;
             if (claimed.has(norm(name))) continue;
             claimed.add(norm(name));
@@ -1248,7 +1283,7 @@ export function selectCharacters(index, state, settings = {}) {
             for (const e of theirs) for (const n of e.names) talkedOf.add(norm(n));
             if (picked.has(brief.uid)) continue;
             mentions++;
-            pick(brief, name, 'only mentioned');
+            pick(brief, name, fromLine(name) ? 'only mentioned (in the Scene line)' : 'only mentioned');
         }
         // Cards. The book's short entries cover only some periods and some of a person's names; whoever is
         // talked about and got none gets the basic-info lines of the portrait they would get if they were here:
@@ -1277,7 +1312,7 @@ export function selectCharacters(index, state, settings = {}) {
             for (const a of aliases) talkedOf.add(a);
             mentions++;
             picked.set(portrait.uid, {
-                uid: portrait.uid, title: portrait.comment, chars: info.head + Math.min(size, CARD_CHARS) + 60, person: name, reason: 'only mentioned (a card from the portrait)', kind: portrait.kind,
+                uid: portrait.uid, title: portrait.comment, chars: info.head + Math.min(size, CARD_CHARS) + 60, person: name, reason: `only mentioned${fromLine(name) ? ' in the Scene line' : ''} (a card from the portrait)`, kind: portrait.kind,
                 cut: { uid: portrait.uid, sections: [CARD_SECTION], period, sealed, whole: true, limit: CARD_CHARS, note: CARD_NOTE },
             });
             result.cards.push({ name, uid: portrait.uid, title: portrait.comment });

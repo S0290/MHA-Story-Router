@@ -475,6 +475,27 @@ Status: Acts on his own judgment. Quirk: Bloodcurdle.
 - In the test chats: a card on 785 of 1,600 turns, 1,384 in all, about 95 tokens on a typical such turn; averaged
   over every turn that is 64 tokens. Someone with no portrait that has such lines still gets nothing.
 
+**Named only in the Scene line.** The HUD's Scene line says what is happening now, and the bot sometimes names
+someone there and nowhere else: "Chargebolt absorbs the Amplivolt discharge", while the prose only says "the
+electric commander" and the Cast line leaves him out. The HUD is not part of the text read for names, so nothing
+about him was loaded, and without it the bot had no name to write. Names in the Scene line (the part after the
+period and the chapter) now count as talked about, the same as names in the prose: a short entry or a card, never
+the full portrait, because the line also names people who are only heard or thought of ("All For One's voice
+halts the titan"). They come before the names in the prose. A part of the line written in title case ("Midnight
+Spoils and Cold Scavengers") capitalises ordinary words, so there only names of more than one word count. The
+chapter title before it ("Endeavor Agency", "Vs. Hero Killer") is not read for names. The status marks these
+"only mentioned in the Scene line". In the test chats this loaded 24 people on 1,919 turns who had got nothing,
+Amplivolt among them, or a better card for someone found under another name ("Hero Killer", "black mist").
+
+"Grand" (Yo Shindo's hero name) is no longer found in running text: in the chats it was "the Grand Commander" or
+"the Subterranean Grand Assembly" nearly every time (291 of 292), which sent his card into the war at Gunga on 128
+turns. In the Cast line it still brings him, and "Yo Shindo" and "Shindo" are found as before.
+
+"Curious", Chitose Kizuki's codename, is also an ordinary word. Where it opens a sentence and goes on with a
+punctuation mark, a hyphen or "and" ("Curious, she leans in", "Mood: Curious and casual", "Curious-curious~") it is
+not taken for her; "Curious requests an interview" and "Curious’s voice" are. In the chats that told all 78 uses
+apart correctly. (The characters book answers to "Curious" from 2026-12-05; before that only to "MLA Curious".)
+
 **A short name inside a longer one.** Names are found in running text, and a short name used to be found inside
 another person's longer name as well: "Re-Destro" was also Destro, "Enji Todoroki" and "Fuyumi Todoroki" were
 also Shoto (who answers to "Todoroki"), "Yoichi Shigaraki" was also Tomura. Written in your own message, that put
