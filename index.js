@@ -24,7 +24,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.25.5';
+const VERSION = '1.25.6';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -725,6 +725,10 @@ const PANEL_HTML = `
         <input id="mha_router_guard_match" type="checkbox">
         <span>In a story of its own, take its place in the period from the best match</span>
       </label>
+      <label class="checkbox_label" for="mha_router_move_stall" title="A story can leave the chapter it was following: the bot names a scene near the end of a chapter, then answers Scene=none reply after reply. The menu kept offering that chapter's last beats, which no longer fit, and the chapter the story had walked into was held back. With this on, once two such replies come in a row and two of the three best matches lie in the same later chapter, the story counts as being in that chapter: its scenes can load, and the menu offers where that chapter begins.">
+        <input id="mha_router_move_stall" type="checkbox">
+        <span>Move a story on when it has left the chapter it was following</span>
+      </label>
       <small class="mha-router-hint">The furthest chapter the bot has named in this era counts as where the story is. Scenes found by wording from further on than the leeway below stay out, so the bot is not shown how an arc ends while it is beginning. Needs the scene menu.</small>
       <div class="mha-router-grid">
         <label for="mha_router_ahead_chapters">Chapters of leeway</label>
@@ -913,7 +917,8 @@ function renderChatControls() {
 function progressText(result) {
     const p = result.progress;
     if (!p) return '';
-    const where = p.named ? `the story has reached chapter ${p.chapter}`
+    const where = p.moved ? `the bot has named no scene for a while after one near the end of its chapter, and the best matches agree that the story has moved on to chapter ${p.chapter}`
+        : p.named ? `the story has reached chapter ${p.chapter}`
         : p.own ? `the bot names no scene in ${result.era} (a story of its own), so its place is taken from the best match of the moment (chapter ${p.chapter})`
         : `the bot has named no scene in ${result.era} yet, so the story counts as at its start (chapter ${p.chapter})`;
     const held = p.heldBack ? ` ${p.heldBack} ${p.heldBack === 1 ? 'scene' : 'scenes'} from later chapters held back.` : '';
@@ -1112,6 +1117,7 @@ function bindPanel() {
     $('#mha_router_skip_hint').prop('checked', cfg.skipHint).on('change', function () { cfg.skipHint = this.checked; save(); rescan(); });
     $('#mha_router_lead_match').prop('checked', cfg.leadOnMatch).on('change', function () { cfg.leadOnMatch = this.checked; save(); rescan(); });
     $('#mha_router_guard_match').prop('checked', cfg.guardFromMatch).on('change', function () { cfg.guardFromMatch = this.checked; save(); rescan(); });
+    $('#mha_router_move_stall').prop('checked', cfg.moveOnStall).on('change', function () { cfg.moveOnStall = this.checked; save(); rescan(); });
     $('#mha_router_elsewhere').prop('checked', cfg.markElsewhere).on('change', function () { cfg.markElsewhere = this.checked; save(); rescan(); });
     $('#mha_router_disclosures').prop('checked', cfg.disclosures).on('change', function () { cfg.disclosures = this.checked; save(); rescan(); });
     $('#mha_router_tracker').prop('checked', cfg.trackerPresence).on('change', function () { cfg.trackerPresence = this.checked; save(); rescan(); });

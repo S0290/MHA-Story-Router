@@ -42,6 +42,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
     // A story of its own names no scenes, so the chapter guard has nothing to go by. With this on its place in
     // the period is then taken from the scene that matches the moment best, not from the period's first chapter.
     guardFromMatch: true,
+    // A story that followed the book and then left the chapter it was in names no scene for a while. With this on,
+    // once the last scene named lies near the end of its chapter, it is moved on to the later chapter the best
+    // matches agree on (see stalledAt).
+    moveOnStall: true,
     // Scenes the bot has already named in this chat are not offered again, and the menu says what has been played.
     playedScenes: true,
 });
@@ -1256,6 +1260,14 @@ const ERA_END_ZONE = 3;
  * chapter guard then takes its place from the best match, and the menu may lead into the next era by a match.
  */
 const GUARD_OWN_AFTER = 2;
+/**
+ * A story can have left a chapter when the last scene it named there has no more than this many after it, and at
+ * least one: after a chapter's last scene the menu already offers where the next chapter begins.
+ */
+const STALL_END_ZONE = 4;
+/** Of the best matches, how many are compared and how many of them have to lie in the same chapter. */
+const STALL_TOP = 3;
+const STALL_AGREE = 2;
 /** How many of a scene's distinctive words the player's newest message has to hit, a name among them, to point at it. */
 const SAID_WORDS = 3;
 /** How many scenes the menu's "already played" line names; earlier ones are counted. */
@@ -1352,6 +1364,37 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
 }
 
 /**
+ * The chapter a story has moved on to after leaving the one it was following, or 0. The bot named scenes of this
+ * era, the last of them near the end of its chapter, then answered the menu with Scene=none reply after reply:
+ * the story has gone somewhere the menu did not offer. In the real chats, when a story that had named no scene two
+ * replies or more named one of the same era again, it was in another chapter 59 times in 66. Without this the menu kept offering the old chapter's last
+ * beats, which no longer fit, strict matching after Scene=none loaded nothing, and the chapter guard held back the
+ * chapter the story had reached. (When the last scene named closes its chapter, the menu already moves on to the
+ * next one. On the real chats, moving such a story by its matches sent a camp raid that was just beginning to the
+ * chapter where it ends.) Two of the three best matches that have not been played (in this era, at the
+ * usual sensitivity) have to lie in the same chapter, and it has to be later than any chapter named.
+ * @param {object[]} scored rankScenes at the usual sensitivity
+ * @param {ReturnType<typeof readProgress>} progress
+ * @returns {number}
+ */
+function stalledAt(eraIndex, era, scored, progress) {
+    if (!progress?.named || (progress.streak ?? 0) < GUARD_OWN_AFTER) return 0;
+    const last = eraIndex.byCode.get(progress.latest);
+    if (!last) return 0;
+    // (A recap has no place in the order.)
+    const chapter = eraIndex.ordered.filter(d => d.chapter === last.chapter);
+    const at = chapter.indexOf(last);
+    const left = chapter.length - 1 - at;
+    if (at < 0 || left < 1 || left > STALL_END_ZONE) return 0;
+    const played = new Set(progress.played ?? []);
+    const top = scored.filter(x => x.passes && !x.isNeighbour && !x.doc.recap && x.doc.era === era && !played.has(x.doc.code)).slice(0, STALL_TOP);
+    const count = new Map();
+    for (const x of top) count.set(x.doc.chapter, (count.get(x.doc.chapter) ?? 0) + 1);
+    const agreed = [...count].find(([, n]) => n >= STALL_AGREE)?.[0] ?? 0;
+    return agreed > (Number(progress.chapter) || 0) ? agreed : 0;
+}
+
+/**
  * Writes the scene menu the bot is shown.
  * @param {{era: string, current: object|null, next: object[], opening: object[], others: object[], ending?: object|null}} menu
  *   Entries with `code`, `title`, `chapterTitle`; `ending` as eraEnding returns it, with brief entries
@@ -1418,7 +1461,7 @@ export function formatMenu(menu) {
  * Chooses what the menu offers: the scene the bot last named, the beats that follow it in the book, and the
  * scenes of the era that best match the conversation.
  */
-function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null) {
+function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null, moved = 0) {
     const brief = doc => ({ uid: doc.uid, code: doc.code, title: doc.title, chapterTitle: doc.chapterTitle });
     const current = choice.status === 'chosen' ? choice.doc : null;
     // Scenes the bot has named earlier in this chat have been played. They are not offered again, the beats listed
@@ -1432,9 +1475,12 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
     const from = current ?? lastNamed;
     if (from) {
         listed.add(from.uid);
-        // A recap the bot named has no place in the order, so nothing follows it.
+        // A recap the bot named has no place in the order, so nothing follows it. A story that has left the
+        // chapter of the last scene named (see stalledAt) carries on where the chapter it has moved to begins.
         const at = eraIndex.ordered.indexOf(from);
-        for (const doc of at < 0 ? [] : eraIndex.ordered.slice(at + 1)) {
+        const after = moved && from === lastNamed ? eraIndex.ordered.filter(d => d.chapter === moved)
+            : at < 0 ? [] : eraIndex.ordered.slice(at + 1);
+        for (const doc of after) {
             if (next.length >= Math.max(0, cfg.menuNext)) break;
             if (played.has(doc.uid)) continue;
             next.push(doc);
@@ -1500,16 +1546,22 @@ export function select(index, state, settings = {}, prefs = {}) {
     // Scenes
     // The scene the bot named in its routing comment. It is loaded as it stands; wording decides the rest.
     const choice = cfg.sceneMenu ? resolveChoice(eraIndex, state.scene, era) : { status: 'off' };
-    // When the bot has just called the scene original, only a very clear wording match still gets in.
+    // When the bot has just called the scene original, only a very clear wording match still gets in. Not when the
+    // story has left the chapter it was following (see stalledAt): the scenes of the chapter it is in now are what
+    // it needs, and the matches at the usual sensitivity are what tell which chapter that is.
     const calledOriginal = choice.status === 'none' && choice.age === 0;
-    const matchCfg = calledOriginal ? { ...cfg, sensitivity: 'strict' } : cfg;
-    const matchLimits = calledOriginal ? SENSITIVITY.strict : limits;
-    const scored = rankScenes(index, era, state, matchCfg);
+    const mayStall = cfg.sceneMenu && cfg.moveOnStall && !!eraIndex && !!prefs.progress?.named && (prefs.progress.streak ?? 0) >= GUARD_OWN_AFTER;
+    const usual = mayStall || !calledOriginal ? rankScenes(index, era, state, cfg) : null;
+    const moved = mayStall ? stalledAt(eraIndex, era, usual, prefs.progress) : 0;
+    const strict = calledOriginal && !moved;
+    const matchCfg = strict ? { ...cfg, sensitivity: 'strict' } : cfg;
+    const matchLimits = strict ? SENSITIVITY.strict : limits;
+    const scored = strict ? rankScenes(index, era, state, matchCfg) : usual;
     result.considered = scored.considered;
 
     const anchor = choice.status === 'chosen' && choice.age <= CHOICE_MAX_AGE && cfg.maxScenes > 0 ? choice.doc : null;
     const anchorScore = anchor ? (scored.find(x => x.doc === anchor)?.combined ?? 0) : 0;
-    result.choice = { status: choice.status, raw: choice.raw ?? '', age: choice.age ?? 0, code: choice.doc?.code ?? null, title: choice.doc?.title ?? '', loaded: !!anchor, heldBack: 0 };
+    result.choice = { status: choice.status, raw: choice.raw ?? '', age: choice.age ?? 0, code: choice.doc?.code ?? null, title: choice.doc?.title ?? '', loaded: !!anchor, heldBack: 0, moved };
 
     // The bot's era label can lag or run ahead by one, so a neighbouring era's scene is allowed in,
     // but only when it clearly beats everything the labelled era has to offer.
@@ -1547,13 +1599,14 @@ export function select(index, state, settings = {}, prefs = {}) {
             ? (passing.find(x => !x.isNeighbour && !x.doc.recap && x.doc.era === era)?.doc.chapter ?? 0) : 0;
         // A chapter number the era does not have counts as the nearest one below it. Nothing named yet in this
         // era, and no place of its own, means the era has only just begun.
-        const reached = chapters.filter(c => c <= Math.max(named, own)).pop() ?? chapters[0] ?? 0;
+        // A story that has left the chapter it was following stands in the chapter it has moved to.
+        const reached = chapters.filter(c => c <= Math.max(named, own, moved)).pop() ?? chapters[0] ?? 0;
         const limit = reached + Math.max(0, Math.round(Number(cfg.aheadChapters)) || 0);
         // A recap counts as the era's last chapter wherever the book files it, and the HUD line does not let it
         // through early.
         const chapterOf = doc => (doc.recap ? Math.max(doc.chapter, eraIndex.lastChapter) : doc.chapter);
         const tooFar = x => !x.isNeighbour && (x.doc.recap || !x.viaLine) && x.doc.era === era && chapterOf(x.doc) > limit;
-        result.progress = { chapter: reached, limit, named: named > 0, own: own > 0, heldBack: passing.filter(tooFar).length };
+        result.progress = { chapter: reached, limit, named: named > 0, own: own > 0, heldBack: passing.filter(tooFar).length, ...(moved && reached === moved ? { moved: true } : {}) };
         passing = passing.filter(x => !tooFar(x));
     }
     const top = passing[0];
@@ -1621,7 +1674,7 @@ export function select(index, state, settings = {}, prefs = {}) {
         && [...chosen.values()].some(p => p.era === nextEra && /\(neighbouring era\)$/.test(p.reason));
     const first = pointed && chosen.has(pointed.doc.uid) ? pointed.doc : null;
     const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift, first) : null;
-    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null) : null;
+    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null, moved) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)
         .map(x => ({ uid: x.doc.uid, title: x.doc.title, era: x.doc.era, score: x.combined, coverage: x.coverage, hits: x.hits.map(label) }));

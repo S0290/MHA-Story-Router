@@ -166,6 +166,20 @@ and on the next turn the router loads that scene.
   that matches the moment best, with the same leeway past it. Once the bot names a scene of the era, the story
   stands where it named. In the test chats this applied on 10 of about 1,600 turns, where the guard had held
   back 26 scenes and now holds back 2.
+  A story can also leave the chapter it was following. In MHA-18 the bot named "02.30 The cracks cross from the
+  laboratory into whatever it touches", four scenes before the end of chapter 2, and the story went on to
+  Shigaraki rising in the ruins of Jaku (chapter 7). From there the bot answered `Scene=none` reply after reply:
+  the menu kept offering 02.31 to 02.33, which no longer fit, matching was strict after each `Scene=none`, so
+  nothing loaded, and the guard held chapter 7 back as too far ahead. Now, when the last scene named has one to
+  four scenes after it in its chapter, the bot has answered `Scene=none` two replies in a row, and two of the
+  three best matches that have not been played lie in the same later chapter, the story counts as being in that
+  chapter. Its scenes can load (matching is not strict on such a turn), scenes found by wording load up to one
+  chapter past it, and the menu's next scenes are the first ones of that chapter, still after the line with the
+  last scene named. After a chapter's last scene the menu already moves on to the next chapter, so nothing
+  changes there: in the test chats, moving such a story by its matches sent a camp raid that was just beginning
+  to the chapter where it ends. Over the 3,495 turns of the test chats this changed 16 turns, from three stalls
+  (one of them is in six copies of the same chat). In the two where the bot later named a scene, it was in the
+  chapter the story had been moved to; the Jaku chat ends before the bot names one.
   In a chat where the bot has never written a `Scene` field, the guard does nothing. In the test chat it kept out
   17 scenes from later chapters over 26 turns and changed nothing else.
   The world book's situation entries (notes about one particular moment) are held back the same way when the
@@ -785,6 +799,7 @@ before.
 | Menu position | How many messages from the end of the chat the note is placed (default 1: just before your newest message). |
 | Hold back scenes from chapters the story has not reached | The chapter guard (default on). Off returns to loading any scene of the era that matches by wording. |
 | In a story of its own, take its place in the period from the best match | On (default): after two replies in a row with `Scene=none`, the chapter guard counts from the scene that matches the moment best, not from the era's first chapter. Off: such a story counts as at the era's start until the bot names a scene. |
+| Move a story on when it has left the chapter it was following | On (default): see "The chapter guard" above. When the bot named a scene near the end of a chapter and then answered `Scene=none` two replies in a row, and two of the three best matches lie in the same later chapter, the story counts as being in that chapter and the menu offers where it begins. Off: the menu goes on offering the last beats of the old chapter. Needs the scene menu. |
 | Remember scenes already played | On (default): scenes the bot has named earlier in the chat are not offered again, and the menu says what has been played. Needs the scene menu. |
 | At a time skip, show the bot the periods that follow | On (default): see "A time skip" above. Needs the scene menu. |
 | In a story of its own, lead into the next period when its scenes match the moment | On (default): see "A story that walks into the next era" above. Needs the scene menu and "Allow a scene from the era just before or after". |
