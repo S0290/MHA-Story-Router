@@ -108,6 +108,9 @@ export function charactersFactsFromEntries(entries) {
         if (r.group) fact.g = String(r.group);
         // How much of a portrait is facts added to it afterwards (see "Portraits written for several periods").
         if (Number(r.added) > 0) fact.a = Number(r.added);
+        // Names of a kind ("High-End", "Nomu") that mean this one creature in the periods given (Hood in Fukuoka).
+        const standsFor = (Array.isArray(r.stands_for) ? r.stands_for : []).map(x => ({ n: list(x?.names), e: hex(x?.eras) })).filter(x => x.n.length && x.e !== '0');
+        if (standsFor.length) fact.f = standsFor;
         out.push(fact);
     }
     return { version: 1, source: 'rules stored on the entries', eras: [...ERAS], groups: {}, entries: out };

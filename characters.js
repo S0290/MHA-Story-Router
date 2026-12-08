@@ -136,6 +136,8 @@ export function buildCharacterIndex(facts, options = {}) {
         chars: f.s,
         // Of those characters, how many are facts added to the portrait afterwards (the rule's "added").
         added: f.a ?? 0,
+        // The rule's "stands_for": names of a kind that mean this one creature in the periods given.
+        standsFor: (f.f ?? []).map(x => ({ names: (x.n ?? []).map(norm), mask: BigInt('0x' + (x.e || '0')) })),
         def: BigInt('0x' + f.e),
         prim: BigInt('0x' + f.p),
         expl: BigInt('0x' + f.x),
@@ -308,7 +310,32 @@ export function buildCharacterIndex(facts, options = {}) {
     }
     for (const key of [...creatureNames]) for (const e of byName.get(key) ?? []) for (const n of e.names) if (norm(n) !== 'creature') creatureNames.add(norm(n));
 
-    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames };
+    // Each entry's title label, the part of the title in front of the dash ("Spinner" in "Spinner — spring field
+    // portrait"): the book files one person's entries under it. A few labels cover several beings ("Creature",
+    // "Water Hose"): there two portraits for the same periods share no name besides the label itself.
+    for (const e of entries) e.titleLabel = norm(String(e.comment ?? '').split(/\s+[—–]\s+/)[0]);
+    const sharedLabels = new Set();
+    const ownPortraits = new Map();
+    for (const e of entries) {
+        if (e.kind !== 'p' || e.group || e.def === 0n || !routable.has(e.uid) || !e.titleLabel) continue;
+        if (!ownPortraits.has(e.titleLabel)) ownPortraits.set(e.titleLabel, []);
+        ownPortraits.get(e.titleLabel).push(e);
+    }
+    for (const [label, list] of ownPortraits) {
+        const others = e => new Set(e.names.map(norm).filter(n => n !== label));
+        for (let i = 0; i < list.length && !sharedLabels.has(label); i++) {
+            for (let j = i + 1; j < list.length; j++) {
+                if ((list[i].def & list[j].def) === 0n) continue;
+                const a = others(list[i]);
+                if (![...others(list[j])].some(n => a.has(n))) { sharedLabels.add(label); break; }
+            }
+        }
+    }
+
+    // Portraits that one name of a kind stands for in some periods ("the High-End" in Fukuoka is Hood).
+    const standsFor = entries.filter(e => e.kind === 'p' && routable.has(e.uid) && e.standsFor?.length);
+
+    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, sharedLabels, standsFor };
 }
 
 /**
@@ -991,6 +1018,20 @@ export function selectCharacters(index, state, settings = {}) {
         // Portraits: the ones written for this era. If the keys never fire for this era, fall back to the
         // portrait whose own era list includes it, then to the nearest period.
         const portraits = all.filter(e => e.kind === 'p');
+        // The name the bot wrote may reach only part of a person: "Shuichi Iguchi" finds Spinner's first portrait,
+        // his states and the period's short notes, but not "Spinner — spring field portrait", which answers to
+        // "Spinner", "Iguchi" and "Shuichi" only. When the name finds no portrait of its own for this era (short
+        // notes aside, which a state replaces), the portraits filed under the same title label as the entries it
+        // does find, and answering to one of their names, are this person's too.
+        if (!portraits.some(e => !e.group && has(e.def, eraIdx))) {
+            const labels = new Set(all.map(e => e.titleLabel).filter(l => l && !index.sharedLabels?.has(l)));
+            const have = new Set(portraits);
+            for (const a of person.aliases) {
+                for (const e of index.byName.get(a) ?? []) {
+                    if (e.kind === 'p' && !have.has(e) && labels.has(e.titleLabel)) { have.add(e); portraits.push(e); }
+                }
+            }
+        }
         const live = portraits.filter(e => has(e.def, eraIdx));
         if (live.length) {
             for (const e of live.sort(byPriority)) pick(e, person.label, 'portrait for this era');
@@ -1010,6 +1051,12 @@ export function selectCharacters(index, state, settings = {}) {
                     pick(nearest, person.label, 'nearest later period (nothing earlier exists)');
                 }
             }
+        }
+        // Named only by its kind ("the High-End", "the Nomu"), a creature can be one particular creature in a period:
+        // in Fukuoka it is Hood. The book says so on that creature's portrait ("stands_for"), and the portrait comes
+        // along with the kind's own page.
+        for (const e of index.standsFor ?? []) {
+            if (e.standsFor.some(s => has(s.mask, eraIdx) && s.names.some(n => person.aliases.has(n)))) pick(e, person.label, `${e.comment.split(/\s+[—–]\s+/)[0]}, whom that name means in this period`);
         }
 
         // Progression state: the code the bot assigned wins; otherwise the default for this era. One per person.

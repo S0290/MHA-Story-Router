@@ -354,6 +354,17 @@ and group members are widened: joining whole people through any shared name was 
 meant for other moments of a life (Tenko as a child for Shigaraki). In the test chats a state was missing for
 this reason on 75 turns (Dabi 57, Endeavor 18); nothing that loaded before is lost.
 
+**The same for portraits (1.25.9).** A portrait written for later periods often answers to fewer names than the
+person's first one: "Spinner — spring field portrait" answers to "Spinner", "Iguchi" and "Shuichi", not to
+"Shuichi Iguchi", which is what the bot writes in its Cast line. Such a name found only the period's short notes,
+a state replaced those, and the person had no portrait at all; the same happened to "Izuku Midoriya", "Ochaco
+Uraraka", "Toshinori Yagi" and "Enji Todoroki" in their spring periods. When the name finds no portrait of its
+own for the current period (short notes aside), the portraits filed under the same title label as the entries it
+does find, and answering to one of their names, now count as the person's. A label that covers several beings
+("Creature", "Water Hose") is never used this way. In the test chats this changed 212 of 2,513 turns, every one a
+person getting the portrait of the current period: Ochaco's spring portrait in MHA-22 on 56 turns, Endeavor's
+MHA-18 portrait in place of his first-term one on 63, Stain and Nezu no longer given a later period's portrait.
+
 There is no limit on how many people this covers: a class of twenty in one room is twenty people with full
 entries. That is deliberate, so that nobody in a full room is left out, and it is expensive (see Limits). A limit
 can be set in the settings.
@@ -549,6 +560,10 @@ High-End lands on the roof" loads the High-End page of the current period, while
 "high-end prosthetic legs", is not a name at all. Only creature pages work this way; a person named in the reply
 but left out of the Cast line is still only talked about. Switch it off in the panel ("Count creatures the bot's
 reply names") to go back to the Cast line alone.
+
+A creature named only by its kind can be one particular creature in a period: the High-End Dabi sends into
+Fukuoka is Hood. A portrait can say so in its rule (`stands_for`, below); in those periods "the High-End" or "the
+Nomu" then brings that portrait along with the kind's own page (1.25.9). Hood's portrait does this for MHA-14.
 
 ### Portraits written for several periods
 
@@ -950,6 +965,9 @@ Characters book:
   current period are left out of what is sent
 - `added` — how many characters of a portrait are facts added to it afterwards; they are not counted when the
   extension decides whether little is loaded for the person
+- `stands_for` — optional, on a portrait: `[{ "eras": "MHA-14", "names": ["High-End", "Nomu"] }]`, names of a
+  kind that mean this one creature in those eras; someone in the scene called by one of them also gets this
+  portrait there
 
 ### Editing and adding entries
 
