@@ -832,6 +832,7 @@ before.
 | Quirk theory cards per turn | Upper limit on Quirk theory cards, counted apart from the rule cards (default 2). Zero switches them off. |
 | Load the page of your own organisation | On (default): the organisation named in the HUD's Affiliation line brings its page for the current period every turn, on top of the limit on named entries. |
 | Leave out lines dated later than the current period | In world entries and character portraits marked as dated, hides what carries a later period code until the story reaches it (default on). The status panel says how many lines were left out. |
+| Load what is chosen even past SillyTavern's lorebook budget | On (default). SillyTavern stops adding lorebook entries once its own budget is full (World Info settings, "Context %" of the context size) and leaves the rest out without saying so. With this on, every entry the extension chooses for a reply, and the pages a routed lorebook keeps always on by itself, are marked to load regardless of that budget, so long portraits and crowded scenes are not cut. Entries SillyTavern triggers by its own keywords still count against the budget. Switch it off to let SillyTavern's budget cut as before. |
 | Show what was picked on each reply | A small notice listing the chosen scenes and people. |
 
 Matching levels, measured on the story book (4,521 entries) and 52 turns from real play:
@@ -977,9 +978,11 @@ Characters book:
   to match: a story that leaves an era by a road the book does not describe gets none. If the bot does not
   change the code by itself, write `Set stage MHA-18.` (with the code you want) in your message.
 - With no limit on people, a full room is expensive. In the books this was tested with, each person in the scene
-  costs about 2,500 tokens per turn, so Class 1-A and its teacher in one room come to roughly 59,000 tokens where
-  an ordinary turn is about 17,000. SillyTavern's own World Info budget still applies and drops whatever does not
-  fit, so set it high enough for your largest scenes, or set "People per turn" to a number.
+  costs about 2,500 tokens per turn (a portrait written in full detail up to 7,000), so Class 1-A and its teacher
+  in one room come to roughly 59,000 tokens where an ordinary turn is about 17,000. Up to 1.25.7 SillyTavern's own
+  World Info budget dropped whatever did not fit, without a word. From 1.25.8 what the extension chooses loads
+  regardless (the setting "Load what is chosen even past SillyTavern's lorebook budget"), and the room it takes
+  comes out of the chat history instead: use a model with a large context, or set "People per turn" to a number.
 - "Elsewhere" is judged from names. A scene about unnamed people, or about someone the characters book does not
   know, is never marked, and a scene at the same named place is never marked even when it happens in another
   room. The page on who knows what is dated by hand in the extension for one version of the story book: if the

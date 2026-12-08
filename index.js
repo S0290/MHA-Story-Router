@@ -24,7 +24,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.25.7';
+const VERSION = '1.25.8';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -388,13 +388,16 @@ function preview() {
 }
 
 /** Marks a chosen entry as always on for this scan. Its regex keys are dropped so nothing evaluates or copies them. */
-function switchOn(entry) {
+function switchOn(entry, pastBudget = true) {
     entry.constant = true;
     entry.selective = false;
     entry.key = [];
     entry.keysecondary = [];
     entry.useProbability = false;
     entry.group = '';
+    // SillyTavern leaves out whatever comes after its lorebook budget is full, without a word. What was chosen for
+    // this reply is meant to load whole, so it is marked to load regardless of that budget.
+    if (pastBudget) entry.ignoreBudget = true;
 }
 
 /** Name of the scene menu among SillyTavern's extension prompts. */
@@ -498,6 +501,9 @@ function onEntriesLoaded(lists) {
     // lorebook itself stays as it is.
     const period = cfg.hideLater ? periodNumber(decision.state?.era) : null;
     const later = countLater(decision, cfg);
+    // A page a routed lorebook keeps always on by itself (its continuity page) is needed as much as what was chosen:
+    // once the chosen entries fill SillyTavern's budget, an unmarked always-on page would be the one left out.
+    const alwaysOn = e => { if (cfg.pastBudget !== false && e?.constant && !e.disable && (storyRouted.has(e.world) || tableKeep.has(e.world))) e.ignoreBudget = true; };
     for (const list of allLists) {
         let write = 0;
         for (let read = 0; read < list.length; read++) {
@@ -516,7 +522,7 @@ function onEntriesLoaded(lists) {
                     removed.story++;
                     continue;
                 }
-                switchOn(e);
+                switchOn(e, cfg.pastBudget !== false);
                 // These are SillyTavern's copies for this scan, so the lorebook itself stays as it is. The page on
                 // who knows what goes out cut to the secrets in play and to this period; a scene that takes place
                 // away from the current one gets a line saying so.
@@ -533,6 +539,7 @@ function onEntriesLoaded(lists) {
             const table = tableKeep.get(world);
             if (table) {
                 if (!table.covers(e)) {
+                    alwaysOn(e);
                     list[write++] = e; // no rule for it: keeps its own keys
                     continue;
                 }
@@ -554,7 +561,7 @@ function onEntriesLoaded(lists) {
                     e.content = text;
                     pick.chars = text.length;
                 }
-                switchOn(e);
+                switchOn(e, cfg.pastBudget !== false);
                 if (period !== null && e.extensions?.mha_router?.dated === true) {
                     const cut = hideLaterLines(e.content, period);
                     if (cut.hidden) {
@@ -565,6 +572,7 @@ function onEntriesLoaded(lists) {
                 list[write++] = e;
                 continue;
             }
+            alwaysOn(e);
             list[write++] = e;
         }
         list.length = write;
@@ -826,6 +834,10 @@ const PANEL_HTML = `
       <label class="checkbox_label" for="mha_router_hide_later" title="An entry written for several periods marks later developments with a period code, such as (MHA-22). With this on, those lines are left out until the story reaches that period. It applies to world entries and to character portraits whose rule says they are dated. The lorebook itself is not changed.">
         <input id="mha_router_hide_later" type="checkbox">
         <span>Leave out lines dated later than the current period</span>
+      </label>
+      <label class="checkbox_label" for="mha_router_past_budget" title="SillyTavern stops adding lorebook entries once its own budget is full (World Info settings, Context %), and leaves the rest out without saying so. With this on, every entry chosen here for a reply, and the pages a routed lorebook keeps always on by itself, are marked to load regardless of that budget, so long portraits and crowded scenes are not cut. Entries SillyTavern triggers by its own keywords still count against the budget.">
+        <input id="mha_router_past_budget" type="checkbox">
+        <span>Load what is chosen even past SillyTavern's lorebook budget</span>
       </label>
 
       <hr>
@@ -1145,6 +1157,7 @@ function bindPanel() {
     $('#mha_router_world_theory').val(cfg.maxTheory).on('change', function () { cfg.maxTheory = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxTheory); this.value = cfg.maxTheory; save(); rescan(); });
     $('#mha_router_own_org').prop('checked', cfg.ownOrganisation).on('change', function () { cfg.ownOrganisation = this.checked; save(); rescan(); });
     $('#mha_router_hide_later').prop('checked', cfg.hideLater).on('change', function () { cfg.hideLater = this.checked; save(); rescan(); });
+    $('#mha_router_past_budget').prop('checked', cfg.pastBudget).on('change', function () { cfg.pastBudget = this.checked; save(); rescan(); });
 
     $('#mha_router_facts').on('change', function () {
         const next = chatPrefs();

@@ -18,6 +18,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
     lookahead: 0,
     maxSceneChars: 9000,
     notify: false,
+    // SillyTavern stops adding lorebook entries once its own budget is full (World Info, "Context %") and says
+    // nothing. With this on, the entries chosen here are marked to load regardless, so a full scene is not cut.
+    pastBudget: true,
     // Scene menu: the bot is shown a short list of canon scenes and names the one in play in its routing comment.
     sceneMenu: true,
     menuNext: 3,
