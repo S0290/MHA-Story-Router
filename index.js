@@ -12,7 +12,7 @@
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
 import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
-import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, findMentions, normalizeName, addRecordInfo, addStartingStates, cutRecord } from './characters.js';
+import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, normalizeName, addRecordInfo, addStartingStates, cutRecord } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf, hideLaterLines, periodNumber } from './world.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 
@@ -24,7 +24,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.25.9';
+const VERSION = '1.25.10';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -221,6 +221,8 @@ function classify(world, entries) {
         // The entries are at hand here, so which dossiers repeat their person's page is read from the text itself.
         const facts = charactersFactsFromEntries(entries);
         facts.dossierKeepsPage = dossierPagesToKeep(entries);
+        // And what each standalone page tells besides, sent beside the dossier that takes its place.
+        facts.dossierPageExtras = dossierPageExtras(entries);
         Object.assign(info, { kind: 'characters', source: 'rules on the entries', index: buildCharacterIndex(facts) });
     } else if (hasEmbeddedRules(entries, 'world')) {
         Object.assign(info, { kind: 'world', source: 'rules on the entries', index: buildWorldIndex(worldFactsFromEntries(entries)) });
@@ -949,6 +951,7 @@ function endingText(result) {
 /** What the bot answered to the scene menu, and where that puts the story. */
 /** What of a long record goes out: "Backstory only, about 460 tokens". */
 function sectionsText(pick) {
+    if (pick.cut.besideDossier) return `only what the dossier does not tell, about ${Math.round(pick.chars / 4).toLocaleString("en-US")} tokens`;
     const names = pick.cut.sections.map(s => s.charAt(0) + s.slice(1).toLowerCase());
     return `${names.join(', ')} only, about ${Math.round(pick.chars / 4).toLocaleString('en-US')} tokens`;
 }

@@ -49,6 +49,9 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     // player asks for it (or with /mha-dossier) and for people in the scene once the story is over (MHA-23 and
     // MHA-24); 'always' sends it for everyone in the scene who has one; 'off' never sends any.
     dossiers: 'request',
+    // Where a dossier goes out in place of its person's standalone page, the lines of the page that the dossier
+    // does not repeat go out beside it (see dossierPageExtras).
+    pageBesideDossier: true,
     // Sections of a person's long record (see "Sections of the long records" below). The backstory, up to the
     // current period, when the scene turns to that person's past; and how the person speaks and carries
     // themself when little else is loaded for them.
@@ -335,7 +338,10 @@ export function buildCharacterIndex(facts, options = {}) {
     // Portraits that one name of a kind stands for in some periods ("the High-End" in Fukuoka is Hood).
     const standsFor = entries.filter(e => e.kind === 'p' && routable.has(e.uid) && e.standsFor?.length);
 
-    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, sharedLabels, standsFor };
+    // What each standalone page tells that its dossier does not (read from the text by dossierPageExtras).
+    const pageExtras = facts.dossierPageExtras instanceof Map ? facts.dossierPageExtras : new Map();
+
+    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, pageExtras, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, sharedLabels, standsFor };
 }
 
 /**
@@ -357,6 +363,62 @@ export function dossierPagesToKeep(entries) {
         if (!own.length || own.filter(s => inDossier.has(s)).length / own.length < 0.8) keep.push(dossier.uid);
     }
     return keep.sort((a, b) => a - b);
+}
+
+/** How the lines of a page that its dossier lacks are headed when they go out beside it. */
+const PAGE_EXTRA_NOTE = 'further detail, not told in the dossier';
+/** Fewer characters than this (spaces aside) of a page missing from its dossier are not worth sending. */
+const PAGE_EXTRA_MIN = 40;
+
+/**
+ * What a standalone page tells that its person's dossier does not. A dossier was written as the page plus the whole
+ * history, so it took the page's place; since then lines have been added to many pages (looks, spoken lines, later
+ * facts) that no dossier repeats. Where a dossier goes out in place of its page, these lines go out beside it, under
+ * the page's own headings.
+ * @param {{uid: number, comment: string, content: string}[]} entries The characters lorebook's entries
+ * @returns {Map<number, string>} uid of a page → the text to send: its lines that the dossier lacks. Pages that the
+ *   dossier repeats in full are not in it.
+ */
+export function dossierPageExtras(entries) {
+    const byTitle = new Map(entries.map(e => [e.comment, e]));
+    const clean = line => String(line).replace(/\s+/g, ' ').trim();
+    const extras = new Map();
+    for (const dossier of entries) {
+        const m = /^(.*?) — .*\bdossier$/i.exec(String(dossier.comment ?? ''));
+        const page = m ? byTitle.get(`${m[1].trim()} — standalone character`) : null;
+        if (!page) continue;
+        const told = String(dossier.content ?? '').replace(/\r\n/g, '\n');
+        const toldLines = new Set(told.split('\n').map(clean));
+        const toldText = clean(told);
+        const isNew = line => {
+            const c = clean(line);
+            return c.length > 0 && !/^-{3,}$/.test(c) && !toldLines.has(c) && !toldText.includes(c);
+        };
+        // A section's new lines, with a blank line kept where the page has one in front of a line.
+        const newLines = text => {
+            const lines = String(text).split('\n');
+            const out = [];
+            lines.forEach((line, i) => {
+                if (!isNew(line)) return;
+                if (out.length && i > 0 && !lines[i - 1].trim()) out.push('');
+                out.push(line.replace(/\s+$/, ''));
+            });
+            return out.join('\n');
+        };
+        const { head, sections } = splitRecord(String(page.content ?? '').replace(/\r\n/g, '\n'));
+        const headLines = head.split('\n');
+        const parts = [];
+        const headNew = newLines(headLines.slice(1).join('\n'));
+        if (headNew) parts.push(headNew);
+        for (const s of sections) {
+            const body = newLines(s.body);
+            if (body) parts.push(`---\n[${s.heading}]\n---\n${body}`);
+        }
+        if (parts.join('').replace(/\s+/g, '').length < PAGE_EXTRA_MIN) continue;
+        const title = headLines[0].trim() || page.comment;
+        extras.set(page.uid, `${title} (${PAGE_EXTRA_NOTE})\n\n${parts.join('\n\n')}`);
+    }
+    return extras;
 }
 
 /** The dossier of the person one of these names belongs to, or null. */
@@ -797,6 +859,8 @@ const sameState = (a, b) => (/^[A-Z]+\d+/.exec(String(a))?.[0] ?? a) === (/^[A-Z
  * @returns {string} Empty when nothing of those sections may go out
  */
 export function cutRecord(index, text, cut) {
+    // A standalone page beside its dossier: only the lines the dossier does not tell (see dossierPageExtras).
+    if (cut.besideDossier) return index.pageExtras?.get(cut.uid) ?? '';
     const { head, sections } = splitRecord(text);
     const rule = index.byUid.get(cut.uid);
     const own = rule ? ownNames(rule) : new Set();
@@ -1159,14 +1223,21 @@ export function selectCharacters(index, state, settings = {}) {
             const brief = all.filter(e => e.kind === 'm').sort(byPriority)[0];
             if (brief) pick(brief, person.label, 'short entry (no full portrait exists)');
         }
-        // The dossier, where one is due. It repeats the standalone page word for word, so it takes that page's place.
+        // The dossier, where one is due. It repeats most of the standalone page word for word, so it takes that page's
+        // place; what the page tells besides goes out with it, cut down to those lines.
         if (dossierMode !== 'off') {
             const dossier = findDossier(index, [...person.names, ...all.flatMap(e => e.names)]);
             const why = !dossier ? '' : askedUids.has(dossier.uid) ? 'dossier (asked for)'
                 : dossierMode === 'always' ? 'dossier (always on)'
                 : storyOver ? 'dossier (the story is over)' : '';
             if (why && !picked.has(dossier.uid)) {
-                if (dossier.replaces !== null) picked.delete(dossier.replaces);
+                const page = dossier.replaces !== null ? picked.get(dossier.replaces) : null;
+                const extra = page && !page.cut && cfg.pageBesideDossier !== false ? index.pageExtras?.get(page.uid) : undefined;
+                if (extra) {
+                    page.cut = { uid: page.uid, sections: [], besideDossier: true };
+                    page.chars = extra.length;
+                    page.reason = `${page.reason}, only what the dossier does not tell`;
+                } else if (dossier.replaces !== null) picked.delete(dossier.replaces);
                 pick(dossier, person.label, why);
                 result.dossiers.push({ uid: dossier.uid, label: person.label, chars: dossier.chars, asked: askedUids.has(dossier.uid) });
             }

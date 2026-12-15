@@ -695,9 +695,11 @@ the page. It is never chosen by era. It is sent:
 - **after `/mha-dossier <name>`**, with your next message, once.
 - **for people in the scene once the story is over** (MHA-23 and MHA-24), when nothing is left to give away.
 
-A dossier lasts for the reply it was asked for; the next turn is back to the page. Because it repeats the page
-word for word, it takes the page's place. For eight people the page is a different, shorter text, and there the
-page stays beside it. Four people with states (Overhaul, Stain, Magne, Knuckleduster) keep their portrait and
+A dossier lasts for the reply it was asked for; the next turn is back to the page. Because it repeats most of the
+page word for word, it takes the page's place. Lines added to a page after its dossier was written (looks, spoken
+lines, later facts) still go out: the page stays beside the dossier, cut down to the lines the dossier does not tell
+(1.25.10; the status shows it as "only what the dossier does not tell"). Where the page is a different, shorter text
+than the dossier, the whole page stays beside it. Four people with states (Overhaul, Stain, Magne, Knuckleduster) keep their portrait and
 state and get the dossier on top, which is 11,000 tokens or more.
 
 The setting "Dossiers" switches this off, or sends a dossier for everyone in the scene who has one ("Always").
