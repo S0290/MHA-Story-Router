@@ -485,7 +485,10 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         }
         if (current) {
             const cast = /Cast:\s*([^;>]*)/i.exec(current[2] ?? '');
-            if (cast) state.cast = cast[1].split(',').map(x => x.trim()).filter(Boolean);
+            // A note in brackets after a name says how the person is there ("Inko Midoriya (hallucination)", the
+            // scene menu allows it for visions and echoes). The name is what counts, and a comma inside the note
+            // must not split it into two names.
+            if (cast) state.cast = cast[1].replace(/\([^)]*\)?|\[[^\]]*\]?/g, '').split(',').map(x => x.trim()).filter(Boolean);
             // Progression states the bot has assigned, e.g. "Izuku Midoriya=S03" or "Chizome Akaguro / Stain=SN07".
             // The card asks for semicolons between them; in practice the bot also uses commas.
             const assigned = String(current[2] ?? '').split(/Cast:/i)[0];
@@ -1430,6 +1433,9 @@ export function formatMenu(menu) {
         `[Canon scene menu for ${menu.era}. This is routing data for you, not story text: never show or mention it.`,
         `In the MHA_CURRENT comment that ends your reply, write Scene={code} as the first item after the bar, for example: <!-- MHA_CURRENT ${menu.era} | Scene=${first.code}; {assignments}; Cast: {names} -->`,
         'The code belongs in that comment only: keep it out of the HUD\'s Scene line and out of the story.',
+        // Someone who appears only as a vision, hallucination or echo is left out of Cast, and then counts as
+        // merely talked about: a few lines of basic information instead of the portrait that says how they speak.
+        'Cast also names anyone who appears in the scene only as a vision, hallucination, dream or echo; a short note in brackets after the name may say so, for example Cast: {names}, {name} (hallucination).',
         'Use the code of the scene below that your reply plays out. When the reply moves on to another listed scene, use that one. When it is an original scene that none of them describes, write Scene=none.',
     ];
     if (menu.current) lines.push(`Current: ${menuLine(menu.current)}`);

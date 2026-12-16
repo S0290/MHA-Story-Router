@@ -130,6 +130,7 @@ prompt listing the canon scenes that could be in play:
 ```
 [Canon scene menu for MHA-18. This is routing data for you, not story text: never show or mention it.
 In the MHA_CURRENT comment that ends your reply, write Scene={code} as the first item after the bar, …
+Cast also names anyone who appears in the scene only as a vision, hallucination, dream or echo; …
 Current: 04.19 The first copies break under Hawks’s feathers (chapter 04: Hawks and Jin, the last Double and a second chance)
 Next: 04.20 Dabi’s outstretched hand gives Jin a way back to his friends
 Next: 04.21 Dabi knows the name Hawks gave up
@@ -343,6 +344,14 @@ tracked with a state code and named in the bot's latest reply. They get:
 - the portrait or portraits written for the current era. If the book has none for this era, the last earlier
   period, and a later one only when nothing earlier exists;
 - one progression state: the code the bot assigned (`Izuku Midoriya=S06`), otherwise the book's default for the era.
+
+**Visions and echoes (1.25.11).** Someone who appears only as a vision, a hallucination, a dream or the echo of a
+dead person was left out of the Cast line by the bot, so they counted as merely talked about: a few lines of basic
+information marked "not in the scene", nothing on how they speak. The scene menu now asks the bot to list such
+people in Cast too, with a short note in brackets if it likes (`Cast: Izuku Midoriya, Inko Midoriya
+(hallucination)`). The note is read past, commas included, and the person gets the portrait for the current era
+like anyone in the scene. On the reply where they first appear nothing has named them yet, unless your own message
+uses their name.
 
 **One person, two names.** The book files a person's states under one name, often the hero or villain name
 alone: all 44 of Endeavor's states answer to "Endeavor", while his portraits answer to "Enji Todoroki" as well.
