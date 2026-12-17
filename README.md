@@ -98,6 +98,33 @@ judged were marked, about one in fifty, on 41 turns (about 50 tokens each); half
 of theirs in the Cast line, and another 2,010 were on turns of older chats with nothing to judge by. The line is added
 to the copy that is sent; the lorebook is not changed. The status shows "(marked: elsewhere)".
 
+**The other fronts of a battle.** When an event is fought on several fronts at once, the book plays the front the
+player is on, and without help the others would wait for the player: at Deika, a player who goes with Toga would
+leave Spinner's fight with Trumpet's crowd and Dabi's duel with Geten standing still. From 1.26.0 the story book
+holds a timetable for each such event (U.S.J., Hosu, the forest camp, Kamino, the licence exam, the Hassaikai
+raid, the school festival, the Hood fight, Deika, the war at Gunga and Jaku, the final war, the films' climaxes
+and the quieter weeks where tracks really run side by side, such as the internship week). A timetable lines the
+fronts up step by step, with one line per front for each step: what is happening there at that moment, and, for
+fronts that can be seen or heard from far off, what someone elsewhere would notice. These entries are switched off
+in the book, so SillyTavern never loads them; the router reads them.
+
+- An event starts when the bot names one of its scenes with `Scene=`. Its step is the furthest step whose scenes
+  the bot has named. In a battle it also moves one step on by itself after three replies in a row in which it did
+  not move (a setting), so the other fronts go on while the player stays in one place or leaves the book's
+  scenes. A quieter event that runs over days moves only by the scenes named. It never goes back. Replies in
+  another period (a film) leave its clock alone.
+- Every reply, the bot is sent the lines of the current step for each front the player is not on, in front of
+  the scene menu: "[Elsewhere right now: …]", with the reminder that nobody in the scene knows any of it unless
+  they can see or hear it or word reaches them, and that where the story has already changed what happened to
+  these people, the story wins.
+- The front of the scene the bot last named is left out, and so is any front with someone in the reply's Cast
+  line (or placed by a scene tracker): the role-play decides what happens there. Someone the reply only mentions
+  does not count, so a far-off glimpse of Dabi's fire does not take Dabi's front out of the note.
+- An event ends when the bot names a scene of its aftermath, or when the period changes.
+
+The status panel shows the event, its step, how many steps it moved by itself, which fronts were left out and
+the note sent; `/mha-story` says the same.
+
 **Who knows what.** The story book has a page, "major disclosures and their audiences" (1,294 tokens), that says
 who learned which secret and when. It has no keys in the slim book and covers the whole story in undated
 sentences, so sending it as it stands would give away who Dabi is, the traitor and who dies at Gunga. The router
@@ -834,6 +861,8 @@ before.
 | At a time skip, show the bot the periods that follow | On (default): see "A time skip" above. Needs the scene menu. |
 | In a story of its own, lead into the next period when its scenes match the moment | On (default): see "A story that walks into the next era" above. Needs the scene menu and "Allow a scene from the era just before or after". |
 | Mark scenes that take place elsewhere | On (default): a loaded scene about people who are not in the current scene, somewhere else, is sent with one line saying so. |
+| Move the other fronts of a battle on and tell the bot where they stand | On (default): see "The other fronts of a battle" above. Needs a story book with timetables (from 1.26.0 on). |
+| Battle moves on by itself every (replies) | 3 (default): in a battle, after this many replies in a row in which the event did not move, it moves one step on by itself. 0 moves it only by the scenes the bot names. |
 | Send the page on who knows what when a secret is in play | On (default): the story book's page on disclosures, cut to the sections that matter and to the current period. |
 | Chapters of leeway | How many chapters past the furthest one the bot has named may still load by wording (default 1). |
 | Route the characters lorebook | Off returns the characters book to its own keys. |
@@ -1051,6 +1080,7 @@ Characters book:
 ## Files
 
 - `core.js` — reading the HUD, the story index and scene selection (no SillyTavern dependencies)
+- `fronts.js` — the other fronts of a battle: reading the timetables and working out where each event stands (no SillyTavern dependencies)
 - `characters.js` — character selection from the rule table (no SillyTavern dependencies)
 - `world.js` — world topic selection from the rule table (no SillyTavern dependencies)
 - `characters.facts.json`, `world.facts.json` — the rule tables for the original books

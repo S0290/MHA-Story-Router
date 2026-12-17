@@ -388,6 +388,25 @@ export function readProgress(messages, era) {
     return usesMenu ? { chapter, code, named, furthest, played, latest, originals, streak } : null;
 }
 
+/**
+ * Every reply of the bot, oldest first, with the period and the scene its routing comment names: the clock of the
+ * other fronts of a battle (see fronts.js). A reply with no routing comment has `era` null; one that names no scene
+ * of the book has `code` null.
+ * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
+ * @returns {{era: string|null, code: string|null}[]}
+ */
+export function sceneTrail(messages) {
+    const trail = [];
+    for (const m of messages ?? []) {
+        if (!m || m.is_user) continue;
+        const mes = String(m.mes ?? '');
+        const current = mes.includes('MHA_CURRENT') ? lastMatch(RE_CURRENT, mes) : null;
+        const choice = current ? parseSceneChoice(current[2]) : null;
+        trail.push({ era: current ? normalizeEra(current[1]) : null, code: choice?.code ?? null });
+    }
+    return trail;
+}
+
 function splitSceneLine(value) {
     let v = String(value ?? '').replace(/\*+/g, '').trim();
     const eraMatch = new RegExp(`^(${ERA_TOKEN})`, 'i').exec(v);

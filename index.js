@@ -11,9 +11,10 @@
  *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, normalizeName, addRecordInfo, addStartingStates, cutRecord } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf, hideLaterLines, periodNumber } from './world.js';
+import { FRONTS_DEFAULTS, readTimetables, frontsNow } from './fronts.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 
 const MODULE = 'mha_story_router';
@@ -24,7 +25,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.25.11';
+const VERSION = '1.26.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -122,7 +123,7 @@ function settings() {
     const store = ctx().extensionSettings;
     store[MODULE] ??= { version: SETTINGS_VERSION };
     const saved = store[MODULE];
-    for (const [key, value] of Object.entries({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS })) {
+    for (const [key, value] of Object.entries({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS, ...FRONTS_DEFAULTS })) {
         if (saved[key] === undefined) saved[key] = value;
     }
     if ((saved.version ?? 1) < 2) {
@@ -172,7 +173,10 @@ function getIndex(world, entries) {
     const cached = indexCache.get(world);
     if (cached && cached.count === entries.length) return cached.index;
     const started = performance.now();
-    const index = buildIndex(entries.map(e => ({ uid: e.uid, comment: e.comment, content: e.content, meta: e.extensions.mha_story })));
+    // The timetables of the events fought on several fronts are not scenes: they are read apart (see fronts.js).
+    const isTimetable = e => e.extensions.mha_story.kind === 'timetable';
+    const index = buildIndex(entries.filter(e => !isTimetable(e)).map(e => ({ uid: e.uid, comment: e.comment, content: e.content, meta: e.extensions.mha_story })));
+    index.timetables = readTimetables(entries.filter(isTimetable).map(e => ({ uid: e.uid, meta: e.extensions.mha_story })));
     indexCache.set(world, { index, count: entries.length });
     console.log(LOG, `indexed "${world}": ${index.size} entries, ${index.eras.size} eras in ${Math.round(performance.now() - started)} ms`);
     return index;
@@ -354,9 +358,17 @@ function decide(worlds) {
         });
     }
 
+    // What is happening on the other fronts of a battle at this moment, for the fronts the player is not on. Who is
+    // on a front is read from the Cast line (and a scene tracker) only: someone the reply merely mentions, a far-off
+    // blast of Dabi's fire for one, is not with the player.
+    const present = (tracker.used ? cast?.physical : cast?.around) ?? [];
+    const timetables = cfg.enabled && cfg.otherFronts ? indexCache.get(worlds.story[0])?.index?.timetables : null;
+    const fronts = timetables?.size ? frontsNow(timetables, sceneTrail(wholeChat()), era, new Set(cast?.physical ?? []), cfg) : null;
+
     return {
         at: Date.now(),
         ms: performance.now() - started,
+        fronts,
         worlds,
         sources: Object.fromEntries([...worlds.characters, ...worlds.world].map(w => [w, bookInfo.get(w)?.source ?? ''])),
         storyOn: !!cfg.enabled,
@@ -364,7 +376,7 @@ function decide(worlds) {
         worldOn: !!cfg.routeWorld,
         books, characters, atlas,
         // Every name of everyone in the scene, for telling which loaded scenes take place elsewhere.
-        present: (tracker.used ? cast?.physical : cast?.around) ?? [],
+        present,
         tracker: tracker.used ? tracker.present.length : null,
         removed: null,
         state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast },
@@ -414,7 +426,9 @@ function applyMenu(decision) {
     // The player's facts of this story go out with every reply, whether or not the scene menu is in use.
     const facts = decision ? formatFacts(chatPrefs().facts) : '';
     if (decision) decision.facts = facts ? { lines: chatPrefs().facts.length, chars: facts.length } : null;
-    const text = [facts, menu?.text, states].filter(Boolean).join('\n');
+    // What is happening on the other fronts of a battle goes before the menu, whose instructions stay last.
+    const fronts = cfg.enabled && cfg.otherFronts ? decision?.fronts?.text : '';
+    const text = [facts, fronts, menu?.text, states].filter(Boolean).join('\n');
     try {
         const c = ctx();
         if (text && typeof c.setExtensionPrompt === 'function') {
@@ -719,6 +733,14 @@ const PANEL_HTML = `
         <input id="mha_router_elsewhere" type="checkbox">
         <span>Mark scenes that take place elsewhere</span>
       </label>
+      <label class="checkbox_label" for="mha_router_fronts" title="When an event is fought on several fronts at once (U.S.J., Kamino, Deika, the war at Gunga and Jaku, the final war, the films' climaxes), the story book has a timetable that lines the fronts up. With this on, every reply the bot is sent what is happening at this moment on the fronts the player is not on, so the rest of the battle goes on: one line per front, about 150 to 400 tokens. A front whose people are in the scene is left out, because the role-play decides what happens there.">
+        <input id="mha_router_fronts" type="checkbox">
+        <span>Move the other fronts of a battle on and tell the bot where they stand</span>
+      </label>
+      <div class="mha-router-grid">
+        <label for="mha_router_fronts_every" title="The event moves to its next step when the bot names a scene of that step. In a battle it also moves one step on by itself after this many replies in a row in which it did not, so the other fronts go on while the player stays in one place or leaves the book's scenes. 0 moves it only by the scenes named.">Battle moves on by itself every (replies)</label>
+        <input id="mha_router_fronts_every" class="text_pole" type="number" min="0" max="20" step="1">
+      </div>
       <label class="checkbox_label" for="mha_router_disclosures" title="The story book has a page on who knows which secret. It covers the whole story, so it is sent only when a secret is being talked about, only the sections that matter, and only what has been revealed by the current period (300 to 600 tokens when it loads).">
         <input id="mha_router_disclosures" type="checkbox">
         <span>Send the page on who knows what when a secret is in play</span>
@@ -981,6 +1003,12 @@ function choiceLine(result) {
     return 'The bot has not named a scene yet (no Scene= in its last routing comment).';
 }
 
+/** One line on where an event on several fronts stands. */
+function frontsHead(f) {
+    const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself` : '';
+    return `Other fronts: ${f.title}, step ${f.step + 1} of ${f.steps}${by}: ${f.label}`;
+}
+
 function renderStatus() {
     const box = $('#mha_router_status');
     if (!box.length) return;
@@ -1033,6 +1061,13 @@ function renderStatus() {
         if (r.nearMisses.length) {
             lines.push(`<details><summary>Closest scenes not picked</summary>${r.nearMisses.map(n => `<div class="mha-router-dim">${escapeHtml(`${n.era} · ${n.title}`)} — score ${n.score.toFixed(0)}, ${escapeHtml(n.hits.slice(0, 5).join(', '))}</div>`).join('')}</details>`);
         }
+    }
+    if (d.fronts) {
+        const f = d.fronts;
+        lines.push(`<div class="mha-router-pick"><b>${escapeHtml(frontsHead(f))}</b></div>`);
+        if (f.here.length) lines.push(`<div class="mha-router-dim">${escapeHtml(`Left out, the player is there: ${f.here.join('; ')}`)}</div>`);
+        if (f.text && d.menuShown) lines.push(`<details><summary>Sent to the bot (${f.shown.length} ${f.shown.length === 1 ? 'front' : 'fronts'})</summary><div class="mha-router-menu">${escapeHtml(f.text)}</div></details>`);
+        else if (!f.text) lines.push('<div class="mha-router-dim">Every front with a line at this step is one the player is on: nothing to send.</div>');
     }
     if (d.duplicateBooks) lines.push('<div class="mha-router-warn">Two copies of the same MHA lorebook are active (for example an original and its slim copy). Only the first is used; switch the other off.</div>');
 
@@ -1134,6 +1169,8 @@ function bindPanel() {
     $('#mha_router_guard_match').prop('checked', cfg.guardFromMatch).on('change', function () { cfg.guardFromMatch = this.checked; save(); rescan(); });
     $('#mha_router_move_stall').prop('checked', cfg.moveOnStall).on('change', function () { cfg.moveOnStall = this.checked; save(); rescan(); });
     $('#mha_router_elsewhere').prop('checked', cfg.markElsewhere).on('change', function () { cfg.markElsewhere = this.checked; save(); rescan(); });
+    $('#mha_router_fronts').prop('checked', cfg.otherFronts).on('change', function () { cfg.otherFronts = this.checked; save(); rescan(); });
+    $('#mha_router_fronts_every').val(cfg.frontsEvery).on('change', function () { cfg.frontsEvery = clamp(this.value, 0, 20, FRONTS_DEFAULTS.frontsEvery); this.value = cfg.frontsEvery; save(); rescan(); });
     $('#mha_router_disclosures').prop('checked', cfg.disclosures).on('change', function () { cfg.disclosures = this.checked; save(); rescan(); });
     $('#mha_router_tracker').prop('checked', cfg.trackerPresence).on('change', function () { cfg.trackerPresence = this.checked; save(); rescan(); });
     $('#mha_router_creatures').prop('checked', cfg.creaturesPresent).on('change', function () { cfg.creaturesPresent = this.checked; save(); rescan(); });
@@ -1250,6 +1287,7 @@ function statusBody() {
         if (result.dossierMisses?.length) parts.push(`No dossier exists for: ${result.dossierMisses.join(', ')}.`);
     }
     if (dossierAsk.length) parts.push(`Dossier going out with the next reply (/mha-dossier): ${dossierAsk.join(', ')}.`);
+    if (d.fronts) parts.push([frontsHead(d.fronts), d.fronts.here.length ? `Left out, the player is there: ${d.fronts.here.join('; ')}` : '', d.fronts.text].filter(Boolean).join('\n'));
     if (d.facts) parts.push(`Facts of this story: ${d.facts.lines} sent with every reply (about ${Math.round(d.facts.chars / 4)} tokens). /mha-fact lists them.`);
     if (d.worlds.world.length && !d.worldOn) parts.push('World routing is switched off.');
     for (const { world, result } of d.atlas) {
