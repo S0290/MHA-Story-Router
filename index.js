@@ -25,7 +25,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.26.0';
+const VERSION = '1.26.1';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -740,6 +740,8 @@ const PANEL_HTML = `
       <div class="mha-router-grid">
         <label for="mha_router_fronts_every" title="The event moves to its next step when the bot names a scene of that step. In a battle it also moves one step on by itself after this many replies in a row in which it did not, so the other fronts go on while the player stays in one place or leaves the book's scenes. 0 moves it only by the scenes named.">Battle moves on by itself every (replies)</label>
         <input id="mha_router_fronts_every" class="text_pole" type="number" min="0" max="20" step="1">
+        <label for="mha_router_fronts_ahead" title="A battle that moves on by itself goes at most this many steps past the furthest step whose scenes the bot has named, then waits for the story, so a long talk in the middle of a battle cannot run it to its end. Naming a later scene still brings every front up to it. 0: it never moves by itself.">Goes on by itself at most (steps past the last scene named)</label>
+        <input id="mha_router_fronts_ahead" class="text_pole" type="number" min="0" max="20" step="1">
       </div>
       <label class="checkbox_label" for="mha_router_disclosures" title="The story book has a page on who knows which secret. It covers the whole story, so it is sent only when a secret is being talked about, only the sections that matter, and only what has been revealed by the current period (300 to 600 tokens when it loads).">
         <input id="mha_router_disclosures" type="checkbox">
@@ -1005,7 +1007,7 @@ function choiceLine(result) {
 
 /** One line on where an event on several fronts stands. */
 function frontsHead(f) {
-    const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself` : '';
+    const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself${f.held ? ', as far as it goes until the bot names a later scene' : ''}` : '';
     return `Other fronts: ${f.title}, step ${f.step + 1} of ${f.steps}${by}: ${f.label}`;
 }
 
@@ -1171,6 +1173,7 @@ function bindPanel() {
     $('#mha_router_elsewhere').prop('checked', cfg.markElsewhere).on('change', function () { cfg.markElsewhere = this.checked; save(); rescan(); });
     $('#mha_router_fronts').prop('checked', cfg.otherFronts).on('change', function () { cfg.otherFronts = this.checked; save(); rescan(); });
     $('#mha_router_fronts_every').val(cfg.frontsEvery).on('change', function () { cfg.frontsEvery = clamp(this.value, 0, 20, FRONTS_DEFAULTS.frontsEvery); this.value = cfg.frontsEvery; save(); rescan(); });
+    $('#mha_router_fronts_ahead').val(cfg.frontsAhead).on('change', function () { cfg.frontsAhead = clamp(this.value, 0, 20, FRONTS_DEFAULTS.frontsAhead); this.value = cfg.frontsAhead; save(); rescan(); });
     $('#mha_router_disclosures').prop('checked', cfg.disclosures).on('change', function () { cfg.disclosures = this.checked; save(); rescan(); });
     $('#mha_router_tracker').prop('checked', cfg.trackerPresence).on('change', function () { cfg.trackerPresence = this.checked; save(); rescan(); });
     $('#mha_router_creatures').prop('checked', cfg.creaturesPresent).on('change', function () { cfg.creaturesPresent = this.checked; save(); rescan(); });

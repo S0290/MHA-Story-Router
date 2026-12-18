@@ -14,7 +14,8 @@
  *
  * The step the event is at comes from the scene codes the bot names in its routing comments: the furthest step
  * whose scenes it has named. A battle also moves one step on by itself every few replies in which it did not move,
- * so that the world goes on while the player stays in one place or leaves the book's scenes. It never goes back.
+ * so that the world goes on while the player stays in one place or leaves the book's scenes, but never more than a
+ * few steps past the furthest step named: a long talk cannot run the battle to its end. It never goes back.
  * Each reply, the bot is sent the lines of the current step for every front that the player is not on.
  */
 import { normalizeEra } from './core.js';
@@ -25,6 +26,9 @@ export const FRONTS_DEFAULTS = Object.freeze({
     otherFronts: true,
     // In a battle, how many replies in a row without the event moving before it moves one step on by itself.
     frontsEvery: 3,
+    // How many steps at most a battle moves on by itself past the furthest step whose scenes the bot has named. There
+    // it waits for the story. 0: it never moves by itself.
+    frontsAhead: 2,
 });
 
 const RE_CODE = /^\d\d\.\d\d$/;
@@ -80,17 +84,21 @@ export function readTimetables(entries) {
  * @param {ReturnType<typeof readTimetables> extends Map<any, (infer A)[]> ? A : any} arc
  * @param {{era: string|null, code: string|null}[]} trail Every reply of the bot, oldest first (see sceneTrail in core.js)
  * @param {number} every Replies without movement after which a battle moves one step on by itself; 0 for never
- * @returns {{step: number, ended: boolean, front: string|null, last: number, moved: number}|null} null while the
- *   bot has named none of the event's scenes. `front` is the front of the last of its scenes the bot named, `last`
- *   the reply that named it, `moved` how many steps the event has moved by itself since a scene was last named
+ * @param {number} [ahead] How many steps at most it moves by itself past the furthest step whose scenes were named
+ * @returns {{step: number, ended: boolean, front: string|null, last: number, moved: number, held: boolean}|null} null
+ *   while the bot has named none of the event's scenes. `front` is the front of the last of its scenes the bot
+ *   named, `last` the reply that named it, `moved` how many steps the event has moved by itself since a scene was
+ *   last named, `held` whether it is waiting for the story because it has gone as far ahead as it may
  */
-export function arcProgress(arc, trail, every) {
-    let step = -1, ticks = 0, started = false, ended = false, front = null, last = -1, moved = 0;
+export function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhead) {
+    let step = -1, ticks = 0, started = false, ended = false, front = null, last = -1, moved = 0, named = -1;
+    const limit = Math.max(0, Math.round(Number(ahead)) || 0);
+    const moves = () => started && !ended && arc.pace === 'battle' && every > 0 && limit > 0;
     const tick = () => {
-        if (!started || ended || arc.pace !== 'battle' || !(every > 0)) return;
+        if (!moves()) return;
         if (++ticks < every) return;
         ticks = 0;
-        if (step < arc.steps.length - 1) { step++; moved++; }
+        if (step < arc.steps.length - 1 && step < named + limit) { step++; moved++; }
     };
     (trail ?? []).forEach((r, i) => {
         // A reply in another period (a film, a flashback period) leaves this event's clock alone.
@@ -102,6 +110,7 @@ export function arcProgress(arc, trail, every) {
             front = hit.front;
             last = i;
             moved = 0;
+            named = Math.max(named, hit.step);
             if (hit.step > step) {
                 step = hit.step;
                 ticks = 0;
@@ -117,7 +126,8 @@ export function arcProgress(arc, trail, every) {
         }
         tick();
     });
-    return started ? { step, ended, front, last, moved } : null;
+    const held = moves() && step < arc.steps.length - 1 && step >= named + limit;
+    return started ? { step, ended, front, last, moved, held } : null;
 }
 
 /**
@@ -126,8 +136,8 @@ export function arcProgress(arc, trail, every) {
  * @param {{era: string|null, code: string|null}[]} trail Every reply of the bot, oldest first
  * @param {string|null} era The current period
  * @param {Set<string>} present Every normalised name of everyone in the current scene
- * @param {{frontsEvery?: number}} cfg
- * @returns {{arc: string, uid: number, title: string, pace: string, step: number, steps: number, label: string, moved: number,
+ * @param {{frontsEvery?: number, frontsAhead?: number}} cfg
+ * @returns {{arc: string, uid: number, title: string, pace: string, step: number, steps: number, label: string, moved: number, held: boolean,
  *   here: string[], shown: string[], text: string}|null} null when no event of the period is under way. `here` are the
  *   labels of the fronts left out because the player is on them, `shown` those sent, `text` the note ('' when
  *   every front with a line is one the player is on)
@@ -136,10 +146,11 @@ export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS
     const arcs = era ? timetables?.get(era) : null;
     if (!arcs?.length) return null;
     const every = Math.max(0, Math.round(Number(cfg.frontsEvery ?? FRONTS_DEFAULTS.frontsEvery)) || 0);
+    const ahead = Math.max(0, Math.round(Number(cfg.frontsAhead ?? FRONTS_DEFAULTS.frontsAhead)) || 0);
     // Of the events under way, the one whose scenes the bot named last.
     let best = null;
     for (const arc of arcs) {
-        const progress = arcProgress(arc, trail, every);
+        const progress = arcProgress(arc, trail, every, ahead);
         if (progress && !progress.ended && (!best || progress.last > best.progress.last)) best = { arc, progress };
     }
     if (!best) return null;
@@ -159,7 +170,7 @@ export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS
     const text = lines.length ? formatFronts(arc.title, lines, far) : '';
     return {
         arc: arc.id, uid: arc.uid, title: arc.title, pace: arc.pace,
-        step: progress.step, steps: arc.steps.length, label: step.label, moved: progress.moved,
+        step: progress.step, steps: arc.steps.length, label: step.label, moved: progress.moved, held: progress.held,
         here: arc.fronts.filter(f => here.has(f.id)).map(f => f.label), shown, text,
     };
 }

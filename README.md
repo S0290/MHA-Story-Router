@@ -111,7 +111,8 @@ in the book, so SillyTavern never loads them; the router reads them.
 - An event starts when the bot names one of its scenes with `Scene=`. Its step is the furthest step whose scenes
   the bot has named. In a battle it also moves one step on by itself after three replies in a row in which it did
   not move (a setting), so the other fronts go on while the player stays in one place or leaves the book's
-  scenes. A quieter event that runs over days moves only by the scenes named. It never goes back. Replies in
+  scenes. From 1.26.1 it goes at most two steps (a setting) past the furthest step the bot has named and then waits
+  for the story, so a long talk in the middle of a battle cannot run it to its end. A quieter event that runs over days moves only by the scenes named. It never goes back. Replies in
   another period (a film) leave its clock alone.
 - Every reply, the bot is sent the lines of the current step for each front the player is not on, in front of
   the scene menu: "[Elsewhere right now: …]", with the reminder that nobody in the scene knows any of it unless
@@ -863,6 +864,7 @@ before.
 | Mark scenes that take place elsewhere | On (default): a loaded scene about people who are not in the current scene, somewhere else, is sent with one line saying so. |
 | Move the other fronts of a battle on and tell the bot where they stand | On (default): see "The other fronts of a battle" above. Needs a story book with timetables (from 1.26.0 on). |
 | Battle moves on by itself every (replies) | 3 (default): in a battle, after this many replies in a row in which the event did not move, it moves one step on by itself. 0 moves it only by the scenes the bot names. |
+| Goes on by itself at most (steps past the last scene named) | 2 (default): how far a battle moves by itself past the furthest step whose scenes the bot has named; there it waits for the story. 0: it never moves by itself. |
 | Send the page on who knows what when a secret is in play | On (default): the story book's page on disclosures, cut to the sections that matter and to the current period. |
 | Chapters of leeway | How many chapters past the furthest one the bot has named may still load by wording (default 1). |
 | Route the characters lorebook | Off returns the characters book to its own keys. |
