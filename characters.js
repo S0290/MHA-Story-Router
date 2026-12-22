@@ -59,7 +59,8 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     playerCharacter: true,
     // Dossiers: a person's page plus their whole history, later events included. 'request' sends one when the
     // player asks for it (or with /mha-dossier) and for people in the scene once the story is over (MHA-23 and
-    // MHA-24); 'always' sends it for everyone in the scene who has one; 'off' never sends any.
+    // MHA-24), unless the person has a full portrait written for that very period; 'always' sends it for everyone in the
+    // scene who has one; 'off' never sends any.
     dossiers: 'request',
     // Where a dossier goes out in place of its person's standalone page, the lines of the page that the dossier
     // does not repeat go out beside it (see dossierPageExtras).
@@ -436,6 +437,9 @@ export function dossierPageExtras(entries) {
     }
     return extras;
 }
+
+/** From this length on (in characters) a portrait written for one period stands without the person's dossier. */
+const WHOLE_PORTRAIT = 6400;
 
 /** The dossier of the person one of these names belongs to, or null. */
 export function findDossier(index, names) {
@@ -1650,9 +1654,13 @@ export function selectCharacters(index, state, settings = {}) {
         // place; what the page tells besides goes out with it, cut down to those lines.
         if (dossierMode !== 'off') {
             const dossier = findDossier(index, [...person.names, ...all.flatMap(e => e.names)]);
+            // A full portrait written for this one period tells who the person is by now; a dossier beside it would
+            // bring back forty thousand characters of earlier years.
+            const ownPortrait = [...picked].some(([uid, p]) => p.person === person.label && p.kind === 'p'
+                && index.byUid.get(uid).def === 1n << BigInt(eraIdx) && index.byUid.get(uid).chars > WHOLE_PORTRAIT);
             const why = !dossier ? '' : askedUids.has(dossier.uid) ? 'dossier (asked for)'
                 : dossierMode === 'always' ? 'dossier (always on)'
-                : storyOver && !offCourse ? 'dossier (the story is over)' : '';
+                : storyOver && !offCourse && !ownPortrait ? 'dossier (the story is over)' : '';
             if (why && !picked.has(dossier.uid)) {
                 const page = dossier.replaces !== null ? picked.get(dossier.replaces) : null;
                 const extra = page && !page.cut && cfg.pageBesideDossier !== false ? index.pageExtras?.get(page.uid) : undefined;

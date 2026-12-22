@@ -866,7 +866,8 @@ the page. It is never chosen by era. It is sent:
   unabridged, retrospective* or *spoiler-inclusive*, then *biography, dossier, career record, profile* or
   *history*, and the name right beside them. A line of story that happens to say "her full history" does nothing.
 - **after `/mha-dossier <name>`**, with your next message, once.
-- **for people in the scene once the story is over** (MHA-23 and MHA-24), when nothing is left to give away.
+- **for people in the scene once the story is over** (MHA-23 and MHA-24), when nothing is left to give away. Since
+  1.29.1 not for those who have a full portrait written for that very period.
 
 A dossier lasts for the reply it was asked for; the next turn is back to the page. Because it repeats most of the
 page word for word, it takes the page's place. Lines added to a page after its dossier was written (looks, spoken
