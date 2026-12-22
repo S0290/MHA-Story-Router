@@ -701,6 +701,10 @@ punctuation mark, a hyphen or "and" ("Curious, she leans in", "Mood: Curious and
 not taken for her; "Curious requests an interview" and "Curious’s voice" are. In the chats that told all 78 uses
 apart correctly. (The characters book answers to "Curious" from 2026-12-05; before that only to "MLA Curious".)
 
+A few names made of ordinary words count only when they are written with a capital: The Gifted, The Realist, Blackbelt,
+Omochi, Robbery Gang, Looter Villain and Trash Villain, like the High-Ends. "The gifted students" and "a blackbelt in
+judo" bring nobody (since 1.30.2).
+
 **A short name inside a longer one.** Names are found in running text, and a short name used to be found inside
 another person's longer name as well: "Re-Destro" was also Destro, "Enji Todoroki" and "Fuyumi Todoroki" were
 also Shoto (who answers to "Todoroki"), "Yoichi Shigaraki" was also Tomura. Written in your own message, that put
@@ -857,7 +861,8 @@ with `/mha-fact` releases it: `/mha-fact Dabi is Toya Todoroki`.
 (Tsuyu Asui's portrait for MHA-22 is 491 tokens). A person in the scene with under about 600 tokens loaded,
 not counting facts a rule marks as `"added"`, also gets `SPEECH STYLE`, then `MANNERISMS`, then `PERSONALITY` from their long record, one section after another until
 they have about 1,500 tokens, for up to four people a turn. Tsuyu gets the first two (1,482 tokens); someone with
-a shorter record gets all three. Paragraphs that name a later event are left out.
+a shorter record gets all three. Paragraphs that name a later event are left out. A portrait written for the
+years before the story only is left as it is (since 1.30.2): the long record tells how the person turned out.
 
 **What it costs.** Measured on 1,600 turns of real play:
 
@@ -969,8 +974,11 @@ the period the story is in, and puts it back once the story gets there:
   takes the whole section with it, and a heading left with nothing under it goes too;
 - a range counts from its first period, and text without a code is never touched.
 
-A film counts as the point of the main story it is set at, the Vigilantes strands as the very start. The
-lorebook is not changed: this works on the copy of the entry that SillyTavern scans, so the entry reads in full
+A film counts as the point of the main story it is set at. The years before the story have dates of their own since
+1.30.2: `(MHA-VIG-06)` hides a line until the Sky Egg period, and in time the years long before come first
+(`MHA-VIG-FB-03` to `07`), then the two older flashbacks (`MHA-VIG-FB-01`, `02`), then Vigilantes (`MHA-VIG-00` to
+`09`), then the main story. `(MHA-00)` hides nothing in any period, because the books use it for everything before
+U.A.; for what comes after Vigilantes write `(MHA-01)`. The lorebook is not changed: this works on the copy of the entry that SillyTavern scans, so the entry reads in full
 in the World Info editor. It only knows what carries a code; a later event written without one is not caught.
 Character portraits marked `"dated": true` are treated the same way (see "Portraits written for several
 periods"). An entry without `"dated": true` is sent as it is. Switch the whole thing off with "Leave out lines dated later
@@ -1175,7 +1183,13 @@ Characters book:
   portrait there
 - `known_as` — optional, on a portrait: `[{ "eras": "MHA-FILM-04", "names": ["Anna"] }]`, short names that are this
   person in those eras only; elsewhere the same word is an ordinary word or somebody else ("Slice", "Sam", "Anna").
-  A short name given to two portraits brings both ("the Serpenters")
+  A short name given to two portraits brings both ("the Serpenters"). A name that already belongs to somebody else in
+  the book stays theirs, unless the line says `"instead": true`: in Vigilantes "Jiro" is Jiro Hotta, everywhere else
+  Kyoka Jiro (since 1.30.2)
+- `name_eras` — optional, on a portrait: `[{ "names": ["Oboro Shirakumo"], "eras": "MHA-18..MHA-24" }]`, names of this
+  portrait that count in those eras only, for it and for everything filed under the same title. Kurogiri's later portrait
+  answers to "Oboro Shirakumo" too; before anybody can know that, naming Oboro no longer brings Kurogiri's state along
+  (since 1.30.2)
 - `turns` — optional, on a portrait: what canon does to the person for good, and when, as
   `[{ "era": "MHA-18", "what": "Hawks killed him in the raid on the villa at Gunga", "codes": ["TW08"] }]`. `codes` are
   states that already settle it; `as` is an earlier era whose dated lines are shown until it is settled, for a

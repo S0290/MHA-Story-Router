@@ -15,7 +15,7 @@
  */
 
 import { isPastPeriod } from './core.js';
-import { hideLaterLines, periodNumber } from './world.js';
+import { hasPeriod, hideLaterLines, periodNumber } from './world.js';
 
 export const CHARACTER_DEFAULTS = Object.freeze({
     routeCharacters: true,
@@ -121,11 +121,11 @@ const NOT_A_MENTION = new Set(['all', 'one', 'the', 'man', 'kid', 'boy', 'girl',
  */
 const ALSO_A_WORD = new Set(['curious']);
 /**
- * Names of more than one word that are also an ordinary adjective, and so count only when written with a capital:
- * the High-Ends against "high-end prosthetic legs" and "a high-end fashion house". A longer name holding one is
- * read as usual ("high-end Nomu" is High-End Nomu).
+ * Names that are also ordinary words, and so count only when written with a capital: the High-Ends against "high-end
+ * prosthetic legs", the villain The Gifted against "the gifted students", the hero Blackbelt against "a blackbelt in
+ * judo". A longer name holding one is read as usual ("high-end Nomu" is High-End Nomu).
  */
-const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends']);
+const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends', 'the gifted', 'the realist', 'blackbelt', 'omochi', 'robbery gang', 'looter villain', 'trash villain']);
 const opensSentence = (text, at) => /(?:^|[.!?:;"“”`*(\n—–]|\.\.\.)\s*$/.test(text.slice(Math.max(0, at - 6), at));
 const goesOnAsAWord = (text, end) => /^(?:[,.!?;:~-]|\s+and\b)/.test(text.slice(end, end + 5));
 
@@ -155,7 +155,9 @@ export function buildCharacterIndex(facts, options = {}) {
         // The rule's "stands_for": names of a kind that mean this one creature in the periods given.
         standsFor: (f.f ?? []).map(x => ({ names: (x.n ?? []).map(norm), mask: BigInt('0x' + (x.e || '0')) })),
         // The rule's "known_as": short names that are this person in the periods given and nobody, or an ordinary word, in the others.
-        knownAs: (f.k2 ?? []).map(x => ({ names: x.n ?? [], mask: BigInt('0x' + (x.e || '0')) })),
+        knownAs: (f.k2 ?? []).map(x => ({ names: x.n ?? [], mask: BigInt('0x' + (x.e || '0')), instead: !!x.i })),
+        // The rule's "name_eras": names of this portrait that count in the periods given only (see `namesNow`).
+        nameEras: (f.n2 ?? []).map(x => ({ names: (x.n ?? []).map(norm), mask: BigInt('0x' + (x.e || '0')) })),
         // The rule's "early": this story may bring the state about before canon does.
         early: f.y ? { mask: BigInt('0x' + (f.y.e || '0')), when: f.y.w, after: f.y.a || null } : null,
         // The rule's "turns": what canon does to the person for good, by period.
@@ -289,7 +291,10 @@ export function buildCharacterIndex(facts, options = {}) {
     const single = [];
     const multi = [];
     for (const key of byName.keys()) {
-        const sample = byName.get(key)[0].names.find(n => norm(n) === key) ?? key;
+        // "O'Clock II" may stand in the book with either apostrophe; the text is read with the plain one. Not where it
+        // makes a possessive: "Rock Lock’s son" in the text goes on finding Rock Lock.
+        const written = byName.get(key)[0].names.find(n => norm(n) === key) ?? key;
+        const sample = /[’‘]s /.test(written) ? written : written.replace(/[’‘]/g, "'");
         if (!/^[\x20-\x7e]+$/.test(sample)) continue;
         if (sample.includes(' ') || sample.includes('-')) multi.push(sample);
         else if (sample.length >= 3 && !NOT_A_MENTION.has(key) && /^[A-Z]/.test(sample)) single.push(sample);
@@ -336,6 +341,17 @@ export function buildCharacterIndex(facts, options = {}) {
     // portrait"): the book files one person's entries under it. A few labels cover several beings ("Creature",
     // "Water Hose"): there two portraits for the same periods share no name besides the label itself.
     for (const e of entries) e.titleLabel = norm(String(e.comment ?? '').split(/\s+[—–]\s+/)[0]);
+    // Who somebody is can be a secret for years. Kurogiri's later portrait answers to "Oboro Shirakumo" as well, and
+    // so would every state filed under the title "Kurogiri": a friend's memory of Oboro would bring Kurogiri's state
+    // along. A name with periods of its own ("name_eras") counts in those only, for everything under the same title.
+    const limits = new Map();
+    for (const e of entries) {
+        if (!e.nameEras?.length || !e.titleLabel) continue;
+        if (!limits.has(e.titleLabel)) limits.set(e.titleLabel, new Map());
+        for (const x of e.nameEras) for (const n of x.names) limits.get(e.titleLabel).set(n, x.mask);
+    }
+    if (limits.size) for (const e of entries) if (limits.has(e.titleLabel)) e.limits = limits.get(e.titleLabel);
+
     const sharedLabels = new Set();
     const ownPortraits = new Map();
     for (const e of entries) {
@@ -357,11 +373,18 @@ export function buildCharacterIndex(facts, options = {}) {
     // Portraits that one name of a kind stands for in some periods ("the High-End" in Fukuoka is Hood).
     const standsFor = entries.filter(e => e.kind === 'p' && routable.has(e.uid) && e.standsFor?.length);
 
-    // Short names that count in some periods only, each with the full name it stands for there.
-    const localNames = entries.filter(e => e.knownAs?.length && routable.has(e.uid)).flatMap(e => e.knownAs.flatMap(k => k.names.filter(n => !byName.has(norm(n))).map(n => {
-        // "Anna Scervino" is not "Anna Scervino Scervino": where the longer name stands already, it is left alone.
-        const rest = e.names.filter(x => x.length > n.length && x.startsWith(n)).map(x => escapeRegex(x.slice(n.length)));
-        return { mask: k.mask, key: norm(n), to: e.names[0], re: new RegExp(`(?<![A-Za-z])${escapeRegex(n)}(?![A-Za-z]${rest.length ? '|' + rest.join('|') : ''})`, 'g') };
+    // Short names that count in some periods only, each with the full name it stands for there. A name that somebody
+    // else answers to in the rest of the book is taken over only where the entry says so: "Jiro" is Kyoka Jiro, and
+    // in Vigilantes, where she is a small child nobody meets, Jiro Hotta.
+    const local = entries.filter(e => e.knownAs?.length && routable.has(e.uid));
+    const plain = n => String(n).replace(/[’‘]/g, "'");
+    const everyName = local.length ? [...new Set([...entries.flatMap(e => e.names), ...local.flatMap(e => e.knownAs.flatMap(k => k.names))].map(plain))] : [];
+    const localNames = local.flatMap(e => e.knownAs.flatMap(k => [...new Set(k.names.map(plain))].filter(n => k.instead || !byName.has(norm(n))).map(n => {
+        // "Anna Scervino" is not "Anna Scervino Scervino", and "Haimawari" in "Mrs. Haimawari" is not Koichi: where a
+        // longer name of the book stands already, whoever it belongs to, it is left alone.
+        const rest = everyName.filter(x => x.length > n.length && x.startsWith(n) && !/^[A-Za-z]/.test(x.slice(n.length))).map(x => escapeRegex(x.slice(n.length)));
+        const front = everyName.filter(x => x.length > n.length && x.endsWith(n) && !/[A-Za-z]$/.test(x.slice(0, -n.length))).map(x => escapeRegex(x.slice(0, -n.length)));
+        return { mask: k.mask, key: norm(n), to: e.names[0], re: new RegExp(`(?<![A-Za-z]${front.map(x => '|' + x).join('')})${escapeRegex(n).replace(/'/g, "['’‘]")}(?![A-Za-z]${rest.map(x => '|' + x).join('')})`, 'g') };
     })));
 
     // What each standalone page tells that its dossier does not (read from the text by dossierPageExtras).
@@ -526,7 +549,7 @@ export function findMentions(index, text) {
         while ((m = re.exec(text)) !== null) {
             const key = norm(m[0]);
             if (!index.byName.has(key)) continue;
-            if (CAPITALS_ONLY.has(key) && !/^[A-Z]/.test(m[0])) continue;
+            if (CAPITALS_ONLY.has(key) && !/^[A-Z]/.test(m[0].replace(/^the\s+/i, ''))) continue; // "The gifted students"
             const end = m.index + m[0].length;
             if (long) spans.push({ from: m.index, to: end, key });
             else if (!index.insideToo && spans.some(s => m.index >= s.from && end <= s.to && !samePerson(key, s.key))) continue;
@@ -899,7 +922,7 @@ export function addRecordInfo(index, entries) {
         if (!rule || rule.comment !== e.comment) continue;
         const text = String(e.content ?? '');
         if (rule.kind !== 'r') named.set(e.uid, new Set(findMentions(index, text).map(norm)));
-        const dated = e.extensions?.mha_router?.dated === true && /MHA-\d\d/.test(text);
+        const dated = e.extensions?.mha_router?.dated === true && hasPeriod(text);
         if (dated && rule.kind !== 'r') datedText.set(e.uid, text);
         // Portraits that open with the person's basic lines: what a card for someone only talked about is made of.
         // Line by line, with the second names each line uses, so that a card can be measured before it is cut.
@@ -917,7 +940,7 @@ export function addRecordInfo(index, entries) {
         const { head, sections } = splitRecord(text);
         const back = sections.find(s => s.heading === BACKSTORY);
         if (back) backstory.set(e.uid, back.body.length);
-        if (back && dated && /MHA-\d\d/.test(back.body)) datedBack.set(e.uid, back.body);
+        if (back && dated && hasPeriod(back.body)) datedBack.set(e.uid, back.body);
         // A long record: a dossier, or a portrait that belongs to no era of its own.
         const isLong = rule.kind === 'r' ? !!rule.person : rule.kind === 'p' && rule.def === 0n;
         if (!isLong) continue;
@@ -1236,11 +1259,18 @@ function fromStart(index, mask) {
  */
 function withLocalNames(index, state, eraIdx) {
     const here = (index.localNames ?? []).filter(x => has(x.mask, eraIdx));
-    if (!here.length) return state;
+    if (!here.length && ![state.userText, state.botText, state.prevBotText, state.recentText, state.beat].some(t => /[’‘]/.test(t ?? ''))) return state;
     // One name can stand for two people ("the Serpenters").
     const meant = new Map();
-    for (const x of here) meant.set(x.key, { re: x.re, to: [...(meant.get(x.key)?.to ?? []), x.to] });
-    const text = t => (t ? [...meant.values()].reduce((s, x) => s.replace(x.re, () => x.to.join(' and ')), t) : t);
+    for (const x of here) {
+        if (!meant.has(x.key)) meant.set(x.key, { res: [], to: [] });
+        const m = meant.get(x.key);
+        m.res.push(x.re);
+        if (!m.to.includes(x.to)) m.to.push(x.to);
+    }
+    // The longest first, so that "Koichi's mother" is read before "Koichi".
+    const inOrder = [...meant].sort((a, b) => b[0].length - a[0].length).map(([, m]) => m);
+    const text = t => (t ? inOrder.reduce((s, x) => x.res.reduce((r, re) => r.replace(re, () => x.to.join(' and ')), s), t.replace(/[’‘](?!s\b)/g, "'")) : t);
     const all = n => meant.get(norm(n))?.to ?? [n];
     const list = L => (Array.isArray(L) ? L.flatMap(all) : L);
     return {
@@ -1287,9 +1317,12 @@ export function selectCharacters(index, state, settings = {}) {
     const pick = (entry, person, reason) => {
         if (!picked.has(entry.uid)) picked.set(entry.uid, { uid: entry.uid, title: entry.comment, chars: entry.chars, person, reason, kind: entry.kind });
     };
+    /** Whether an entry answers to a name in this period (see "name_eras"). */
+    const goesBy = (e, key) => { const m = e.limits?.get(key); return m === undefined || has(m, eraIdx); };
+    const namesNow = e => (e.limits ? e.names.filter(n => goesBy(e, norm(n))) : e.names);
     const entriesFor = names => {
         const set = new Set();
-        for (const n of names) for (const e of index.byName.get(norm(n)) ?? []) set.add(e);
+        for (const n of names) for (const e of index.byName.get(norm(n)) ?? []) if (goesBy(e, norm(n))) set.add(e);
         return [...set];
     };
 
@@ -1309,7 +1342,7 @@ export function selectCharacters(index, state, settings = {}) {
         if (!names.length || names.some(n => claimed.has(norm(n)))) return;
         // Claim every spelling this person goes by, so "Tomura" later is not taken for someone new.
         const aliases = new Set(names.map(norm));
-        for (const e of entriesFor(names)) for (const n of e.names) aliases.add(norm(n));
+        for (const e of entriesFor(names)) for (const n of namesNow(e)) aliases.add(norm(n));
         for (const a of aliases) claimed.add(a);
         const code = (state.assignments ?? []).find(a => a.names.some(x => aliases.has(norm(x))))?.code ?? null;
         present.push({ label: names.join(' / '), names, source, code, aliases });
@@ -1343,7 +1376,7 @@ export function selectCharacters(index, state, settings = {}) {
     const inLatestReply = new Set(findMentions(index, state.botText ?? '').map(norm));
     for (const a of state.assignments ?? []) {
         const aliases = new Set(a.names.map(norm));
-        for (const e of entriesFor(a.names)) for (const n of e.names) aliases.add(norm(n));
+        for (const e of entriesFor(a.names)) for (const n of namesNow(e)) aliases.add(norm(n));
         if ([...aliases].some(n => inLatestReply.has(n))) addPerson(a.names.join(' / '), 'tracked by the bot and in its latest reply');
     }
     // Someone on the phone or in a chat is talking in the scene. The bot lists them in Cast in one reply and leaves
@@ -1394,7 +1427,7 @@ export function selectCharacters(index, state, settings = {}) {
     // answered, and for good when the answer is no, the person stays as the book has them before the turn.
     const replies = cfg.storyChanges ? (state.changes?.replies ?? []).filter(x => begunBy(x.era)).map(x => ({ place: placeInTime(x.era), names: new Set(x.names.map(norm)) })) : [];
     const answers = cfg.storyChanges ? (state.changes?.answers ?? []).filter(x => begunBy(x.era)) : [];
-    const aliasesOf = names => { const out = new Set(names.map(norm)); for (const e of entriesFor(names)) for (const n of e.names) out.add(norm(n)); return out; };
+    const aliasesOf = names => { const out = new Set(names.map(norm)); for (const e of entriesFor(names)) for (const n of namesNow(e)) out.add(norm(n)); return out; };
     const nameHits = (aliases, name) => aliases.has(norm(name)) || aliases.has(norm(String(name).replace(/\s*\([^)]*\)/g, '')));
     const turnsOf = (names, aliases) => {
         const all = entriesFor(names);
@@ -1691,7 +1724,7 @@ export function selectCharacters(index, state, settings = {}) {
         // The dossier, where one is due. It repeats most of the standalone page word for word, so it takes that page's
         // place; what the page tells besides goes out with it, cut down to those lines.
         if (dossierMode !== 'off') {
-            const dossier = findDossier(index, [...person.names, ...all.flatMap(e => e.names)]);
+            const dossier = findDossier(index, [...person.names, ...all.flatMap(namesNow)]);
             // A full portrait written for this one period tells who the person is by now; a dossier beside it would
             // bring back forty thousand characters of earlier years.
             const ownPortrait = [...picked].some(([uid, p]) => p.person === person.label && p.kind === 'p'
@@ -1798,7 +1831,7 @@ export function selectCharacters(index, state, settings = {}) {
         for (const { person, all, row, rank: named } of order) {
             const own = row.entries.map(uid => picked.get(uid)).filter(Boolean);
             // A record that is already going out whole needs no sections.
-            const names = [...person.names, ...all.flatMap(e => e.names)];
+            const names = [...person.names, ...all.flatMap(namesNow)];
             const candidates = all.filter(e => e.kind === 'p' && e.def === 0n);
             const dossier = findDossier(index, names);
             if (dossier) candidates.push(dossier);
@@ -1860,7 +1893,10 @@ export function selectCharacters(index, state, settings = {}) {
             // and carry themself. They are left out of the count, so a short portrait that gained facts is topped
             // up exactly as it was before.
             const loaded = own.filter(p => !p.cut).reduce((sum, p) => sum + p.chars - (index.byUid.get(p.uid)?.added ?? 0), 0);
-            if (cfg.mannerWhenThin && loaded < THIN_CHARS && thinPeople < MANNER_PEOPLE) {
+            // A portrait written for the years before the story only says how they were then; the long record says how
+            // they turned out.
+            const ofThen = own.some(p => { const e = index.byUid.get(p.uid); return e?.kind === 'p' && !e.group && e.def !== 0n && index.eras.every((era, i) => !has(e.def, i) || era.startsWith('MHA-VIG-')); });
+            if (cfg.mannerWhenThin && !ofThen && loaded < THIN_CHARS && thinPeople < MANNER_PEOPLE) {
                 const found = best(MANNER_SECTIONS);
                 // One section after another, in the order above, until the person has about enough.
                 const kept = [];
@@ -1900,7 +1936,7 @@ export function selectCharacters(index, state, settings = {}) {
                 without.push({ name, theirs });
                 continue;
             }
-            for (const e of theirs) for (const n of e.names) talkedOf.add(norm(n));
+            for (const e of theirs) for (const n of namesNow(e)) talkedOf.add(norm(n));
             if (picked.has(brief.uid)) continue;
             mentions++;
             pick(brief, name, fromLine(name) ? 'only mentioned (in the Scene line)' : 'only mentioned');
@@ -1914,7 +1950,7 @@ export function selectCharacters(index, state, settings = {}) {
         const period = periodOf(state.era);
         for (const { name, theirs } of basic ? without : []) {
             if (result.cards.length >= CARD_PEOPLE || (cfg.maxMentions > 0 && mentions >= cfg.maxMentions)) break;
-            const aliases = new Set(theirs.flatMap(e => e.names.map(norm)));
+            const aliases = new Set(theirs.flatMap(e => namesNow(e).map(norm)));
             if ([...aliases].some(a => talkedOf.has(a))) continue;
             // Someone talked about in the years long before the story who has no page there stays a name.
             const portraits = theirs.filter(e => e.kind === 'p' && basic.has(e.uid) && !presentUids.has(e.uid) && !picked.has(e.uid) && (!longAgo || has(e.def, eraIdx)));
@@ -1952,7 +1988,7 @@ export function selectCharacters(index, state, settings = {}) {
     const everyName = label => {
         const names = namesIn(label);
         const all = new Set(names.map(norm));
-        for (const e of entriesFor(names)) for (const n of e.names) all.add(norm(n));
+        for (const e of entriesFor(names)) for (const n of namesNow(e)) all.add(norm(n));
         return all;
     };
     const physical = new Set();
@@ -1967,7 +2003,7 @@ export function selectCharacters(index, state, settings = {}) {
         label: p.label,
         ...(p.powers ? { powers: p.powers } : {}),
         ...(p.mine && played.kind === 'custom' ? { own: played.text } : {}),
-        aliases: [...new Set(p.entries.flatMap(uid => index.byUid.get(uid).names.map(norm)))],
+        aliases: [...new Set(p.entries.flatMap(uid => namesNow(index.byUid.get(uid)).map(norm)))],
     }));
     return result;
 }

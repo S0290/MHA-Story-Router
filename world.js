@@ -66,16 +66,23 @@ export function matchTextOf(entry) {
     return typeof match === 'string' && match.trim() ? match : String(entry?.content ?? '');
 }
 
-/** Main-story period codes in a piece of text ("MHA-22"). Film and Vigilantes codes do not count. */
-const PERIOD_CODE = /MHA-(\d\d)(?!\d)/g;
-const periodsIn = text => [...String(text).matchAll(PERIOD_CODE)].map(m => Number(m[1]));
+/** Where a period of the years before the main story sits in time, below its first number: the years long before,
+ *  the two older flashbacks of Vigilantes, then Vigilantes itself. */
+const beforeStory = (flashback, n) => (flashback ? (n > 2 ? -4 + n / 100 : -3 + n / 10) : -1 + n / 10);
+/** Period codes in a piece of text ("MHA-22", "MHA-VIG-06"), as places in time. Film codes do not count. The books
+ *  write "MHA-00" for anything before U.A., a parent's youth included, so that one hides nothing in any period. */
+const PERIOD_CODE = /MHA-(VIG-FB-|VIG-)?(\d\d)(?!\d)/g;
+const HAS_PERIOD = /MHA-(?:VIG-(?:FB-)?)?\d\d/;
+const periodsIn = text => [...String(text).matchAll(PERIOD_CODE)].map(m => (m[1] ? beforeStory(m[1] === 'VIG-FB-', Number(m[2])) : Number(m[2]) || -9));
+/** Whether a text dates anything with a period code. */
+export const hasPeriod = text => HAS_PERIOD.test(String(text ?? ''));
 /** Where a film sits in the main story: before the forest camp, around the Joint Training, in the winter work
  *  studies, before the final war. */
 const FILM_AT = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 15, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
 
 /**
  * The main-story period an era stands at, as a number ("MHA-16" → 16), for comparing with the period codes written
- * in an entry. A film counts as the point of the main story it is set at; the Vigilantes strands as the very start.
+ * in an entry. A film counts as the point of the main story it is set at; the years before the story lie below zero.
  * @param {string|null} era
  * @returns {number|null} null when the era is unknown
  */
@@ -83,8 +90,8 @@ export function periodNumber(era) {
     const m = /^MHA-(\d\d)$/.exec(era ?? '');
     if (m) return Number(m[1]);
     if (FILM_AT[era] !== undefined) return FILM_AT[era];
-    if (/^MHA-VIG/.test(era ?? '')) return 0;
-    return null;
+    const before = /^MHA-VIG-(FB-)?(\d\d)$/.exec(era ?? '');
+    return before ? beforeStory(!!before[1], Number(before[2])) : null;
 }
 
 /** Splits a line into sentences without breaking after an initial or a title ("Mt. Lady", "U.A.", "No. 2"). */
@@ -103,7 +110,8 @@ function sentencesOf(line) {
 }
 
 /** A heading that dates its whole section: "**Armored All Might** (MHA-22)", "**After the war (MHA-19 to MHA-22)**". */
-const SECTION_DATE = '\\((?:from |since |developed |baseline, )?MHA-\\d\\d(?:(?: to |\\.\\.)MHA-\\d\\d| onward)?\\)';
+const ONE_PERIOD = 'MHA-(?:VIG-(?:FB-)?)?\\d\\d';
+const SECTION_DATE = `\\((?:from |since |developed |baseline, )?${ONE_PERIOD}(?:(?: to |\\.\\.)${ONE_PERIOD}| onward)?\\)`;
 const DATED_SECTION = new RegExp(`^\\*\\*[^*]+\\*\\*\\s*${SECTION_DATE}\\s*$|^\\*\\*[^*(]+${SECTION_DATE}\\*\\*\\s*$`);
 const HEADING = /^\*\*[^*]+\*\*(?:\s*\([^)]*\))?\s*$/;
 const TITLE = /^#{1,6}\s/;
@@ -129,8 +137,8 @@ const TITLE = /^#{1,6}\s/;
  */
 export function hideLaterLines(text, now) {
     const source = String(text ?? '');
-    if (now === null || now === undefined || !/MHA-\d\d/.test(source)) return { text: source, hidden: 0 };
-    const later = s => { const p = periodsIn(s); return p.length > 0 && Math.min(...p) > now; };
+    if (now === null || now === undefined || !hasPeriod(source)) return { text: source, hidden: 0 };
+    const later = (s, at = now) => { const p = periodsIn(s); return p.length > 0 && Math.min(...p) > at; };
     const out = [];
     let hidden = 0;
     let skipSection = false; // inside a section whose heading is dated later
@@ -155,14 +163,16 @@ export function hideLaterLines(text, now) {
         if (skipIndent >= 0 && indent > skipIndent) { hidden++; continue; }
         skipIndent = -1;
         const codes = periodsIn(line);
-        if (!codes.length || Math.max(...codes) <= now) { out.push(line); continue; }
+        // The line at the top of an entry that says which of the years before the story it is for is no event.
+        const at = now < 0 && /^\s*◇ WHEN:/.test(line) ? 0 : now;
+        if (!codes.length || Math.max(...codes) <= at) { out.push(line); continue; }
         const lead = /^(\s*-\s+)/.exec(line)?.[1] ?? '';
         // A bullet dated wholly later goes whole, with what is indented under it.
-        if (lead && Math.min(...codes) > now) { hidden++; skipIndent = indent; continue; }
+        if (lead && Math.min(...codes) > at) { hidden++; skipIndent = indent; continue; }
         // Anything else is cut at its first sentence dated later. A sentence that cites an earlier and a later
         // period together stays.
         const parts = sentencesOf(line.slice(lead.length));
-        const cutAt = parts.findIndex(later);
+        const cutAt = parts.findIndex(s => later(s, at));
         if (cutAt < 0) { out.push(line); continue; }
         hidden += parts.length - cutAt;
         const rest = parts.slice(0, cutAt).join('').trim();
