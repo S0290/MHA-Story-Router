@@ -11,7 +11,7 @@
  *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, ELSEWHERE_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, normalizeName, addRecordInfo, addStartingStates, cutRecord } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf, hideLaterLines, periodNumber } from './world.js';
 import { FRONTS_DEFAULTS, readTimetables, frontsNow } from './fronts.js';
@@ -25,7 +25,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.26.1';
+const VERSION = '1.27.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -286,12 +286,29 @@ function wholeChat() {
 function decide(worlds) {
     const cfg = settings();
     const started = performance.now();
-    const state = readState(currentMessages(), { readDepth: cfg.readDepth });
     const prefs = chatPrefs();
-    const era = normalizeEra(prefs.eraOverride) ?? state.era;
+    // The reply that ends a flashback is written in the present again: read the chat as it stood before it.
+    const read = currentMessages();
+    const backNow = cfg.enabled && cfg.sceneMenu && !normalizeEra(prefs.eraOverride) ? afterFlashback(read) : null;
+    const messages = backNow ?? read;
+    const state = readState(messages, { readDepth: cfg.readDepth });
+    if (backNow) state.eraSource = 'return from flashback';
+    let era = normalizeEra(prefs.eraOverride) ?? state.era;
+    // The years long before the story are periods of their own. The bot hears of them when the moment calls for
+    // it, and a story with no period yet starts in the one the player's message describes.
+    const storyBook = cfg.enabled && cfg.sceneMenu ? indexCache.get(worlds.story[0])?.index : null;
+    // A memory of those years comes along as one scene, while the story stays where it is.
+    const before = messages.slice(0, -1).filter(m => m.is_user).pop()?.mes ?? '';
+    const memory = storyBook ? memoryScene(storyBook, era, state, before) : null;
+    let earlier = storyBook ? earlierYears(storyBook, era, state, wholeChat().filter(m => m && !m.is_user).length, memory) : null;
+    if (!era && earlier?.guess) {
+        era = state.era = earlier.guess;
+        state.eraSource = 'your message';
+        earlier = earlierYears(storyBook, era, state);
+    }
     // A scene tracker in the bot's replies, when the chat has one, says who else is physically there.
     // Whether they also get entries is a setting; who is physically there is read either way.
-    const tracker = readTracker(wholeChat());
+    const tracker = readTracker(backNow ?? wholeChat());
     // What has come up in this story so far, for releasing a backstory that would otherwise give a secret away:
     // the messages of the whole chat, read only when a backstory is about to be held, and the player's facts.
     const chatTexts = () => wholeChat().map(m => String(m.mes ?? ''));
@@ -308,6 +325,10 @@ function decide(worlds) {
             // that setting is on) and the menu can tell when the era is ending.
             const progress = cfg.sceneMenu ? readProgress(wholeChat(), era) : null;
             const result = select(cached.index, state, cfg, { ...prefs, progress });
+            if (memory && cached.index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
+                const { uid, id, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;
+                result.picks.push({ uid, id, era: from, kind, title, chapterTitle, chapter, position, chars: chars + MEMORY_NOTE.length + 1, reason: 'a memory in your message', score: memory.score, memory: true });
+            }
             // Two copies of the story book active at once would inject every scene twice: the first book wins.
             result.picks = result.picks.filter(p => !seenIds.has(p.id));
             for (const p of result.picks) seenIds.add(p.id);
@@ -369,6 +390,9 @@ function decide(worlds) {
         at: Date.now(),
         ms: performance.now() - started,
         fronts,
+        earlier,
+        // The period a flashback has just been left for, which the bot's own last replies do not carry.
+        backTo: backNow && era ? era : null,
         worlds,
         sources: Object.fromEntries([...worlds.characters, ...worlds.world].map(w => [w, bookInfo.get(w)?.source ?? ''])),
         storyOn: !!cfg.enabled,
@@ -428,7 +452,9 @@ function applyMenu(decision) {
     if (decision) decision.facts = facts ? { lines: chatPrefs().facts.length, chars: facts.length } : null;
     // What is happening on the other fronts of a battle goes before the menu, whose instructions stay last.
     const fronts = cfg.enabled && cfg.otherFronts ? decision?.fronts?.text : '';
-    const text = [facts, fronts, menu?.text, states].filter(Boolean).join('\n');
+    const earlier = cfg.enabled && cfg.sceneMenu ? decision?.earlier?.text : '';
+    const back = cfg.enabled && cfg.sceneMenu && decision?.backTo ? `[The flashback is over and the scene is back in ${decision.backTo}: write that code in the HUD's Scene line and in the MHA_CURRENT comment again, with the people and the states of the present.]` : '';
+    const text = [facts, fronts, earlier, back, menu?.text, states].filter(Boolean).join('\n');
     try {
         const c = ctx();
         if (text && typeof c.setExtensionPrompt === 'function') {
@@ -543,6 +569,7 @@ function onEntriesLoaded(lists) {
                 // who knows what goes out cut to the secrets in play and to this period; a scene that takes place
                 // away from the current one gets a line saying so.
                 if (pick.text) e.content = pick.text;
+                else if (pick.memory) e.content = `${MEMORY_NOTE}\n${e.content}`;
                 else if (pick.elsewhere) {
                     e.content = `${ELSEWHERE_NOTE}\n${e.content}`;
                     pick.chars = e.content.length;
@@ -601,7 +628,7 @@ function onEntriesLoaded(lists) {
 
     if (cfg.notify && generation && !generation.dryRun && !generation.notified && (decision.books.length || decision.characters.length || decision.atlas.length)) {
         generation.notified = true;
-        const scenes = decision.books.flatMap(b => b.result.picks).filter(p => p.reason.startsWith('matches') || p.reason.startsWith('chosen') || p.reason === 'pinned' || p.reason === 'next beat');
+        const scenes = decision.books.flatMap(b => b.result.picks).filter(p => p.reason.startsWith('matches') || p.reason.startsWith('chosen') || p.reason === 'pinned' || p.reason === 'next beat' || p.memory);
         const people = decision.characters.flatMap(c => c.result.people ?? []).filter(p => p.entries?.length).map(p => p.label);
         const topics = decision.atlas.flatMap(a => a.result.picks).length;
         const lines = [];
@@ -800,6 +827,10 @@ const PANEL_HTML = `
       <label class="checkbox_label" for="mha_router_creatures" title="The bot keeps the Cast line and the tracker for people, so Nomu and High-Ends fighting in a scene are never listed there. With this on, a creature page (Nomu, High-End Nomu, the Monster Cat) loads when the bot's latest reply or the HUD's Scene line names it. These pages are short, about 100 to 250 tokens.">
         <input id="mha_router_creatures" type="checkbox">
         <span>Count creatures the bot's reply names (Nomu, High-Ends)</span>
+      </label>
+      <label class="checkbox_label" for="mha_router_contacts" title="The bot often leaves whoever is on the phone or writing messages out of the Cast line, and they then count as merely talked about. With this on, someone the bot's latest reply shows speaking over a phone, a radio or an earpiece, or writing in a chat, gets their portrait and state like everyone else in the scene. Up to four people a turn.">
+        <input id="mha_router_contacts" type="checkbox">
+        <span>Count people who are calling or texting as present</span>
       </label>
       <label class="checkbox_label" for="mha_router_backstory" title="Most people have a long record in the book that never loads: 5,000 to 15,000 tokens telling their whole life. When your message or the bot's last reply turns to the past (remember, years ago, as a child, came back…), or the last few messages do so twice, each person in the scene whom they name gets the Backstory section of that record, for up to three people per turn, about 200 to 800 tokens each. It stops before the period being played, and before anything that would give away who someone really is or a tie to All For One, unless this period's entries or your facts for the story (/mha-fact) have already brought that up.">
         <input id="mha_router_backstory" type="checkbox">
@@ -1006,6 +1037,10 @@ function choiceLine(result) {
 }
 
 /** One line on where an event on several fronts stands. */
+function earlierLine(e) {
+    return `Years long before the story, shown to the bot with their codes: ${e.periods.map(p => `${p.era} ${p.title}`).join(', ')}. To go there yourself, write "Set stage ${e.periods[0].era}." in your message.`;
+}
+
 function frontsHead(f) {
     const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself${f.held ? ', as far as it goes until the bot names a later scene' : ''}` : '';
     return `Other fronts: ${f.title}, step ${f.step + 1} of ${f.steps}${by}: ${f.label}`;
@@ -1050,6 +1085,7 @@ function renderStatus() {
             const away = p.elsewhere ? ' <span class="mha-router-dim">(marked: elsewhere)</span>' : '';
             lines.push(`<div class="mha-router-pick"><span class="mha-router-tag">${escapeHtml(p.reason)}</span> ${escapeHtml(p.era ? `${p.era} · ` : '')}${escapeHtml(p.title)}${away}${detail}${skipped}</div>`);
         }
+        if (d.earlier) lines.push(`<div class="mha-router-dim">${escapeHtml(earlierLine(d.earlier))}</div>`);
         const sceneCount = r.picks.filter(p => p.era && p.kind !== 'overview').length;
         if (r.eraKnown && !sceneCount) lines.push('<div class="mha-router-dim">No canon scene matches this moment closely enough.</div>');
         if (r.menu?.text) {
@@ -1176,6 +1212,7 @@ function bindPanel() {
     $('#mha_router_fronts_ahead').val(cfg.frontsAhead).on('change', function () { cfg.frontsAhead = clamp(this.value, 0, 20, FRONTS_DEFAULTS.frontsAhead); this.value = cfg.frontsAhead; save(); rescan(); });
     $('#mha_router_disclosures').prop('checked', cfg.disclosures).on('change', function () { cfg.disclosures = this.checked; save(); rescan(); });
     $('#mha_router_tracker').prop('checked', cfg.trackerPresence).on('change', function () { cfg.trackerPresence = this.checked; save(); rescan(); });
+    $('#mha_router_contacts').prop('checked', cfg.contactsPresent).on('change', function () { cfg.contactsPresent = this.checked; save(); rescan(); });
     $('#mha_router_creatures').prop('checked', cfg.creaturesPresent).on('change', function () { cfg.creaturesPresent = this.checked; save(); rescan(); });
     $('#mha_router_ahead_chapters').val(cfg.aheadChapters).on('change', function () { cfg.aheadChapters = clamp(this.value, 0, 20, DEFAULT_SETTINGS.aheadChapters); this.value = cfg.aheadChapters; save(); rescan(); });
     $('#mha_router_notify').prop('checked', cfg.notify).on('change', function () { cfg.notify = this.checked; save(); });
@@ -1291,6 +1328,7 @@ function statusBody() {
     }
     if (dossierAsk.length) parts.push(`Dossier going out with the next reply (/mha-dossier): ${dossierAsk.join(', ')}.`);
     if (d.fronts) parts.push([frontsHead(d.fronts), d.fronts.here.length ? `Left out, the player is there: ${d.fronts.here.join('; ')}` : '', d.fronts.text].filter(Boolean).join('\n'));
+    if (d.earlier) parts.push(`${earlierLine(d.earlier)}\n${d.earlier.text}`);
     if (d.facts) parts.push(`Facts of this story: ${d.facts.lines} sent with every reply (about ${Math.round(d.facts.chars / 4)} tokens). /mha-fact lists them.`);
     if (d.worlds.world.length && !d.worldOn) parts.push('World routing is switched off.');
     for (const { world, result } of d.atlas) {

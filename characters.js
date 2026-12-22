@@ -14,6 +14,7 @@
  * Pure logic, no SillyTavern or DOM dependencies.
  */
 
+import { isPastPeriod } from './core.js';
 import { hideLaterLines, periodNumber } from './world.js';
 
 export const CHARACTER_DEFAULTS = Object.freeze({
@@ -32,6 +33,9 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     // Creatures (Nomu, High-Ends, the Monster Cat) never go in the Cast line, which the bot keeps for people. With
     // this on, one named in the bot's latest reply or in the HUD's Scene line is in the scene and gets its page.
     creaturesPresent: true,
+    // Someone on the other end of a call, a text thread or a group chat speaks in the scene without being there, and
+    // the bot lists them in Cast only some of the time. With this on they count as present (see findContacts).
+    contactsPresent: true,
     maxMentions: 0,
     // State menu: the bot is shown the states each person in the scene can move to, so it can advance them.
     stateMenu: true,
@@ -532,6 +536,125 @@ export function findSceneLineMentions(index, line) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// People on the phone and in messages
+// ---------------------------------------------------------------------------------------------------------------
+
+/** At most this many people from one reply: a class chat has twenty members, and the last to write matter most. */
+const CONTACT_PEOPLE = 4;
+/** People known only from "a message from …" fill up to this many: an inbox lists a week of them. */
+const CONTACT_SENDERS = 2;
+const DEVICE = String.raw`(?:(?:smart|cell|flip|pay|burner |mobile )?phone|telephone|handset|speaker(?:phone)?|receiver|ear-?piece|ear-?bud|headset|walkie-talkie|transceiver|radio|comms?|communicator|line|call|connection)`;
+/** The reply is about a phone, a chat or a radio at all. Without this, "Name:" at the start of a line is a list. */
+const RE_CONTACT_CUE = /\b(?:phones?|telephone|texts?|texted|texting|messag\w+|chats?|DMs?|inbox|notifications?|unread|voicemail|calls?|caller|dial\w*|receiver|ear-?piece|comms?|radio|video ?call|typing|screen)\b/i;
+const RE_VOICE = /\b(?:voice|laugh\w*|chuckl\w*|breath\w*|sigh\w*|tone|words|cackle|says|asks|replies|answers|murmurs|rasps|mutters|snaps|shouts|barks|drawls|adds|whispers|continues|calls)\b/i;
+/** The loudspeakers of a stadium or a television carry to everyone; that is a broadcast, not a conversation. */
+const RE_BROADCAST = /\b(?:television|TV|broadcast|announcer|commentary|commentator|stadium|arena|PA|overhead|news|loudspeaker)\b/i;
+/** Sound that comes out of the device. "Says into the phone" is the other way round: that person is here. */
+const RE_OUT_OF_DEVICE = new RegExp(String.raw`\b(?:through|over|from|across|out of|down|on|via)\s+(?:(?:the|his|her|their|its|a|an|[A-Z][\w-]+(?:'|’)s)\s+)?(?:[\w-]+\s+){0,3}?${DEVICE}\b`, 'i');
+const RE_INTO_DEVICE = new RegExp(String.raw`\binto\s+(?:(?:the|his|her|their|its|a|an)\s+)?(?:[\w-]+\s+){0,3}?${DEVICE}\b`, 'i');
+const RE_OTHER_END = /\b(?:on|at|from) the other end\b(?! of the (?:table|room|hall|corridor|bar|street|couch|sofa|field|line of))/i;
+/** "A message from Midoriya", "Uraraka's reply comes in", "Kendo texts back". */
+const RE_FROM = /\b(?:messages?|texts?|repl(?:y|ies)|DMs?|voicemails?|voice notes?|(?:incoming |video |phone )calls?)\b[^.!?\n]{0,30}?\bfrom\s+$/i;
+const RE_THEIRS = /^(?:'|’)s?\s+(?:[\w-]+\s+){0,2}?(?:repl(?:y|ies)|texts?|messages?|voicemail)\s+(?:arrives?|comes?|appears?|pops?|lands?|lights?|reads?|follows?|drops?|slides?|blinks?)\b/i;
+const RE_TEXTS = /^\s+(?:texts|is typing|begins typing|types back|messages back|writes back|starts typing|picks up the (?:call|phone)|answers the (?:call|phone))\b/i;
+/** The open conversation: "slides up Izuku Midoriya's thread", "at the bottom of Aizawa's window". */
+const RE_THREAD = /^(?:'|’)s?\s+(?:[\w-]+\s+){0,2}?(?:thread|chat|window|conversation|contact|bubble)\b/i;
+const RE_THREAD_WITH = /\b(?:thread|chat|conversation)\s+(?:with|from)\s+$/i;
+/** "Ochaco's voice comes through slightly tinny". */
+const RE_COMES_THROUGH = /^(?:'|’)s?\s+(?:[\w-]+,?\s+){0,4}?voice\s+(?:comes|crackles|cuts|rings|filters|bursts|pours|spills)\s+(?:back\s+)?through\b(?!\s+the\s+(?:[\w-]+\s+){0,2}(?:door|wall|trees|air|crowd|smoke|dust|mask|window|glass|hall|room|fog|rain)\b)/i;
+/** The player writes or speaks into a phone: a line of theirs set as a message, or "I type", "I reply", "Send." */
+const RE_PLAYER_WRITES = /(?:^|\n)\W*>\W*["“]|\bI\W+(?:\w+\W+){0,2}?(?:type|text|message|reply|respond|dial)\b|\band\W+send\b|(?:^|[.*\n])\s*Send\b/i;
+/** What may stand beside the name in a message label: a time, a date, a counter, brackets and marks. */
+const LABEL_EXTRA = /\b(?:\d{1,2}:\d{2}(?::\d{2})?|[AP]M|\d{1,4}|(?:first|second|third|fourth|fifth|sixth|last|then|today|yesterday|just now|unread|new|read|sent|voice|text|dm|you|to|from)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)\b|[^\p{L}\p{N}]+/giu;
+
+/** Two names of one person: they share an entry in the book. */
+const samePeople = (index, a, b) => {
+    if (norm(a) === norm(b) || norm(b).split(' ').includes(norm(a))) return true;
+    const theirs = new Set(index.byName.get(norm(b)));
+    return (index.byName.get(norm(a)) ?? []).some(e => theirs.has(e));
+};
+
+/** Narration only: what people say aloud is about others as often as not. */
+const withoutQuotes = text => text.replace(/["“][^"”\n]*["”]?/g, quote => ' '.repeat(quote.length));
+
+/**
+ * People the bot's latest reply has on the other end of a call, a text thread or a chat, the surest first.
+ *
+ * Read are: message labels ("**Uraraka — 07:41:** …", "[03:04] Tenya Iida: …"), a voice coming out of a device,
+ * "on the other end of the line", and a message, reply or call from someone. A name inside a message ("Bakugo is
+ * safe") is only talked about, and so is the sender of a missed call.
+ * @param {ReturnType<typeof buildCharacterIndex>} index
+ * @param {string} text The reply, without its HUD
+ * @returns {string[]}
+ */
+export function findContacts(index, text) {
+    if (!text || !RE_CONTACT_CUE.test(text)) return [];
+    const voices = [];
+    const writers = [];
+    const senders = [];
+    const add = (list, name) => { if (name) list.push(name); };
+    for (const line of String(text).split(/\n+/)) {
+        // ---- a message with its writer in front
+        const label = /^([^:\n]{2,70}?(?:\d{1,2}:\d{2}[^:\n]{0,14})?):(?!\d)/.exec(line.replace(/^([^\p{L}\p{N}]*)\d{1,2}:\d{2}(?::\d{2})?/u, '$1'));
+        if (label) {
+            const head = label[1].replace(/^\W*(?:first|second|third|fourth|fifth|sixth|then|last)\s*$/i, '');
+            // "Third: **Shota Aizawa:** Keep that phone charged."
+            const inner = head ? head : (/^[^:\n]{2,20}:\s*([^:\n]{2,50}):/.exec(line)?.[1] ?? '');
+            // "Ochaco Uraraka" is found as the whole name and as each half of it: one person, not three.
+            const names = findMentions(index, inner).sort((a, b) => b.length - a.length);
+            if (names.length && names.every(n => samePeople(index, n, names[0]))) {
+                const rest = names.reduce((left, n) => left.replace(n, ' '), inner).replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(LABEL_EXTRA, ' ').trim();
+                // One more word may stand there: the other half of a name the book files under one half only.
+                if (!/\s/.test(rest) && (!rest || /^\p{Lu}/u.test(rest))) add(writers, names[0]);
+            }
+        }
+        // ---- narration, one sentence at a time
+        for (const sentence of withoutQuotes(line).split(/(?<=[.!?…])["”*\s]+(?=[\p{Lu}*])/u)) {
+            const otherEnd = RE_OTHER_END.exec(sentence);
+            const out = RE_VOICE.test(sentence) ? RE_OUT_OF_DEVICE.exec(sentence) : null;
+            if (!otherEnd && !out && !/\b(?:messag|text|repl|DM|voice|call|typ|writes|picks|thread|chat|window|conversation|contact|bubble)/i.test(sentence)) continue;
+            const names = findMentions(index, sentence);
+            if (!names.length) continue;
+            if (otherEnd) {
+                // "…, with Giran on the other end": the name before it. "On the other end, Uraraka …": the one after.
+                const after = findMentions(index, sentence.slice(otherEnd.index));
+                const before = findMentions(index, sentence.slice(Math.max(0, otherEnd.index - 40), otherEnd.index));
+                add(voices, /\b(?:with|to|and)\b[^.]{0,40}$/i.test(sentence.slice(0, otherEnd.index)) && before.length ? before[before.length - 1] : after[0]);
+            } else if (out && !RE_INTO_DEVICE.test(sentence) && !RE_BROADCAST.test(sentence)) {
+                // "Garaki's voice crackles through the earpiece": a name, then the voice, then the device. Or the
+                // device first: "Through the speakerphone, the voice of the broker, Giran, …".
+                const lead = sentence.slice(0, out.index);
+                const before = findMentions(index, lead);
+                const speaks = before.find(name => RE_VOICE.test(lead.slice(lead.indexOf(name) + name.length)));
+                add(voices, speaks ?? (before.length ? null : findMentions(index, sentence.slice(out.index))[0]));
+            }
+            for (const name of names) {
+                for (let at = sentence.indexOf(name); at >= 0; at = sentence.indexOf(name, at + name.length)) {
+                    const lead = sentence.slice(0, at).replace(/\*+/g, '');
+                    const tail = sentence.slice(at + name.length).replace(/\*+/g, '');
+                    if (RE_COMES_THROUGH.test(tail)) { add(voices, name); break; }
+                    if (RE_THREAD.test(tail) || RE_THREAD_WITH.test(lead) || RE_TEXTS.test(tail)) { add(writers, name); break; }
+                    if ((RE_FROM.test(lead) && !/\bmissed\b/i.test(lead)) || RE_THEIRS.test(tail)) { add(senders, name); break; }
+                }
+            }
+        }
+    }
+    // The last to write first: in a long thread the older messages are being scrolled past.
+    const found = [];
+    const seen = new Set();
+    const order = [...voices, ...writers.reverse()].map(name => ({ name })).concat(senders.reverse().map(name => ({ name, sender: true })));
+    for (const { name, sender } of order) {
+        if (sender && found.length >= CONTACT_SENDERS) break;
+        const names = [norm(name)];
+        for (const e of index.byName.get(names[0]) ?? []) for (const n of e.names) names.push(norm(n));
+        if (names.some(n => seen.has(n))) continue;
+        for (const n of names) seen.add(n);
+        found.push(name);
+    }
+    return found.slice(0, CONTACT_PEOPLE);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Sections of the long records
 // ---------------------------------------------------------------------------------------------------------------
 //
@@ -937,6 +1060,14 @@ export function formatStateMenu(menu, era) {
     return `${lines.join('\n')}]`;
 }
 
+/** How long after the years before the story a set of periods begins: the two older flashbacks, Vigilantes, the main story. */
+function fromStart(index, mask) {
+    const order = era => { const n = Number(/(\d+)$/.exec(era)?.[1] ?? 0); return era.startsWith('MHA-VIG-FB') ? n : era.startsWith('MHA-VIG') ? 100 + n : era.startsWith('MHA-FILM') ? 300 + n : 200 + n; };
+    let best = Infinity;
+    index.eras.forEach((era, i) => { if (has(mask, i) && !isPastPeriod(era)) best = Math.min(best, order(era)); });
+    return best;
+}
+
 function nearestEra(mask, eraIdx, total) {
     let best = Infinity;
     for (let i = 0; i < total; i++) if (has(mask, i)) best = Math.min(best, Math.abs(i - eraIdx));
@@ -955,6 +1086,7 @@ export function selectCharacters(index, state, settings = {}) {
     const result = { active: eraIdx !== undefined, era: state.era, people: [], picks: [], unknown: [], stateMenu: [], stateMenuText: '' };
     // Without a known era the book keeps its own keys, so setup pages and start commands behave as before.
     if (eraIdx === undefined) return result;
+    const longAgo = isPastPeriod(state.era);
 
     const picked = new Map();
     const pick = (entry, person, reason) => {
@@ -1012,6 +1144,15 @@ export function selectCharacters(index, state, settings = {}) {
         for (const e of entriesFor(a.names)) for (const n of e.names) aliases.add(norm(n));
         if ([...aliases].some(n => inLatestReply.has(n))) addPerson(a.names.join(' / '), 'tracked by the bot and in its latest reply');
     }
+    // Someone on the phone or in a chat is talking in the scene. The bot lists them in Cast in one reply and leaves
+    // them out of the next, and the player answering a text rarely writes the name.
+    result.contacts = cfg.contactsPresent ? findContacts(index, state.botText ?? '') : [];
+    // The reply that only shows "Delivered" under the player's text does not say whose thread is open. While the
+    // player goes on writing, it is still the one from the reply before.
+    if (cfg.contactsPresent && !result.contacts.length && RE_CONTACT_CUE.test(state.botText ?? '') && RE_PLAYER_WRITES.test(state.userText ?? '')) {
+        result.contacts = findContacts(index, state.prevBotText ?? '').slice(0, 1);
+    }
+    for (const name of result.contacts) addPerson(name, 'on the phone or in messages');
     // A scene tracker lists everyone physically there, where the Cast line stops at about six. They come after the
     // people above, so a limit on people per turn keeps the Cast first.
     if (cfg.trackerPresence) for (const name of state.trackerPresent ?? []) addPerson(name, 'placed in the scene by the tracker');
@@ -1101,14 +1242,18 @@ export function selectCharacters(index, state, settings = {}) {
             for (const e of live.sort(byPriority)) pick(e, person.label, 'portrait for this era');
         } else {
             const byOwnEra = portraits.filter(e => has(e.prim, eraIdx)).sort((a, b) => byPriority(a, b) || b.chars - a.chars);
-            if (byOwnEra.length) {
+            // Long before the story every other period lies ahead: the first one the person is written for is nearest.
+            const first = longAgo ? portraits.filter(e => e.def).sort((a, b) => fromStart(index, a.def) - fromStart(index, b.def) || byPriority(a, b))[0] : null;
+            if (first) {
+                pick(first, person.label, 'their earliest period (none for the years long before the story)');
+            } else if (byOwnEra.length) {
                 pick(byOwnEra[0], person.label, 'portrait for this era (its own keys never fire)');
             } else if (portraits.length) {
                 // An earlier period is preferred: a later one describes the person as they have not become yet.
                 const earlier = e => { for (let i = eraIdx - 1; i >= 0; i--) if (has(e.def | e.prim, i)) return eraIdx - i; return null; };
-                const past = portraits.filter(e => earlier(e) !== null).sort((a, b) => earlier(a) - earlier(b) || byPriority(a, b))[0];
-                if (past) {
-                    pick(past, person.label, 'last earlier period (no portrait for this era)');
+                const before = portraits.filter(e => earlier(e) !== null).sort((a, b) => earlier(a) - earlier(b) || byPriority(a, b))[0];
+                if (before) {
+                    pick(before, person.label, 'last earlier period (no portrait for this era)');
                 } else {
                     const nearest = [...portraits].sort((a, b) =>
                         nearestEra(a.def | a.prim, eraIdx, index.eras.length) - nearestEra(b.def | b.prim, eraIdx, index.eras.length) || byPriority(a, b))[0];
@@ -1193,7 +1338,9 @@ export function selectCharacters(index, state, settings = {}) {
         if (cfg.stateMenu) {
             const byCode = new Map();
             // Usable here: by its own period, or by where it was placed (see buildCharacterIndex).
-            const usable = states.filter(e => e.code && has(e.usable ?? (e.expl | e.def | e.prim), eraIdx))
+            // A state filed under every period at once was never meant for the years long before the story.
+            const everywhere = (1n << BigInt(index.eras.length)) - 1n;
+            const usable = states.filter(e => e.code && has(e.usable ?? (e.expl | e.def | e.prim), eraIdx) && !(longAgo && e.expl === everywhere))
                 .sort((a, b) => Number(has(b.expl, eraIdx)) - Number(has(a.expl, eraIdx)) || byPriority(a, b));
             for (const e of usable) if (!byCode.has(e.code)) byCode.set(e.code, e);
             if (chosen?.code && !byCode.has(chosen.code)) byCode.set(chosen.code, chosen);
@@ -1257,7 +1404,8 @@ export function selectCharacters(index, state, settings = {}) {
     // in the player's newest message first, then those in the bot's latest reply, then those named just before.
     // The sections on manner go to anyone with little loaded.
     result.sections = [];
-    const records = index.records;
+    // The records tell a whole life with few dates in it. In the years long before the story nearly all of it lies ahead.
+    const records = longAgo ? null : index.records;
     if (records && (cfg.backstory || cfg.mannerWhenThin)) {
         const period = periodOf(state.era);
         // A portrait written for several periods goes out without its lines dated later than now (index.js hides
@@ -1420,7 +1568,7 @@ export function selectCharacters(index, state, settings = {}) {
             if (claimed.has(norm(name))) continue;
             claimed.add(norm(name));
             const theirs = entriesFor([name]);
-            const brief = theirs.filter(e => e.kind === 'm' && !presentUids.has(e.uid) && has(e.def | e.prim, eraIdx)).sort(byPriority)[0];
+            const brief = theirs.filter(e => e.kind === 'm' && !presentUids.has(e.uid) && has(longAgo ? e.def : e.def | e.prim, eraIdx)).sort(byPriority)[0];
             if (!brief) {
                 without.push({ name, theirs });
                 continue;
@@ -1441,7 +1589,8 @@ export function selectCharacters(index, state, settings = {}) {
             if (result.cards.length >= CARD_PEOPLE || (cfg.maxMentions > 0 && mentions >= cfg.maxMentions)) break;
             const aliases = new Set(theirs.flatMap(e => e.names.map(norm)));
             if ([...aliases].some(a => talkedOf.has(a))) continue;
-            const portraits = theirs.filter(e => e.kind === 'p' && basic.has(e.uid) && !presentUids.has(e.uid) && !picked.has(e.uid));
+            // Someone talked about in the years long before the story who has no page there stays a name.
+            const portraits = theirs.filter(e => e.kind === 'p' && basic.has(e.uid) && !presentUids.has(e.uid) && !picked.has(e.uid) && (!longAgo || has(e.def, eraIdx)));
             const earlier = e => { for (let i = eraIdx - 1; i >= 0; i--) if (has(e.def | e.prim, i)) return eraIdx - i; return null; };
             const portrait = portraits.filter(e => has(e.def, eraIdx)).sort(byPriority)[0]
                 ?? portraits.filter(e => has(e.prim, eraIdx)).sort((a, b) => byPriority(a, b) || b.chars - a.chars)[0]
@@ -1469,7 +1618,8 @@ export function selectCharacters(index, state, settings = {}) {
     // Everyone who got a full entry, with every spelling of their name, so the world book can bring their
     // Quirks along. Cast order is kept.
     // Two answers to "who is here", for telling whether a loaded story scene takes place elsewhere. Physically
-    // there: the Cast line and whoever a scene tracker places, under every name they go by. Around: those plus
+    // there: the Cast line, less those it marks as on the phone, and whoever a scene tracker places, under every
+    // name they go by. Around: those plus
     // everyone counted as present above and everyone the bot's latest reply names, for a chat with no tracker,
     // where the Cast line alone (about six names) cannot rule anyone out.
     const everyName = label => {
@@ -1479,7 +1629,9 @@ export function selectCharacters(index, state, settings = {}) {
         return all;
     };
     const physical = new Set();
-    for (const name of [...(state.cast ?? []), ...(state.trackerSeen ?? state.trackerPresent ?? [])]) for (const a of everyName(name)) physical.add(a);
+    const remote = new Set((state.castRemote ?? []).map(norm));
+    const here = (state.cast ?? []).filter(name => !remote.has(norm(name)));
+    for (const name of [...here, ...(state.trackerSeen ?? state.trackerPresent ?? [])]) for (const a of everyName(name)) physical.add(a);
     const around = new Set([...claimed, ...physical]);
     for (const name of inLatestReply) for (const a of everyName(name)) around.add(a);
     result.physical = [...physical];

@@ -13,7 +13,7 @@
  * Pure logic, no SillyTavern or DOM dependencies.
  */
 
-import { tokenize } from './core.js';
+import { isPastPeriod, tokenize } from './core.js';
 
 export const WORLD_DEFAULTS = Object.freeze({
     routeWorld: true,
@@ -340,6 +340,9 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     const eraIdx = state.era ? index.eraIndex.get(state.era) : undefined;
     const result = { active: eraIdx !== undefined, era: state.era, picks: [] };
     if (eraIdx === undefined) return result;
+    // The years long before the story come last in the list of periods and first in time: what stands before them in
+    // the list is written for later, so nothing stands in there.
+    const longAgo = isPastPeriod(state.era);
 
     const seen = new Map();
     countTerms(index, state.location, seen, 'location');
@@ -375,7 +378,7 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
         let note = '';
         // Nothing written for this era: the last earlier period stands in, as it does for places. A later one
         // never does.
-        if (!best) {
+        if (!best && !longAgo) {
             best = owned.map(e => ({ e, gap: gapBefore(e.def, eraIdx, index.eras) }))
                 .filter(x => x.gap !== null)
                 .sort((a, b) => a.gap - b.gap || b.e.order - a.e.order)[0]?.e ?? null;
@@ -416,7 +419,7 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
         let note = '';
         // A place the HUD says the scene is in gets an entry even when none is written for this era: the last
         // earlier period stands in. A later period never does, because it describes what has not happened yet.
-        if (!valid.length && where.location) {
+        if (!valid.length && where.location && !longAgo) {
             const earlier = candidates.map(e => ({ e, gap: gapBefore(e.def, eraIdx, index.eras) }))
                 .filter(x => x.gap !== null)
                 .sort((a, b) => a.gap - b.gap || b.e.order - a.e.order)[0];

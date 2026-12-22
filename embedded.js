@@ -20,6 +20,9 @@ export const ERAS = Object.freeze([
     'MHA-FILM-01', 'MHA-FILM-02', 'MHA-FILM-03', 'MHA-FILM-04',
     ...Array.from({ length: 10 }, (_, i) => `MHA-VIG-${String(i).padStart(2, '0')}`),
     'MHA-VIG-FB-01', 'MHA-VIG-FB-02',
+    // Years before all of that, a period each: the first brothers, the long reign, the Shimura house, the
+    // Todoroki house, other early lives. See isPastPeriod in core.js.
+    'MHA-VIG-FB-03', 'MHA-VIG-FB-04', 'MHA-VIG-FB-05', 'MHA-VIG-FB-06', 'MHA-VIG-FB-07',
 ]);
 const ERA_INDEX = new Map(ERAS.map((era, i) => [era, i]));
 const ALL = (1n << BigInt(ERAS.length)) - 1n;

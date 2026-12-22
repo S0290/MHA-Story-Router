@@ -272,6 +272,8 @@ const RE_RETURN_CMD = /\b(?:return\s+from\s+(?:the\s+|this\s+)?(?:film|movie|fla
 const RE_USER_STAGE = new RegExp(
     String.raw`(?:\bset\s+(?:the\s+)?stage(?:\s+to)?|\bstart\s+(?:at|in|from)|\bcurrent\s+era\s*:|\bMHA_Start_Handler\b[^\n]{0,200}?)[\s:]*(${ERA_TOKEN})`
     + String.raw`|^[ \t]*(?:#{1,3}[ \t]*)?(${ERA_TOKEN})[ \t]*$`, 'im');
+/** A note after a name in Cast that puts the person at the other end of a phone, a chat or a radio. */
+const RE_REMOTE_NOTE = /\b(?:phone|call(?:ing)?|text(?:s|ing)?|messag\w*|chat|DMs?|online|radio|comms?|earpiece|video|voice(?:mail)?|remote(?:ly)?)\b/i;
 const RE_HUD_HEAD = /#{2,4}[ \t]*WORLD[ \t]+STATE[ \t]*#{0,4}/i;
 const RE_HUD_FIELD = /^\s*\*{0,2}(Time|Season|Location|Affiliation|Quirk|Scene|Stage|Condition)\*{0,2}\s*:\s*\*{0,2}\s*(.*?)\s*$/i;
 
@@ -434,11 +436,15 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         /** The HUD's Time line, and that of the bot's reply before it with the era it carried: for time skips. */
         time: '', prevTime: '', prevEra: null,
         cast: [], branches: [],
+        /** Those of the cast the bot marked as talking from elsewhere: "Ochaco Uraraka (on the phone)". */
+        castRemote: [],
         assignments: [],
         castCarried: false,
         /** @type {{raw: string, code: string|null, none: boolean, era: string|null, age: number}|null} The bot's scene choice */
         scene: null,
         userText: '', botText: '', recentText: '',
+        /** The bot's reply before its latest one, for a text thread that goes on without naming anyone. */
+        prevBotText: '',
         segments: [],
     };
     if (!Array.isArray(messages) || !messages.length) return state;
@@ -507,6 +513,7 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
             // A note in brackets after a name says how the person is there ("Inko Midoriya (hallucination)", the
             // scene menu allows it for visions and echoes). The name is what counts, and a comma inside the note
             // must not split it into two names.
+            if (cast) for (const m of cast[1].matchAll(/([^,()[\]]+?)\s*[([]([^)\]]*)/g)) if (RE_REMOTE_NOTE.test(m[2])) state.castRemote.push(m[1].trim());
             if (cast) state.cast = cast[1].replace(/\([^)]*\)?|\[[^\]]*\]?/g, '').split(',').map(x => x.trim()).filter(Boolean);
             // Progression states the bot has assigned, e.g. "Izuku Midoriya=S03" or "Chizome Akaguro / Stain=SN07".
             // The card asks for semicolons between them; in practice the bot also uses commas.
@@ -568,6 +575,12 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
     });
 
     state.recentText = texts.join('\n');
+    const replies = messages.slice(-8).filter(m => !m.is_user);
+    if (replies.length > 1) {
+        const mes = String(replies[replies.length - 2].mes ?? '');
+        const hud = parseHud(mes);
+        state.prevBotText = stripMarkup(hud ? mes.slice(hud.end) : mes).slice(0, 8000);
+    }
 
     return state;
 }
@@ -928,6 +941,8 @@ export function disclosureCall(state) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /** The line put in front of a loaded scene that takes place away from the current one. */
+/** Goes in front of a scene from the years long before the story that somebody remembers. */
+export const MEMORY_NOTE = '[A memory: this happened years before the current scene and is not happening now. Use what comes back to the person who remembers it; where the player tells it differently, the player is right. Nobody else present sees it or learns of it.]';
 export const ELSEWHERE_NOTE = '[Elsewhere: none of the people in this entry are in the current scene. It is background for the narrator. Nobody in the current scene sees it or knows of it unless word actually reaches them.]';
 
 /**
@@ -998,6 +1013,16 @@ function eraSortKey(era) {
     return [family, Number(m[2])];
 }
 
+/**
+ * The years long before the story, each a period of its own: the first brothers, the Shimura house and so on. The
+ * book files them behind the two Vigilantes flashbacks, because that is a form of code the card and its HUD know.
+ * They are generations apart, so they have no neighbouring periods, and Naruhata's continuity is not theirs.
+ */
+/** How many scenes such a period counts as having when its words are weighed (see buildIndex). */
+const PAST_PERIOD_SIZE = 90;
+const RE_PAST_PERIOD = /^MHA-VIG-FB-(?!0[0-2]$)\d+$/;
+export const isPastPeriod = era => RE_PAST_PERIOD.test(era ?? '');
+
 export function compareEras(a, b) {
     const [fa, na] = eraSortKey(a);
     const [fb, nb] = eraSortKey(b);
@@ -1031,6 +1056,11 @@ export function buildIndex(entries) {
     const special = { continuity: [], routing: [], reference: [] };
     const branches = new Map();
     const globalDf = new Map();
+    // The periods long before the story keep tables of their own: their scenes must not shift what counts as rare,
+    // or as a name, in the rest of the book.
+    const pastDf = new Map();
+    const pastWritten = new Map();
+    let pastSize = 0;
     /** @type {Map<string, {cap: number, low: number}>} How often each term was written as a name vs. an ordinary word */
     const written = new Map();
     /** @type {Map<string, string>} A readable spelling for each term, preferring the capitalised form of a name */
@@ -1042,12 +1072,20 @@ export function buildIndex(entries) {
         const meta = e.meta ?? {};
         const dossier = meta.dossier ?? {};
         const title = titleOf(e.comment);
+        const past = isPastPeriod(meta.era);
+        const seenIn = past ? pastWritten : written;
         const doc = {
             uid: e.uid,
             id: meta.id ?? String(e.uid),
             era: meta.era ?? null,
             kind: meta.kind ?? 'scene',
             branch: meta.branch ?? null,
+            // On the overview of a period long before the story: whom it is about and when it is (see earlierYears),
+            // and the period that comes after it.
+            past: meta.past ?? null,
+            then: meta.then ?? null,
+            // Other words for what happens in such a scene, for finding the one somebody remembers (see memoryScene).
+            cues: Array.isArray(meta.cues) ? new Set(tokenize(meta.cues.join(' '))) : null,
             applicableEras: Array.isArray(dossier.applicable_eras) ? dossier.applicable_eras : null,
             chapter: Number(dossier.chapter ?? 0),
             position: Number(dossier.position ?? 0),
@@ -1078,9 +1116,9 @@ export function buildIndex(entries) {
                 doc.len += weight;
                 if (intoTitle) doc.titleTerms.add(t);
                 if (cap || low) {
-                    const seen = written.get(t) ?? { cap: 0, low: 0 };
+                    const seen = seenIn.get(t) ?? { cap: 0, low: 0 };
                     if (cap) seen.cap++; else seen.low++;
-                    written.set(t, seen);
+                    seenIn.set(t, seen);
                 }
             }
         };
@@ -1088,7 +1126,9 @@ export function buildIndex(entries) {
         add(doc.chapterTitle, 1);
         add(e.content, 1);
         docs.set(doc.uid, doc);
-        for (const t of doc.tf.keys()) globalDf.set(t, (globalDf.get(t) ?? 0) + 1);
+        const df = past ? pastDf : globalDf;
+        for (const t of doc.tf.keys()) df.set(t, (df.get(t) ?? 0) + 1);
+        if (past) pastSize++;
 
         if (doc.branch) {
             if (!branches.has(doc.branch)) branches.set(doc.branch, []);
@@ -1108,6 +1148,9 @@ export function buildIndex(entries) {
     for (const [t, seen] of written) {
         if (seen.cap >= 2 && seen.cap / (seen.cap + seen.low) >= 0.7) proper.add(t);
     }
+    for (const [t, seen] of pastWritten) {
+        if (!written.has(t) && seen.cap >= 2 && seen.cap / (seen.cap + seen.low) >= 0.7) proper.add(t);
+    }
 
     for (const t of new Set([...nameSpellings.keys(), ...plainSpellings.keys()])) {
         const asName = nameSpellings.get(t);
@@ -1115,7 +1158,7 @@ export function buildIndex(entries) {
         labels.set(t, proper.has(t) ? (asName ?? asWord) : (asWord ?? asName.toLowerCase()));
     }
 
-    const globalN = docs.size;
+    const globalN = docs.size - pastSize;
     const idf = (n, df) => Math.log(1 + (n - df + 0.5) / (df + 0.5));
     for (const eraIndex of eras.values()) {
         let total = 0;
@@ -1147,7 +1190,15 @@ export function buildIndex(entries) {
         }
         // A term has to be rare both inside the era and across the whole book to count as distinctive,
         // and ordinary vocabulary counts for much less than a name does.
-        eraIndex.idf = t => Math.min(idf(n, eraIndex.df.get(t) ?? 0), idf(globalN, globalDf.get(t) ?? 0));
+        const [allN, dfOf] = isPastPeriod(eraIndex.era)
+            ? [docs.size, t => (globalDf.get(t) ?? 0) + (pastDf.get(t) ?? 0)]
+            : [globalN, t => globalDf.get(t) ?? 0];
+        // Inside a period of twenty scenes no word looks rare, and the thresholds are made for a hundred. The years long
+        // before the story are all that small, so they are weighed as if they were bigger.
+        const size = isPastPeriod(eraIndex.era) ? Math.max(n, PAST_PERIOD_SIZE) : n;
+        eraIndex.idf = t => Math.min(idf(size, eraIndex.df.get(t) ?? 0), idf(allN, dfOf(t)));
+        // How rare a word is in the whole book, whatever the size of the period.
+        eraIndex.rarity = t => idf(allN, dfOf(t));
         eraIndex.weight = t => eraIndex.idf(t) * (proper.has(t) ? 1 : COMMON_WORD_FACTOR);
         for (const doc of eraIndex.docs) {
             const ranked = [...doc.tf].map(([t, tf]) => [t, tf * eraIndex.weight(t)]).sort((a, b) => b[1] - a[1]);
@@ -1182,9 +1233,9 @@ function lineMatch(doc, eraIndex, lineTerms, proper) {
 
 function neighbours(index, era) {
     const i = index.eraOrder.indexOf(era);
-    if (i < 0) return [];
+    if (i < 0 || isPastPeriod(era)) return [];
     const family = eraSortKey(era)[0];
-    return [index.eraOrder[i - 1], index.eraOrder[i + 1]].filter(x => x && eraSortKey(x)[0] === family);
+    return [index.eraOrder[i - 1], index.eraOrder[i + 1]].filter(x => x && eraSortKey(x)[0] === family && !isPastPeriod(x));
 }
 
 function scoreDoc(doc, eraIndex, query, proper) {
@@ -1314,12 +1365,17 @@ const NEXT_ERA_EARLY = 10;
 
 /**
  * The era the story moves on to. The main story and Vigilantes each run in order; a film or a flashback returns
- * to wherever it was entered from, so nothing follows it.
+ * to wherever it was entered from, so nothing follows it. A period from long before the story can be lived through
+ * from start to end, so its overview may name the one that comes after it.
  * @param {ReturnType<typeof buildIndex>} index
  * @param {string|null} era
  * @returns {string|null}
  */
 export function followingEra(index, era) {
+    if (isPastPeriod(era)) {
+        const then = index.eras.get(era)?.overview?.then;
+        return then && index.eras.has(then) ? then : null;
+    }
     const family = eraSortKey(era)[0];
     if (family !== 0 && family !== 2) return null;
     const i = index.eraOrder.indexOf(era);
@@ -1452,15 +1508,17 @@ export function formatMenu(menu) {
         `[Canon scene menu for ${menu.era}. This is routing data for you, not story text: never show or mention it.`,
         `In the MHA_CURRENT comment that ends your reply, write Scene={code} as the first item after the bar, for example: <!-- MHA_CURRENT ${menu.era} | Scene=${first.code}; {assignments}; Cast: {names} -->`,
         'The code belongs in that comment only: keep it out of the HUD\'s Scene line and out of the story.',
-        // Someone who appears only as a vision, hallucination or echo is left out of Cast, and then counts as
-        // merely talked about: a few lines of basic information instead of the portrait that says how they speak.
-        'Cast also names anyone who appears in the scene only as a vision, hallucination, dream or echo; a short note in brackets after the name may say so, for example Cast: {names}, {name} (hallucination).',
+        // Someone at the other end of a phone, or who appears only as a vision, hallucination or echo, is left out of
+        // Cast, and then counts as merely talked about: a few lines of basic information instead of the portrait
+        // that says how they speak.
+        'Cast also names anyone who takes part by phone, text, chat or radio, and anyone who appears in the scene only as a vision, hallucination, dream or echo; a short note in brackets after the name may say so, for example Cast: {names}, {name} (on the phone), {name} (hallucination).',
         'Use the code of the scene below that your reply plays out. When the reply moves on to another listed scene, use that one. When it is an original scene that none of them describes, write Scene=none.',
     ];
     if (menu.current) lines.push(`Current: ${menuLine(menu.current)}`);
     else if (menu.lastNamed) lines.push(`Last scene named in this story: ${menuLine(menu.lastNamed)}`);
     for (const doc of menu.next) lines.push(`Next: ${menuLine(doc)}`);
-    for (const doc of menu.opening) lines.push(`The era opens with: ${menuLine(doc)}`);
+    if (menu.apart) lines.push('The chapters of this period are separate lives in different years. Stay with the one this story is about.');
+    for (const doc of menu.opening) lines.push(`${menu.apart ? 'A life begins with' : 'The era opens with'}: ${menuLine(doc)}`);
     for (const doc of menu.others) lines.push(`${menu.current ? 'Also possible' : 'Possible'}: ${menuLine(doc)}`);
     if (menu.played?.length) {
         const earlier = menu.playedEarlier ? `${menu.playedEarlier} earlier ${menu.playedEarlier === 1 ? 'scene' : 'scenes'}, then ` : '';
@@ -1489,7 +1547,7 @@ export function formatMenu(menu) {
         else lines.push(
             `${where}. After it the story continues in ${ending.era}${ending.title ? ` (${ending.title})` : ''}, whose scenes have their own codes.`,
             `When your reply plays one of the ${ending.era} scenes below, or the story has otherwise left ${menu.era} behind, change the period in that same reply: write ${ending.era} in place of ${menu.era} in the HUD's Scene line and in the comment, with the new scene's code, for example: <!-- MHA_CURRENT ${ending.era} | Scene=${ending.scenes[0].doc.code}; {assignments}; Cast: {names} -->`,
-            `Until then keep ${menu.era}.`,
+            isPastPeriod(menu.era) ? `Until then keep ${menu.era}. If these years were a flashback, the story goes back to the period it came from instead.` : `Until then keep ${menu.era}.`,
         );
         for (const { doc, opening } of ending.scenes) lines.push(`${opening ? `${ending.era} opens with` : `In ${ending.era}`}: ${menuLine(doc)}`);
     }
@@ -1512,6 +1570,8 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
     const listed = new Set();
     const next = [];
     const from = current ?? lastNamed;
+    // A period whose chapters are separate lives has no order to follow from one chapter into the next.
+    const apart = !!eraIndex.overview?.past?.apart;
     if (from) {
         listed.add(from.uid);
         // A recap the bot named has no place in the order, so nothing follows it. A story that has left the
@@ -1521,7 +1581,7 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
             : at < 0 ? [] : eraIndex.ordered.slice(at + 1);
         for (const doc of after) {
             if (next.length >= Math.max(0, cfg.menuNext)) break;
-            if (played.has(doc.uid)) continue;
+            if (played.has(doc.uid) || (apart && doc.chapter !== from.chapter)) continue;
             next.push(doc);
             listed.add(doc.uid);
         }
@@ -1539,15 +1599,208 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         listed.add(s.doc.uid);
     }
     // A fresh era with nothing to go on: offer where it begins.
-    const opening = !from && !others.length ? eraIndex.ordered.filter(doc => !played.has(doc.uid)).slice(0, 3) : [];
+    // The years long before the story are mostly chosen in the player's first message, whose names fit half of their
+    // scenes: there the beginning is offered as well, that of the life in question where the chapters are lives.
+    const fresh = isPastPeriod(era) && !from;
+    const inLine = eraIndex.ordered.filter(doc => !played.has(doc.uid));
+    const opening = from || (others.length && !fresh) ? []
+        : apart ? inLine.filter((doc, i) => doc.chapter !== inLine[i - 1]?.chapter && (!others.length || doc.chapter === others[0].chapter))
+            : inLine.slice(0, others.length ? 1 : 3);
+    for (const doc of opening) if (others.includes(doc)) others.splice(others.indexOf(doc), 1);
     // The line of what has been played names the most recent ones and counts the rest.
     const shown = playedDocs.slice(-PLAYED_SHOWN);
     const menu = {
-        era, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(brief),
+        era, apart, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(brief),
         lastNamed: lastNamed && brief(lastNamed), played: shown.map(brief), playedEarlier: playedDocs.length - shown.length,
         ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })), skip: ending.skip ?? null, chain: ending.chain ?? [], byMatch: !!ending.byMatch },
     };
     return { ...menu, text: formatMenu(menu) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The years long before the story
+// ---------------------------------------------------------------------------------------------------------------
+
+/** What a player writes who wants to play years long gone, or a scene from them. */
+const RE_EARLY_YEARS = new RegExp([
+    String.raw`\b(?:childhood|boyhood|girlhood|infancy|flash-?backs?|back ?stor(?:y|ies)|origin(?:s| story)?|birth|born|orphans?|prequel|pre-?u\.?\s?a\b)`,
+    String.raw`\b(?:years?|decades?|generations?|centur(?:y|ies)|long) (?:ago|before|earlier|prior)\b`,
+    String.raw`\b(?:as|was|were|is|am|when|still|just) (?:\w+ ){0,3}(?:child(?:ren)?|kids?|boys?|girls?|infants?|bab(?:y|ies)|toddler|teen(?:ager)?|little|young)\b`,
+    String.raw`\b(?:child|kid|young|younger|little|baby|toddler|teen(?:age)?)\s+(?=[A-Z])`,
+    String.raw`\b(?:early|first|younger|earliest) (?:years|days|life|lives)\b|\bdawn of quirks\b|\b(?:\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen)[- ]years?[- ]old\b`,
+].join('|'), 'i');
+/** The ones that ask for a scene from the past out loud. In the main story nothing less brings the list up. */
+const RE_FLASHBACK = /\b(?:flash-?backs?|childhood|back ?stor(?:y|ies)|pre-?u\.?\s?a\b)|\b(?:years?|decades?|generations?|centuries) (?:ago|before|earlier)\b/i;
+
+/** What a player writes when the past breaks into the present, said outright: a flashback, being small again. */
+const RE_RELIVED = new RegExp([
+    String.raw`\bflash-?backs?\b|\bptsd\b|\breliv(?:e|es|ed|ing)\b|\bflash(?:es)? of (?:the |a |my |his |her |their )?(?:past|memor|childhood)`,
+    String.raw`\bi(?:'m| am) (?:not|no longer) (?:really |even )?(?:here|in the present)\b(?! (?:to|for|because))|\b(?:small|little|young|a (?:child|kid|boy|girl)|(?:\d|five|six|seven|eight|nine|ten|eleven|twelve|thirteen)(?: years old)?) again\b`,
+    String.raw`\b(?:back|dragged|thrown|pulled|transported) (?:back )?(?:in|into|to) (?:that|the) (?:night|day|room|house|past|memory)\b`,
+].join('|'), 'i');
+/** The weaker signs, which come up in talk about yesterday just as well. */
+const RE_REMEMBERED = new RegExp([
+    String.raw`\bmemor(?:y|ies)\b|\bremember(?:s|ed|ing)?\b|\brecall(?:s|ed|ing)?\b|\bnightmares?\b|\bdream(?:s|ed|t|ing)?\b|\bback then\b|\bhaunt(?:s|ed|ing)?\b|\btrauma`,
+    String.raw`\b(?:years?|decades?) ago\b|\bchildhood\b|\bwhen (?:i|he|she|they|we) (?:was|were) (?:still |just |only )?(?:a |little|small|young|\d)|\bthe past\b|\bcan still (?:hear|see|feel|smell|taste)\b`,
+].join('|'), 'i');
+/** The end of a flashback, in the card's own words or in the story's. One that "stops me cold" or "breaks over me" is only starting. */
+const RE_FLASHBACK_OVER = /\b(?:return(?:s|ing)? from|back from|out of|exit|end(?: of)?|leave|stop)(?: the| this| my)? flash-?back\b|\bflash-?back (?:is over|is done|ends|ended|fades|faded|(?:stops|stopped|breaks off|broke off)(?=\s*(?:[.,;:!?*)\n]|$|and\b)))|\bback (?:to|in|into) the present\b/i;
+/** Someone small, or their family: with one of these the memory is most likely one of those years. */
+const RE_FAMILY = /\b(?:small|little|family|child(?:hood|ren)?|kids?|bab(?:y|ies)|boy|girl|young(?:er)?|years ago|mothers?|mom(?:my)?|mum|mama|fathers?|dad(?:dy)?|papa|parents?|brothers?|sisters?|master|grand(?:pa|ma|father|mother))\b/i;
+/**
+ * What it takes for a scene to be the one that is remembered: words of its own that the message uses too, names of
+ * those who are there anyway left out. Only telling words count ("sparrow" weighs 7, "kettle" 8; "look" and "hand"
+ * weigh 2 and say nothing), and the weights have to add up: to less when the player says outright that the past comes
+ * back or speaks of family and childhood. The usual match by wording is no measure here: a nice smile at Toga in a
+ * nice dream scores higher than most real memories. Measured on 4,337 real messages and on written ones.
+ */
+const MEMORY_TELLING = 2.5;
+const MEMORY_WORDS = 3;
+const MEMORY_WEIGHT = 12;
+const MEMORY_WEIGHT_WEAK = 18;
+/** The same for a flashback that is asked for by that name, which is often done in a few words. */
+const FLASHBACK_WORDS = 2;
+const FLASHBACK_WEIGHT = 7.5;
+const RE_BY_NAME = /\bflash-?backs?\b|\bptsd\b|\breliv(?:e|es|ed|ing)\b/i;
+/** Words that count as one when a memory is looked up: what the player calls "mom" is "mother" in the book. */
+const SAME_WORD = new Map(['mother mom mommy mum mama', 'father dad daddy papa', 'brother bro', 'sister sis', 'baby infant newborn', 'find found', 'shoot shot shooting', 'take took taken taking',
+    'die died dies dying death dead', 'kill killed killing murder murdered', 'freeze froze frozen', 'fall fell fallen', 'wake woke woken', 'leave left', 'steal stole stolen', 'give gave given', 'drown drowned drowning', 'hit struck slapped slap']
+    .flatMap(line => { const all = [...new Set(tokenize(line))]; return all.map(w => [w, all]); }));
+/** What a word counts at most that only the list of other words has: it may be missing from the rest of the book by chance. */
+const CUE_WEIGHT = 5;
+/** What a word counts more when that list has it: those words say what the scene is about. */
+const CUE_BONUS = 1;
+/** How much of a long message is read before and after the sign that something is remembered: more of it for a flashback. */
+const MEMORY_WINDOW = [300, 700];
+const MEMORY_WINDOW_WEAK = [150, 350];
+
+/**
+ * The scene from the years long before the story that the player's message goes back to, for a moment that stays in
+ * the present: a burst of fire at the Sports Festival, and Dabi is in his mother's room again. The period of the
+ * story does not change and nobody turns into a child; the one scene comes along as a memory.
+ *
+ * It takes a sign that something is remembered, someone those years are about (in the scene or named), and a scene
+ * the message really describes. A memory goes on in the next message without the sign being repeated.
+ * @param {ReturnType<typeof buildIndex>} index
+ * @param {string|null} era
+ * @param {ReturnType<typeof readState>} state
+ * @param {string} [before] The player's message before this one
+ * @returns {{doc: object, score: number, words: string[]}|null} The scene, and the telling words it shares with the message
+ */
+export function memoryScene(index, era, state, before = '') {
+    const said = straight(state.userText);
+    if (!said.trim() || !era || !index.eras.has(era) || isPastPeriod(era) || RE_FLASHBACK_OVER.test(said)) return null;
+    const sign = RE_RELIVED.exec(said) ?? RE_REMEMBERED.exec(said);
+    const earlier = straight(before);
+    if (!sign && !(RE_RELIVED.test(earlier) && !RE_FLASHBACK_OVER.test(earlier))) return null;
+    const around = `${state.cast.join(', ')}\n${said}`;
+    const at = sign?.index ?? 0;
+    const [back, on] = RE_RELIVED.test(said) || !sign ? MEMORY_WINDOW : MEMORY_WINDOW_WEAK;
+    const read = said.slice(Math.max(0, at - back), at + on);
+    const words = new Set(tokenize(read));
+    for (const name of tokenize(state.cast.join(', '))) words.delete(name);
+    let best = null;
+    for (const past of index.eraOrder.filter(isPastPeriod)) {
+        const eraIndex = index.eras.get(past);
+        const about = eraIndex?.overview?.past;
+        if (!about || !saysAny(around, [...(about.who ?? []), ...(about.then ?? [])]).length) continue;
+        // Where every chapter is the life of someone else, it has to be a life of someone who is there or named, and
+        // the name alone is no sign of a memory.
+        const theirs = about.lives ? new Set(Object.keys(about.lives).filter(c => saysAny(around, about.lives[c]).length).map(Number)) : null;
+        const names = new Set(about.lives ? tokenize(Object.values(about.lives).flat().join(', ')) : []);
+        for (const doc of eraIndex.docs) {
+            if (doc.kind === 'overview' || (theirs && !theirs.has(doc.chapter))) continue;
+            // The form of each word that the scene has, its own text first; two words for one thing count once.
+            const formOf = w => { const forms = SAME_WORD.get(w) ?? [w]; return forms.find(f => doc.tf.has(f)) ?? forms.find(f => doc.cues?.has(f)); };
+            const shared = [...new Set([...words].filter(w => !names.has(w)).map(formOf).filter(Boolean))];
+            const rarity = w => (doc.tf.has(w) ? eraIndex.rarity(w) : Math.min(CUE_WEIGHT, eraIndex.rarity(w)));
+            const weigh = list => list.reduce((sum, w) => sum + rarity(w) + (doc.cues?.has(w) ? CUE_BONUS : 0), 0);
+            // Every shared word helps to choose between the scenes; whether it is a memory at all is up to the telling ones.
+            const all = weigh(shared);
+            const telling = shared.filter(w => rarity(w) >= MEMORY_TELLING || doc.cues?.has(w));
+            if (!best || all > best.all) best = { doc, all, score: weigh(telling), words: telling };
+        }
+    }
+    const sure = RE_RELIVED.test(said) || !sign || RE_FAMILY.test(read);
+    const byName = RE_BY_NAME.test(said);
+    return best && best.words.length >= (byName ? FLASHBACK_WORDS : MEMORY_WORDS) && best.score >= (byName ? FLASHBACK_WEIGHT : sure ? MEMORY_WEIGHT : MEMORY_WEIGHT_WEAK) ? best : null;
+}
+
+/**
+ * The messages as they stood before a flashback, for the reply that ends it. The bot's last reply still carries the
+ * code, the cast and the states of the past, and the reply to come is set in the present again.
+ * @param {{mes: string, is_user: boolean}[]} messages
+ * @returns {{mes: string, is_user: boolean}[]|null} null when no flashback is being left
+ */
+export function afterFlashback(messages) {
+    const last = messages?.[messages.length - 1];
+    if (!last?.is_user || !RE_FLASHBACK_OVER.test(straight(last.mes))) return null;
+    const eraOf = m => (m.is_user ? null : readState([m]).era);
+    let left = false;
+    for (let i = messages.length - 2; i >= 0; i--) {
+        const era = eraOf(messages[i]);
+        if (!era) continue;
+        if (!era.startsWith('MHA-VIG-FB-')) return left ? [...messages.slice(0, i + 1), last] : null;
+        left = true;
+    }
+    return null;
+}
+
+/** The greeting and one reply that only talks about the setup: up to here a chat counts as just beginning. */
+const GUESS_REPLIES = 2;
+
+const saysAny = (text, terms) => (terms ?? []).filter(t => new RegExp(`(?<![\\p{L}\\p{N}])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text));
+
+/**
+ * The periods from long before the story that the moment may belong to. Nothing else tells the bot that All For One's
+ * childhood, for one, has a code of its own: it stays on MHA-00, and none of those years can load.
+ *
+ * Before the main story starts it is enough that the player speaks of early years and of someone they are about, that
+ * the bot has put a person in a state from those years, or that someone is there who lived only then. Later on the
+ * player has to ask for the past: people talk about their childhood all the time.
+ * @param {ReturnType<typeof buildIndex>} index
+ * @param {string|null} era
+ * @param {ReturnType<typeof readState>} state
+ * @param {number} [replies] How many replies of the bot the whole chat has, the greeting included
+ * @param {ReturnType<typeof memoryScene>} [memory] The scene of those years that goes out with this reply as a memory
+ * @returns {{periods: {era: string, title: string, when: string}[], guess: string|null, text: string}|null}
+ *   `guess`: the one period the player's message describes, for a story that is only beginning and has none yet. A
+ *   story under way whose replies carry no HUD may well speak of a childhood; it is not moved there.
+ */
+export function earlierYears(index, era, state, replies = 0, memory = null) {
+    const all = index.eraOrder.filter(e => isPastPeriod(e) && index.eras.get(e)?.overview?.past).map(e => index.eras.get(e).overview);
+    if (!all.length) return null;
+    const said = straight(state.userText);
+    if (RE_FLASHBACK_OVER.test(said)) return null;
+    const early = !era || !index.eras.has(era) || era === 'MHA-00' || era.startsWith('MHA-VIG');
+    const inPast = isPastPeriod(era);
+    const asked = (early ? RE_EARLY_YEARS : RE_FLASHBACK).test(said);
+    const cast = state.cast.join(', ');
+    const codes = new Set(state.assignments.map(a => a.code));
+    const rated = [];
+    for (const doc of all) {
+        if (doc.era === era) continue;
+        const { who = [], then = [], words = [], codes: own = [] } = doc.past;
+        const named = saysAny(said, [...who, ...then]);
+        const signs = saysAny(said, words);
+        const lived = early && (saysAny(cast, then).length > 0 || own.some(c => codes.has(c)));
+        // Someone who lives through several of these periods is told of the others while in one of them.
+        const same = inPast && saysAny(cast, who).length > 0;
+        if (!(asked && named.length) && !lived && !same && doc.era !== memory?.doc.era) continue;
+        rated.push({ doc, score: named.length + signs.length * 2 + (saysAny(said, then).length ? 2 : 0) });
+    }
+    if (!rated.length) return null;
+    const best = [...rated].sort((a, b) => b.score - a.score);
+    const guess = !era && replies <= GUESS_REPLIES && asked && best[0].score > (best[1]?.score ?? 0) && saysAny(said, [...(best[0].doc.past.who ?? []), ...(best[0].doc.past.then ?? [])]).length ? best[0].doc.era : null;
+    const periods = rated.map(({ doc }) => ({ era: doc.era, title: doc.title, when: doc.past.when ?? '' }));
+    const now = era && index.eras.has(era) ? era : null;
+    const text = [
+        '[Years long before the story have periods of their own in the lorebook. This is routing data for you, not story text: never show or mention it.',
+        ...periods.map(p => `${p.era} ${p.title}${p.when ? `: ${p.when}` : ''}`),
+        ...(memory && now ? [`The player's message goes back to ${memory.doc.era} ${memory.doc.code} "${memory.doc.title}". That scene is in the lorebook for this reply, marked as a memory. If it only comes back to someone for a moment, write it as a memory inside the present scene: keep ${now} and everyone's present states, and leave people who are only in the memory out of Cast. If the reply is set there instead, its scene is ${memory.doc.code}.`] : []),
+        `When the scene is set in one of these times, whether the story is played there or goes back there for a flashback, write that code${now ? ` in place of ${now}` : ''} in the HUD's Scene line and in the MHA_CURRENT comment in that same reply.${now ? ` Otherwise keep ${now}.` : ''}]`,
+    ].join('\n');
+    return { periods, guess, text };
 }
 
 /**
@@ -1580,7 +1833,7 @@ export function select(index, state, settings = {}, prefs = {}) {
     for (const doc of index.special.continuity) pick(doc, 'always on');
     const eraIndex = era ? index.eras.get(era) : null;
     if (eraIndex?.overview) pick(eraIndex.overview, 'era overview');
-    if (era?.startsWith('MHA-VIG')) for (const doc of index.special.routing) pick(doc, 'Vigilantes continuity');
+    if (era?.startsWith('MHA-VIG') && !isPastPeriod(era)) for (const doc of index.special.routing) pick(doc, 'Vigilantes continuity');
 
     // Scenes
     // The scene the bot named in its routing comment. It is loaded as it stands; wording decides the rest.
@@ -1626,7 +1879,8 @@ export function select(index, state, settings = {}, prefs = {}) {
     // chapter it has named is where the story is, and scenes found by wording from well past that stay out.
     // A scene the HUD's own scene line describes is let through, and the bot can always name a later scene
     // from the menu, which moves the story on.
-    const progress = cfg.sceneMenu && cfg.holdAhead && eraIndex ? (prefs.progress ?? null) : null;
+    // Chapters that are separate lives have no far end to hold back.
+    const progress = cfg.sceneMenu && cfg.holdAhead && eraIndex && !eraIndex.overview?.past?.apart ? (prefs.progress ?? null) : null;
     if (progress) {
         const chapters = [...new Set(eraIndex.ordered.map(d => d.chapter))].sort((a, b) => a - b);
         const named = Math.max(Number(progress.chapter) || 0, anchor ? anchor.chapter : 0);
@@ -1634,7 +1888,8 @@ export function select(index, state, settings = {}, prefs = {}) {
         // no place in the book's order to hold on to, and "only just begun" is wrong for it: it may have walked
         // into the period half-way through. After a few such replies in a row, in this period or the one before,
         // its place is taken from the scene of this period that matches the moment best.
-        const own = cfg.guardFromMatch && named === 0 && (progress.streak ?? 0) >= GUARD_OWN_AFTER
+        // The years long before the story are often entered in the middle, so there this holds from the first reply.
+        const own = cfg.guardFromMatch && named === 0 && ((progress.streak ?? 0) >= GUARD_OWN_AFTER || isPastPeriod(era))
             ? (passing.find(x => !x.isNeighbour && !x.doc.recap && x.doc.era === era)?.doc.chapter ?? 0) : 0;
         // A chapter number the era does not have counts as the nearest one below it. Nothing named yet in this
         // era, and no place of its own, means the era has only just begun.

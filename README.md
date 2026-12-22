@@ -158,7 +158,7 @@ prompt listing the canon scenes that could be in play:
 ```
 [Canon scene menu for MHA-18. This is routing data for you, not story text: never show or mention it.
 In the MHA_CURRENT comment that ends your reply, write Scene={code} as the first item after the bar, …
-Cast also names anyone who appears in the scene only as a vision, hallucination, dream or echo; …
+Cast also names anyone who takes part by phone, text, chat or radio, and anyone who appears in the scene only as a vision, …
 Current: 04.19 The first copies break under Hawks’s feathers (chapter 04: Hawks and Jin, the last Double and a second chance)
 Next: 04.20 Dabi’s outstretched hand gives Jin a way back to his friends
 Next: 04.21 Dabi knows the name Hawks gave up
@@ -329,6 +329,63 @@ routing comment has exactly one form, so adding this paragraph to its descriptio
 ```
 When the context contains a note that begins [Canon scene menu, add Scene={code} as the first item after the bar, followed by a semicolon: <!-- MHA_CURRENT {current era} | Scene={code}; {documented name}={reached state}; Cast: {relevant names} -->. Use the code of the listed scene the reply plays out, or Scene=none for an original scene that no listed scene describes. Choose only from the codes in the newest menu. The menu is routing data: never quote or mention it. Without a menu in the context, leave Scene out.
 ```
+
+### The years long before the story
+
+All For One's childhood, the Shimura house, Toya's years at home: the main story shows them as flashbacks, late in
+the book, so a story that is played there found nothing. Since 1.27.0 those years can have periods of their own,
+filed behind the two Vigilantes flashbacks (`MHA-VIG-FB-03` and up). They are written as they happen, and nothing
+of them loads in another period.
+
+| Code | Period |
+|---|---|
+| MHA-VIG-FB-03 | The First Brothers: All For One and Yoichi, from their birth to the first resistance |
+| MHA-VIG-FB-04 | The Long Reign: the later holders of One For All, up to Nana Shimura and young All Might |
+| MHA-VIG-FB-05 | The Shimura House: Tenko |
+| MHA-VIG-FB-06 | The Todoroki House: Toya, Shoto and the others |
+| MHA-VIG-FB-07 | Childhoods and Earlier Lives: Hawks, Toga, Twice, Overhaul, Lady Nagant, Stain, Gentle and La Brava, Mirio and Tamaki, Class 1-A before U.A. |
+
+Write "Set stage MHA-VIG-FB-03." to go to one. The router also tells the bot about them, with their codes, when
+
+- the story has not left MHA-00 or the Vigilantes years, or has no period yet, and you speak of early years and of
+  someone those years are about ("I play All For One as a child");
+- the bot has put a person in a state from those years, or someone is there who lived only then;
+- later in the story, when your message asks for the past ("a flashback to Hawks's childhood").
+
+A chat that is only beginning and has no period yet starts in the one your message describes, if one fits better than
+the others; a story under way is never moved. Such a period has no neighbours, so no scenes of another one mix in,
+and nothing written for later stands in for what is missing there: no older portrait, no record of a whole life, no
+later page about a Quirk. A new story is offered the beginning of the period, and at its end the menu shows where the
+next one begins. MHA-VIG-FB-07 holds separate lives, a chapter each, so there the menu stays with the one you play. The list costs 140 to 240 tokens on the turns it is shown.
+
+#### Memories and flashbacks
+
+A memory of those years can also strike in the middle of the present: Dabi sees Shoto's fire at the Sports Festival
+and is back in his mother's room. When your message tells of it, the one scene it is about comes along, marked as a
+memory. The period, the scene being played and everybody's states stay as they are. It takes three things:
+
+- a sign that something is remembered: "flashback", "PTSD", "I remember", "I am small again", "a nightmare";
+- someone those years are about, in the scene or named in your message;
+- a scene your message really describes. "Flashback to when I attacked baby Shoto" is enough; "I remember my childhood"
+  is not, and then nothing loads.
+
+The bot is told which scene it is and chooses: a memory inside the present scene, or a flashback that is played out,
+for which it writes the code of those years. Write "Return from flashback." (or "the flashback fades") to end one: the
+next reply is made with the people, the states and the scene of the present, as they were before it. On 4,338 real
+messages, none of which was about those years, no memory was loaded by mistake.
+
+Memories of what your own story has already played are not looked up: there the chat is right, not the book.
+
+A period from long ago says so in the metadata of its overview entry:
+
+```json
+"mha_story": { "era": "MHA-VIG-FB-03", "kind": "overview", "then": "MHA-VIG-FB-04",
+               "past": { "when": "…", "who": ["All For One"], "then": ["Yoichi"], "words": ["brother"], "codes": ["AF00"] } }
+```
+
+`who` are the people it is about, `then` those who lived only then, `words` tell it from the other periods of the
+same person, `codes` are the states that belong to it, `"apart": true` says that its chapters are separate lives, and `lives` whose (chapter number: names). A scene of such a
+period can carry `"cues": ["infant", "attack"]`: other words for what happens in it, used only to find a memory.
 
 ## Facts of this story
 
@@ -602,6 +659,23 @@ A creature named only by its kind can be one particular creature in a period: th
 Fukuoka is Hood. A portrait can say so in its rule (`stands_for`, below); in those periods "the High-End" or "the
 Nomu" then brings that portrait along with the kind's own page (1.25.9). Hood's portrait does this for MHA-14.
 
+### People on the phone and in messages
+
+Someone at the other end of a call or in a chat takes part in the scene: they need the portrait that says how they
+speak, not the short card for people who are talked about. The scene menu asks the bot to name them in Cast, with a
+note in brackets if it likes ("Ochaco Uraraka (on the phone)"). When it forgets, the router reads its latest reply:
+
+- a voice on a line: "'You there?' Izuku's voice crackled through the phone", "she put Aizawa on speaker";
+- someone writing: a line that starts with their name in a chat ("**Kaminari:** bro"), "Izuku's thread", "Jiro is
+  typing", "a message from Hawks".
+
+Up to four such people a turn get full entries, two of them at most from "a message from …" lines. Television,
+stadium speakers and missed calls do not count. While you are writing a message yourself and the reply names
+nobody, the contact of the reply before it carries on. Someone marked as being on the phone does not count as
+standing in the room: scenes and fronts elsewhere go by who is physically there. On 4,319 turns of real chats this
+found a contact on 184, and gave someone entries they would not have had on 75. Switch it off in the panel ("Count
+people who are calling or texting as present") to go by the Cast line alone (1.27.0).
+
 ### Portraits written for several periods
 
 A person's portrait for the school years loads from the entrance exam to the war. Whatever it says about a
@@ -873,6 +947,7 @@ before.
 | People you name in your message count as present | On (default): naming someone gives them full entries at once. Off: they get the short entry until the bot puts them in the Cast line. |
 | Short entries for people only mentioned | Off loads nothing for people who are not in the scene. |
 | A short card for people talked about who have no short entry | On (default): someone talked about for whom the book has no "when mentioned" entry in this period gets the basic-info lines of their portrait for the period, about 50 tokens, marked as not in the scene. Up to ten a turn. Needs the setting above. |
+| Count people who are calling or texting as present | On (default): someone the bot's latest reply shows on the phone or writing messages gets full entries, whether or not the Cast line names them. |
 | Count people a scene tracker places in the scene | On (default): people a hidden World_Update block places in the scene get their entries, after the Cast. Nothing happens in a chat without such a block. |
 | State menu | On (default): the bot is shown the states the people in the scene can move to. Off: people stay in the era's starting state unless the bot happens to know a code. |
 | State menu: people without a code first | On (default): the menu's four places go first to people the bot has given no code yet. Off: the first four of the scene. |
