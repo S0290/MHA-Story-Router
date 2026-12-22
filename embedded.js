@@ -114,6 +114,13 @@ export function charactersFactsFromEntries(entries) {
         // Names of a kind ("High-End", "Nomu") that mean this one creature in the periods given (Hood in Fukuoka).
         const standsFor = (Array.isArray(r.stands_for) ? r.stands_for : []).map(x => ({ n: list(x?.names), e: hex(x?.eras) })).filter(x => x.n.length && x.e !== '0');
         if (standsFor.length) fact.f = standsFor;
+        // A state this story may bring about before its time in canon: from which periods on, by what, and after
+        // which other state (Kirishima's Unbreakable, whenever he is driven past the limit of his Hardening).
+        if (r.early && typeof r.early === 'object' && r.early.when) fact.y = { e: hex(r.early.eras), w: String(r.early.when), a: String(r.early.after ?? '') };
+        // What canon does to this person for good, and in which period: everything written for them later takes it
+        // for granted (see "turning points" in characters.js).
+        const turns = (Array.isArray(r.turns) ? r.turns : []).map(x => ({ e: String(x?.era ?? ''), w: String(x?.what ?? '').trim(), c: list(x?.codes), ...(/^MHA-\d\d$/.test(String(x?.as ?? '')) ? { a: x.as } : {}) })).filter(x => /^MHA-\d\d$/.test(x.e) && x.w);
+        if (turns.length) fact.t = turns;
         out.push(fact);
     }
     return { version: 1, source: 'rules stored on the entries', eras: [...ERAS], groups: {}, entries: out };

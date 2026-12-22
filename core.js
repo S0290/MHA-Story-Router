@@ -390,6 +390,117 @@ export function readProgress(messages, era) {
     return usesMenu ? { chapter, code, named, furthest, played, latest, originals, streak } : null;
 }
 
+/** How many changes are kept in front of the bot, and how long one may be. */
+export const CHANGES_LIMIT = Object.freeze({ lines: 30, chars: 220 });
+const RE_CHANGED = /\bChanged\s*[:=]\s*/gi;
+const RE_HAPPENED = /\bHappened\s*[:=]\s*/gi;
+const RE_UNCHANGED = /^(?:back to (?:normal|canon)|as in canon|none|nothing|no change|cleared)\b[^a-z]*$/i;
+
+/**
+ * The "Changed" field of a routing comment: "Changed: Gran Torino (chest decayed, cannot fight), Victor (U.S.J.) (free)".
+ * The last bracket behind a name is what is true of that person; brackets before it belong to the name.
+ * @param {string} body What follows the era in the comment
+ * @returns {{name: string, text: string}[]} `text` is empty for someone who is back to normal
+ */
+export function parseChanged(body) {
+    return readField(body, RE_CHANGED).map(x => ({ name: x.name, text: RE_UNCHANGED.test(x.text) ? '' : x.text }));
+}
+
+/**
+ * The "Happened" field: the bot's answer to whether a turning point of canon took place in this story,
+ * "Happened: Gran Torino (yes)" or "Happened: Gran Torino (no, he came away unhurt)".
+ * @param {string} body What follows the era in the comment
+ * @returns {{name: string, yes: boolean, text: string}[]}
+ */
+export function parseHappened(body) {
+    const out = [];
+    for (const x of readField(body, RE_HAPPENED)) {
+        const m = /^(yes|no|not?\b|it did(?: not|n[’']t)?|did(?: not|n[’']t) happen)\b[\s,.;:–—-]*(.*)$/i.exec(x.text);
+        if (m) out.push({ name: x.name, yes: /^(?:yes|it did)$/i.test(m[1]), text: m[2].trim() });
+    }
+    return out;
+}
+
+function readField(body, field) {
+    const out = [];
+    const source = String(body ?? '');
+    for (const start of source.matchAll(field)) {
+        let i = start.index + start[0].length;
+        while (i < source.length) {
+            const rest = source.slice(i);
+            // The next field of the comment: Cast, another Changed, or somebody's state code.
+            if (/^[\s;,|]*(?:Cast|Changed|Happened|Scene)\s*[:=]/i.test(rest) || /^[\s;,|]*[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2}/.test(rest)) break;
+            const head = /^[\s;,|]*(?:and\s+)?([^;,|()]{2,60}?)\s*(?=\()/.exec(rest);
+            if (!head) {
+                // Written with a dash or a colon instead of brackets.
+                const plain = /^[\s;,|]*([^;,|():–—]{2,60}?)\s*(?:\s[-–—]\s|[:=–—])\s*([^;|]{2,300})/.exec(rest);
+                // Or as a sentence: "Gran Torino has a Decay wound over his chest".
+                const sentence = plain ? null : /^[\s;,|]*((?:[A-Z][\w.'’-]*|\/)(?:\s+(?:[A-Z][\w.'’-]*|\/))*)\s+([a-z][^;|]{2,300})/.exec(rest);
+                const found = plain ?? sentence;
+                if (found) out.push({ name: found[1].trim(), text: found[2].trim() });
+                break;
+            }
+            let at = i + head[0].length;
+            const groups = [];
+            while (source[at] === '(') {
+                let depth = 0, end = at;
+                for (; end < source.length; end++) {
+                    if (source[end] === '(') depth++;
+                    else if (source[end] === ')' && --depth === 0) break;
+                }
+                groups.push(source.slice(at + 1, end).trim());
+                at = end + 1;
+                while (source[at] === ' ' && source.slice(at).trimStart()[0] === '(') at++;
+            }
+            const text = groups.pop() ?? '';
+            out.push({ name: [head[1].trim(), ...groups.map(g => `(${g})`)].join(' '), text });
+            i = at;
+        }
+    }
+    return out.map(x => ({ name: x.name, text: x.text.replace(/\s+/g, ' ').trim().slice(0, CHANGES_LIMIT.chars) })).filter(x => /[a-z\u3040-\u9fff]/i.test(x.name));
+}
+
+/**
+ * What this story has changed about people, as the bot has noted it over the whole chat, and every state code it has
+ * ever given anyone. A later note about the same person replaces the earlier one (characters.js knows which names
+ * are the same person). Both come from the messages themselves, so a deleted or swiped reply takes its note along.
+ * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
+ * @returns {{notes: {name: string, text: string, era: string|null, at: number, given: {names: string[], code: string}[]}[], codes: {names: string[], code: string, era: string|null, last: number}[],
+ *   answers: {name: string, yes: boolean, text: string, era: string|null, at: number}[], replies: {era: string|null, names: string[]}[]}}
+ *   `replies` is every reply with its period and the people in it; `last` is the newest message that gives the code
+ */
+export function readChanges(messages) {
+    const notes = [], codes = [], seen = new Map(), answers = [], replies = [];
+    (messages ?? []).forEach((m, i) => {
+        if (!m || m.is_user) return;
+        const mes = String(m.mes ?? '');
+        const current = mes.includes('MHA_CURRENT') ? lastMatch(RE_CURRENT, mes) : null;
+        if (!current) return;
+        const era = normalizeEra(current[1]), body = current[2] ?? '';
+        const given = [];
+        for (const part of body.split(/Cast:/i)[0].split(/[;,|]/)) {
+            const c = /^\s*([^=]{2,80}?)\s*=\s*([A-Z]{1,4}\d{2}[A-Z]{0,5})\b/.exec(part);
+            if (!c) continue;
+            given.push({ names: c[1].split('/').map(x => x.trim()).filter(Boolean), code: c[2] });
+            const before = seen.get(`${c[1]}|${c[2]}`);
+            if (before) {
+                before.last = i;
+                continue;
+            }
+            const entry = { ...given.at(-1), era, last: i };
+            seen.set(`${c[1]}|${c[2]}`, entry);
+            codes.push(entry);
+        }
+        // The codes given in the same reply stay with the note: one that only spells out a power that came early
+        // takes nobody off course.
+        for (const note of parseChanged(body)) notes.push({ ...note, era, at: i, given });
+        for (const answer of parseHappened(body)) answers.push({ ...answer, era, at: i });
+        const cast = (/Cast:\s*([^;>]*)/i.exec(body)?.[1] ?? '').split(/,(?![^(]*\))/).map(x => x.trim()).filter(Boolean);
+        replies.push({ era, names: [...cast.flatMap(x => [x, x.replace(/\s*\([^)]*\)/g, '')]), ...given.flatMap(g => g.names)] });
+    });
+    return { notes, codes, answers, replies };
+}
+
 /**
  * Every reply of the bot, oldest first, with the period and the scene its routing comment names: the clock of the
  * other fronts of a battle (see fronts.js). A reply with no routing comment has `era` null; one that names no scene
@@ -438,6 +549,7 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         cast: [], branches: [],
         /** Those of the cast the bot marked as talking from elsewhere: "Ochaco Uraraka (on the phone)". */
         castRemote: [],
+        castFull: [],
         assignments: [],
         castCarried: false,
         /** @type {{raw: string, code: string|null, none: boolean, era: string|null, age: number}|null} The bot's scene choice */
@@ -514,6 +626,9 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
             // scene menu allows it for visions and echoes). The name is what counts, and a comma inside the note
             // must not split it into two names.
             if (cast) for (const m of cast[1].matchAll(/([^,()[\]]+?)\s*[([]([^)\]]*)/g)) if (RE_REMOTE_NOTE.test(m[2])) state.castRemote.push(m[1].trim());
+            // Some people are only told apart by their bracket ("Victor (U.S.J.)", "Red (PLF adviser)"). The whole label is
+            // kept beside the short one; the characters book knows which of the two is a name.
+            if (cast) for (const m of cast[1].matchAll(/([^,()[\]]+?)\s*(\([^)]*\))/g)) state.castFull.push({ name: m[1].trim(), full: `${m[1].trim()} ${m[2]}` });
             if (cast) state.cast = cast[1].replace(/\([^)]*\)?|\[[^\]]*\]?/g, '').split(',').map(x => x.trim()).filter(Boolean);
             // Progression states the bot has assigned, e.g. "Izuku Midoriya=S03" or "Chizome Akaguro / Stain=SN07".
             // The card asks for semicolons between them; in practice the bot also uses commas.

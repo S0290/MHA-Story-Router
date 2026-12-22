@@ -413,9 +413,43 @@ They are sent with every reply, in front of the scene menu and just before your 
 The card ranks "the user's explicit current continuity decision" above the ledger, the lorebooks and canon, and
 the note presents the facts as exactly that. Up to 40 facts of 300 characters each; two short ones cost about 80
 tokens a turn. The list is kept with the chat, so another chat starts with none. It needs neither the scene menu
-nor the story book. The facts are not used to choose entries: canon entries still load, and the note says which
-side wins. For the eleven divergences the story book itself covers (Twice survives at Gunga, Compress escapes
+nor the story book. Canon entries still load, and the note says which side wins. One exception since 1.28.0: a
+fact that says someone is alive, dead, hurt, captured and the like also stops canon's states from loading by
+themselves for that person (see the next section). For the eleven divergences the story book itself covers (Twice survives at Gunga, Compress escapes
 and so on) the what-if branches under "This chat" also load the book's own entries for that outcome.
+
+## What the story changes about people
+
+Your story can do to people what canon never did, or keep them from what canon has in store. Since 1.28.0 the bot
+notes such a change itself, once, in the hidden comment at the end of its reply:
+
+```
+<!-- MHA_CURRENT MHA-09 | Scene=none; Changed: Gran Torino (chest decayed, cannot fight); Cast: Gran Torino, Tomura Shigaraki -->
+```
+
+The extension reads these notes from the whole chat, keeps the newest one for each person and gives them back to
+the bot with every reply. For someone with a note no state of canon loads by itself any more: Gran Torino, maimed at
+Kamino, is not "hunting the League with Tsukauchi" a month later. The bot may still assign a state that is true of
+them. A flashback to before the change shows them as they were. "(back to normal)" ends a note, and a deleted or
+swiped reply takes its note along.
+
+**Turning points.** Some things canon does to a person are taken for granted by everything the book has on them for
+later: a leg lost at Jaku, a death at Gunga, an arrest. If the person was in your scenes in that period, the bot is
+asked in the next one whether it happened in your story, and answers in the same comment: `Happened: Gran Torino
+(yes)` or `Happened: Gran Torino (no, he got clear unhurt)`. Until it has answered, and for good after a no, their
+portrait stays as it was before the event. With no answer after three replies canon holds, unless the story had
+already changed them. In 2,700 turns of real chats the question came up in 22. The characters book lists the turning
+points (`turns` on a portrait); with an older book none are asked about.
+
+**A power that comes early.** A state can say under what condition a story may bring it about before canon does. The
+bot is shown the condition, and once it has written the code the state stays, beside the ones canon goes on with.
+Kirishima's Unbreakable is written this way: a blow that breaks his Hardening while people behind him depend on him
+can wake it in any fight, and being told to try harder does not.
+
+The panel lists the changes under "Changed in this story". `/mha-changed` lists them too, `/mha-changed remove 2`
+strikes one out and `/mha-changed restore` brings back what was struck out. If the bot forgets a note, a fact does the
+same. The note costs about 250 tokens with every reply, plus a line for each change; the setting "Keep what your
+story changes about people" switches all of it off.
 
 ## How characters are chosen
 
@@ -554,8 +588,9 @@ What is never used as a stand-in:
 - Anything, for someone canon has gone by then. Magne's only state is "The League remembers Big Sis"; if she is in
   your scene, the story has left canon for her, and a guess from canon would be wrong. The same goes for Twice
   from MHA-18, Midnight from MHA-18, Sir Nighteye from MHA-11 and 12 other people whose states say so in the title.
-- Anything, for someone your facts for the story name (`/mha-fact Compress still has both arms`). Their story
-  differs from canon, so only a code the bot assigns counts.
+- Anything, for someone your facts for the story name (`/mha-fact Compress still has both arms`), or whom the story
+  has changed (see "What the story changes about people"). Their story differs from canon, so only a code the bot
+  assigns counts.
 - Anything in a film or a side story.
 
 A stand-in is added to what the person already has; it does not take the place of the short note the book has
@@ -949,6 +984,7 @@ before.
 | A short card for people talked about who have no short entry | On (default): someone talked about for whom the book has no "when mentioned" entry in this period gets the basic-info lines of their portrait for the period, about 50 tokens, marked as not in the scene. Up to ten a turn. Needs the setting above. |
 | Count people who are calling or texting as present | On (default): someone the bot's latest reply shows on the phone or writing messages gets full entries, whether or not the Cast line names them. |
 | Count people a scene tracker places in the scene | On (default): people a hidden World_Update block places in the scene get their entries, after the Cast. Nothing happens in a chat without such a block. |
+| Keep what your story changes about people | On (default): the bot notes what your story does to people against canon, gets the notes back with every reply, and is asked about canon's turning points (see "What the story changes about people"). Off: canon's states and pages load as before 1.28.0. |
 | State menu | On (default): the bot is shown the states the people in the scene can move to. Off: people stay in the era's starting state unless the bot happens to know a code. |
 | State menu: people without a code first | On (default): the menu's four places go first to people the bot has given no code yet. Off: the first four of the scene. |
 | Start people in the state the book lists for the period | On (default): someone the bot has given no code gets the state the book's own table names for the period (see "The state a person starts a period in"). Off: the periods on the entries decide, as before 1.24.0. |
@@ -1004,6 +1040,8 @@ picked, and who was treated as present.
   `/mha-dossier clear` takes it back
 - `/mha-fact <fact>` — add a fact of this story that differs from canon, sent with every reply; `/mha-fact`
   alone lists them, `/mha-fact remove 2` takes one out, `/mha-fact clear` empties the list
+- `/mha-changed` — what your story has changed about people, as the bot has noted it; `/mha-changed remove 2` strikes
+  one out, `/mha-changed restore` brings back all that were struck out
 
 ## Slim lorebooks (optional)
 
@@ -1085,6 +1123,12 @@ Characters book:
 - `stands_for` — optional, on a portrait: `[{ "eras": "MHA-14", "names": ["High-End", "Nomu"] }]`, names of a
   kind that mean this one creature in those eras; someone in the scene called by one of them also gets this
   portrait there
+- `turns` — optional, on a portrait: what canon does to the person for good, and when, as
+  `[{ "era": "MHA-18", "what": "Hawks killed him in the raid on the villa at Gunga", "codes": ["TW08"] }]`. `codes` are
+  states that already settle it; `as` is an earlier era whose dated lines are shown until it is settled, for a
+  portrait that tells of the event within its own period
+- `early` — optional, on a state: `{ "eras": "MHA-01..MHA-10", "when": "…", "after": "KR01" }`, the periods in which
+  the story may bring it about before canon, the condition the bot is shown, and a state that has to come first
 
 ### Editing and adding entries
 
