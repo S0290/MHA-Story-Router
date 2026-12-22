@@ -13,7 +13,7 @@
  */
 import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readChanges, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, normalizeName, addRecordInfo, addStartingStates, cutRecord } from './characters.js';
-import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf, hideLaterLines, periodNumber } from './world.js';
+import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } from './world.js';
 import { FRONTS_DEFAULTS, readTimetables, frontsNow } from './fronts.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 
@@ -25,7 +25,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.28.0';
+const VERSION = '1.29.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -66,7 +66,7 @@ function countLater(decision, cfg) {
                 const text = texts.get(p.uid);
                 // A portrait cut down to a card or to some sections is not counted: what is left out of the whole
                 // says nothing about the part that is sent.
-                if (text === undefined || p.cut) continue;
+                if (text === undefined || p.cut || p.ahead) continue;
                 const hidden = hideLaterLines(text, p.asOf ?? period).hidden;
                 if (!hidden) continue;
                 p.hidden = hidden;
@@ -317,9 +317,9 @@ function decide(worlds) {
     // What has come up in this story so far, for releasing a backstory that would otherwise give a secret away:
     // the messages of the whole chat, read only when a backstory is about to be held, and the player's facts.
     const chatTexts = () => wholeChat().map(m => String(m.mes ?? ''));
-    const changes = cfg.storyChanges ? readChanges(wholeChat()) : null;
+    const changes = cfg.storyChanges || cfg.playerCharacter ? readChanges(wholeChat()) : null;
     if (changes) changes.struck = prefs.struck;
-    const routed = { ...state, era, changes, dossierRequests: dossierAsk, trackerPresent: cfg.trackerPresence ? tracker.present : [], trackerSeen: tracker.present, chatTexts, facts: prefs.facts ?? [] };
+    const routed = { ...state, era, changes, persona: persona(), setup: wholeChat().filter(m => m?.is_user && !m.is_system).slice(0, 2).map(m => String(m.mes ?? '').slice(0, 6000)).join('\n'), dossierRequests: dossierAsk, trackerPresent: cfg.trackerPresence ? tracker.present : [], trackerSeen: tracker.present, chatTexts, facts: prefs.facts ?? [] };
     const rulesOf = world => bookInfo.get(world)?.index ?? null;
 
     const books = [];
@@ -411,9 +411,17 @@ function decide(worlds) {
         tracker: tracker.used ? tracker.present.length : null,
         removed: null,
         changed: cast ? { list: cast.changes ?? [], text: cast.changesText ?? '' } : null,
+        player: cast?.player ? { ...cast.player, note: cast.playerText } : null,
         state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast },
         duplicateBooks: worlds.story.length > 1 || worlds.characters.length > 1 || worlds.world.length > 1,
     };
+}
+
+/** The player's persona as SillyTavern sends it: a description set to go nowhere is one the bot has not read. */
+function persona() {
+    const c = ctx();
+    const p = c.powerUserSettings;
+    return { name: String(c.name1 ?? ''), text: p && Number(p.persona_description_position) !== 9 ? String(p.persona_description ?? '') : '' };
 }
 
 /** Recomputes the status panel from what is already loaded, without touching SillyTavern's lorebook loading. */
@@ -464,7 +472,9 @@ function applyMenu(decision) {
     const back = cfg.enabled && cfg.sceneMenu && decision?.backTo ? `[The flashback is over and the scene is back in ${decision.backTo}: write that code in the HUD's Scene line and in the MHA_CURRENT comment again, with the people and the states of the present.]` : '';
     // What the story has changed about people, whether or not character routing is on.
     const changed = cfg.enabled && cfg.storyChanges ? decision?.changed?.text : '';
-    const text = [facts, changed, fronts, earlier, back, menu?.text, states].filter(Boolean).join('\n');
+    // Whom the player plays: the question, or their own version of a canon person.
+    const played = cfg.enabled && cfg.playerCharacter ? decision?.player?.note : '';
+    const text = [facts, played, changed, fronts, earlier, back, menu?.text, states].filter(Boolean).join('\n');
     try {
         const c = ctx();
         if (text && typeof c.setExtensionPrompt === 'function') {
@@ -615,6 +625,13 @@ function onEntriesLoaded(lists) {
                     pick.chars = text.length;
                 }
                 switchOn(e, cfg.pastBudget !== false);
+                // A Quirk page of a later period, for someone who has those powers already in this story.
+                if (pick.ahead) {
+                    e.content = undatedQuirkPage(e.content);
+                    pick.chars = e.content.length;
+                    list[write++] = e;
+                    continue;
+                }
                 // Someone held before a turning point of canon (see characters.js) is shown as of then.
                 const until = pick.asOf ?? period;
                 if (until !== null && e.extensions?.mha_router?.dated === true) {
@@ -866,6 +883,7 @@ const PANEL_HTML = `
         <span>Start people in the state the book lists for the period</span>
       </label>
       <label class="checkbox_label" for="mha_router_changes" title="When your story takes someone off canon's course (a lasting injury, a power that comes early, a death or a rescue canon does not have), the bot notes it once and the note goes back to it with every reply. From then on no canon state loads by itself for that person. About 250 tokens with every reply, plus one line per change."><input id="mha_router_changes" type="checkbox"><span>Keep what your story changes about people</span></label>
+      <label class="checkbox_label" for="mha_router_player" title="The bot says once whom you play and what is different about them, from your persona, your messages or your facts, whatever form they are in. Your version of a canon character then takes the place of canon's: none of their canon states load, and their Quirk page follows the powers you have. For a character of your own nothing changes. About 300 tokens until it has answered, about 200 after that for a changed canon character, none otherwise."><input id="mha_router_player" type="checkbox"><span>Your version of a canon character outranks canon's</span></label>
       <label class="checkbox_label" for="mha_router_stand_in" title="A state loads when the bot writes a code for the person or the book has a default for the period. Otherwise the person has a portrait and no state: in the test chats that was one person in five. With this on they get the state they were in when the period opened (about 400 tokens), and the menu marks it (now, by default) so the bot keeps or replaces it. Never a state that begins in the current period, never an old one (seven periods at most, two for a state that describes a single moment), none for someone canon has dead by now, and none for someone your facts for the story name.">
         <input id="mha_router_stand_in" type="checkbox">
         <span>A stand-in state for people the bot gave none</span>
@@ -951,6 +969,8 @@ function firstIndex() {
     return indexCache.get(lastDecision?.worlds?.story?.[0])?.index ?? [...indexCache.values()][0]?.index;
 }
 
+/** Whom the player plays, as the bot has said it. */
+const playedLine = p => (!p ? '' : p.kind === 'custom' ? `You play ${p.name}, not as in canon: ${p.text}` : p.kind === 'canon' ? `You play ${p.name}, as in canon.` : p.kind === 'own' ? 'You play a character of your own.' : p.name ? `You play ${p.name}, by the name of your persona. The bot is asked what is different about them.` : 'The bot is asked whom you play.');
 const changesList = list => list.map((c, i) => `${i + 1}. ${c.name}: ${c.text}${c.era ? ` (since ${c.era})` : ''}`).join('\n');
 
 function renderChatControls() {
@@ -1081,6 +1101,7 @@ function renderStatus() {
         return;
     }
     const lines = notice ? [notice] : [];
+    if (d.player && d.storyOn) lines.push(`<div class="mha-router-menu">${escapeHtml(playedLine(d.player))}</div>${['custom', 'canon', 'own'].includes(d.player.kind) ? '<div class="mha-router-dim">Said by the bot once. Not right? /mha-changed remove me has it say it again.</div>' : ''}`);
     if (d.changed?.list.length) lines.push(`<details open><summary>Changed in this story (${d.changed.list.length})</summary><div class="mha-router-menu">${escapeHtml(changesList(d.changed.list))}</div><div class="mha-router-dim">Noted by the bot. /mha-changed remove 1 strikes one out; a line in the facts box outranks it.</div></details>`);
     const off = (names, what) => `<div class="mha-router-book">${escapeHtml(names.join(', '))}</div><div class="mha-router-dim">${what} routing is off. The book is using its own keys.</div>`;
 
@@ -1244,6 +1265,7 @@ function bindPanel() {
     $('#mha_router_book_starts').prop('checked', cfg.bookStarts).on('change', function () { cfg.bookStarts = this.checked; save(); rescan(); });
     $('#mha_router_backstory').prop('checked', cfg.backstory).on('change', function () { cfg.backstory = this.checked; save(); rescan(); });
     $('#mha_router_changes').prop('checked', cfg.storyChanges).on('change', function () { cfg.storyChanges = this.checked; save(); rescan(); });
+    $('#mha_router_player').prop('checked', cfg.playerCharacter).on('change', function () { cfg.playerCharacter = this.checked; save(); rescan(); });
     $('#mha_router_manner').prop('checked', cfg.mannerWhenThin).on('change', function () { cfg.mannerWhenThin = this.checked; save(); rescan(); });
     $('#mha_router_named').prop('checked', cfg.namedCountsAsPresent).on('change', function () { cfg.namedCountsAsPresent = this.checked; save(); rescan(); });
     $('#mha_router_dossiers').val(['off', 'request', 'always'].includes(cfg.dossiers) ? cfg.dossiers : CHARACTER_DEFAULTS.dossiers).on('change', function () { cfg.dossiers = this.value; save(); rescan(); });
@@ -1346,6 +1368,7 @@ function statusBody() {
     if (dossierAsk.length) parts.push(`Dossier going out with the next reply (/mha-dossier): ${dossierAsk.join(', ')}.`);
     if (d.fronts) parts.push([frontsHead(d.fronts), d.fronts.here.length ? `Left out, the player is there: ${d.fronts.here.join('; ')}` : '', d.fronts.text].filter(Boolean).join('\n'));
     if (d.earlier) parts.push(`${earlierLine(d.earlier)}\n${d.earlier.text}`);
+    if (d.player && d.storyOn) parts.push(playedLine(d.player));
     if (d.changed?.list.length) parts.push(`Changed in this story, as the bot has noted it (/mha-changed strikes one out):\n${changesList(d.changed.list)}`);
     if (d.facts) parts.push(`Facts of this story: ${d.facts.lines} sent with every reply (about ${Math.round(d.facts.chars / 4)} tokens). /mha-fact lists them.`);
     if (d.worlds.world.length && !d.worldOn) parts.push('World routing is switched off.');
@@ -1461,20 +1484,22 @@ function registerCommands() {
         callback: async (_args, value) => {
             const raw = String(value ?? '').trim();
             const list = () => lastDecision?.changed?.list ?? [];
-            const listing = () => (list().length ? changesList(list()) : 'The bot has noted no changes in this story so far.');
+            const player = () => lastDecision?.player;
+            const listing = () => [playedLine(player()), list().length ? changesList(list()) : 'The bot has noted no changes in this story so far.'].filter(Boolean).join('\n');
             if (!raw || /^list$/i.test(raw)) return listing();
             const next = chatPrefs();
             const remove = /^(?:remove|delete|del)\s+(\d{1,2})$/i.exec(raw);
             if (/^restore$/i.test(raw)) next.struck = [];
+            else if (/^(?:remove|delete|del)\s+me$/i.test(raw) && player()?.said) next.struck = [...next.struck, player().said];
             else if (remove && list()[Number(remove[1]) - 1]) next.struck = [...next.struck, changeKey(list()[Number(remove[1]) - 1])];
             else return `Nothing to do for "${raw}".\n${listing()}`;
             saveChatPrefs(next);
             await rescan();
             return listing();
         },
-        unnamedArgumentList: text('"list", "remove 2" or "restore"'),
+        unnamedArgumentList: text('"list", "remove 2", "remove me" or "restore"'),
         returns: 'what this story has changed',
-        helpString: 'Lists what this story has changed about people against canon, as the bot has noted it: a lasting injury, a power come early, a death that did not happen. The notes go back to the bot with every reply. "/mha-changed remove 2" strikes one out, "/mha-changed restore" brings back all that were struck out.',
+        helpString: 'Lists what this story has changed about people against canon, as the bot has noted it: a lasting injury, a power come early, a death that did not happen. The notes go back to the bot with every reply. "/mha-changed remove 2" strikes one out, "/mha-changed remove me" has the bot say again whom you play, "/mha-changed restore" brings back all that were struck out.',
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'mha-era',

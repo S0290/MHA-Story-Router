@@ -326,6 +326,68 @@ function countTerms(index, text, into, source) {
     }
 }
 
+/** Does this text name this power? In a long text a single capitalised word ("Float", "Frog") has to be written that way. */
+function namesTerm(text, term) {
+    const plain = String(term).replace(/’/g, '\'');
+    if (plain.length < 3) return false;
+    return new RegExp(`(?<![A-Za-z0-9])${escapeRegex(plain)}(?![A-Za-z0-9])`, text.length > 1500 && !/[ '-]/.test(plain) && /^[A-Z]/.test(plain) ? '' : 'i').test(text);
+}
+
+/** The first period of the main story an entry is written for, or null. */
+function firstMain(index, mask) {
+    for (let i = 0; i < index.eras.length; i++) if (has(mask, i) && /^MHA-\d\d$/.test(index.eras[i])) return Number(index.eras[i].slice(4));
+    return null;
+}
+
+/**
+ * The page on a person's Quirk where the story has left canon with their powers.
+ *   - What the story says names a power, or a stage of it, that a page of a later period explains and this period's does
+ *     not: that page, whichever is nearest. How Blackwhip works is the same in October as in spring.
+ *   - The player's own version has another Quirk altogether: none.
+ * Pages from after the war tell of what is left, and never come early.
+ */
+function pageForPowers(index, owned, best, person, eraIdx) {
+    const text = String(person.powers).replace(/[’`]/g, '\'');
+    const now = /^MHA-\d\d$/.test(index.eras[eraIdx]) ? Number(index.eras[eraIdx].slice(4)) : null;
+    if (now !== null) {
+        const has1 = new Set((best?.terms ?? []).map(norm));
+        const later = owned.map(e => ({ e, from: firstMain(index, e.def) })).filter(x => x.from !== null && x.from > now && x.from <= 22 && !has(x.e.def, eraIdx)).map(x => {
+            const title = x.e.comment.split(' — ').slice(2).join(' ');
+            const stage = (/\bawaken/i.test(title) && !/\bawaken/i.test(best?.comment ?? '') && /\b(?:prematurely|early|fully|already|half-)?\s*awaken(?:ed|ing)\b/i.test(text))
+                || (/\bQuirks\b/.test(title) && /\b(?:all|every|six|seven|eight|both)\b[^.;\n]{0,40}\bquirks\b/i.test(text));
+            return { ...x, gain: x.e.terms.filter(t => !has1.has(norm(t)) && namesTerm(text, t)).length + (stage ? 1 : 0) };
+        }).filter(x => x.gain).sort((a, b) => b.gain - a.gain || a.from - b.from)[0];
+        if (later) return { page: later.e, ahead: true };
+    }
+    if (person.own && best && /\bquirk/i.test(person.own) && !owned.concat(best).some(e => [e.comment.split(' — ')[1] ?? '', ...e.terms].some(t => namesTerm(person.own.replace(/[’`]/g, '\''), t)))) return { page: null, ahead: false };
+    return { page: best, ahead: false };
+}
+
+const RE_PERIOD_CODE = /\bMHA-(?:\d\d|FILM|VIG)/;
+const RE_LATER_EVENT = /\b(?:war|Jaku|Deika|Gunga|Tartarus|Kamino)\b/;
+/**
+ * A Quirk page sent ahead of its period: how the powers work, without the dates, the events they came in and who knew.
+ * @param {string} text
+ * @returns {string}
+ */
+export function undatedQuirkPage(text) {
+    const out = [];
+    let skip = false;
+    for (const line of String(text ?? '').split('\n')) {
+        const head = /^\*\*([^*]+)\*\*\s*$/.exec(line.trim());
+        if (head || /^#/.test(line)) skip = /^who knows/i.test(head?.[1] ?? '');
+        if (skip || /^◇\s*WHEN\b/.test(line)) continue;
+        // A line that names a power or a move keeps what it says of it and loses the date. Elsewhere a dated sentence is
+        // about what happened then, and a percentage about how far canon's person had come.
+        const named = /^\s*-\s+\*\*[^*]+\*\*/.test(line);
+        const bare = !named ? line : line.replace(/\s*\([^()]*MHA-[^()]*\)/g, m => { const rest = m.replace(/^\s*\(|\)$/g, '').split(';').filter(x => !RE_PERIOD_CODE.test(x)).join(';').trim(); return rest ? ` (${rest})` : ''; });
+        const lead = /^\s*(?:-\s+)?/.exec(bare)[0];
+        const said = bare.slice(lead.length).split(/(?<=[.!?])\s+(?=[A-Z*"“])/).filter((s, i) => !RE_PERIOD_CODE.test(s) && !RE_LATER_EVENT.test(s) && !(/\d ?%/.test(s) && !(named && i === 0))).join(' ');
+        if (said.trim() || !line.trim()) out.push(lead + said);
+    }
+    return `[How these powers work. How far this person has them, and at what cost, is what this story says.]\n${out.join('\n').replace(/\n{3,}/g, '\n\n').trim()}`;
+}
+
 /**
  * Chooses the topic entries for this turn.
  * @param {ReturnType<typeof buildWorldIndex>} index
@@ -357,6 +419,8 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     // anyone's Quirk. A limit above zero keeps the first people of the Cast line, which lists the most relevant
     // first.
     const brought = new Map();
+    /** The period's own page of someone whose powers are further along in this story: not sent, even when it is named. */
+    const replaced = new Set();
     for (const person of extra.presentPeople ?? []) {
         if (cfg.maxQuirks > 0 && brought.size >= cfg.maxQuirks) break;
         const gather = map => [...new Set(person.aliases.flatMap(alias => map?.get(alias) ?? []))].filter(e => !brought.has(e.uid));
@@ -384,8 +448,13 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
                 .sort((a, b) => a.gap - b.gap || b.e.order - a.e.order)[0]?.e ?? null;
             note = ' (last earlier period)';
         }
+        let ahead = false;
+        const usual = best;
+        if (person.powers) ({ page: best, ahead } = pageForPowers(index, owned, best, person, eraIdx));
+        if (ahead && usual) replaced.add(usual.uid);
         if (!best) continue;
-        brought.set(best.uid, { entry: best, score: 2.2, term: person.label, reason: 'Quirk of someone in the scene' + note });
+        if (ahead) note = ', of a later period: this story has it already';
+        brought.set(best.uid, { ahead, entry: best, score: 2.2, term: person.label, reason: 'Quirk of someone in the scene' + note });
     }
     // The player's own organisation. The HUD's Affiliation line names it in full on every reply, while the prose
     // mostly says "the Front" or "the League", so a member could play for hours without their own side's page.
@@ -494,6 +563,10 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     }
 
     // An entry that is someone's Quirk and was also named is listed once, as the Quirk.
+    // What a page sent ahead explains is not told a second time by the page that says nobody has it yet.
+    const told = new Set([...brought.values()].filter(x => x.ahead).flatMap(x => x.entry.terms.map(norm)));
+    if (told.size) for (const [uid, x] of scored) if (/^Quirk$/i.test(x.entry.comment.split(' — ')[0]) && !x.entry.owners.length && told.has(norm(x.term))) scored.delete(uid);
+    for (const uid of replaced) if (!brought.has(uid)) scored.delete(uid);
     for (const uid of brought.keys()) { scored.delete(uid); chain.delete(uid); own.delete(uid); }
     // The player's organisation is listed once, as theirs, and does not use up a place among the named entries.
     for (const uid of own.keys()) { scored.delete(uid); chain.delete(uid); }
@@ -501,7 +574,7 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
         .slice(0, Math.max(0, cfg.maxWorld)), ...own.values(), ...brought.values(), ...chain.values(), ...called]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
-        .map(x => ({ uid: x.entry.uid, title: x.entry.comment, chars: x.entry.chars, section: x.entry.section, term: x.term, reason: x.reason, score: x.score }));
+        .map(x => ({ uid: x.entry.uid, title: x.entry.comment, chars: x.entry.chars, section: x.entry.section, term: x.term, reason: x.reason, score: x.score, ...(x.ahead ? { ahead: true } : {}) }));
     return result;
 }
 

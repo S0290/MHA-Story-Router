@@ -54,6 +54,9 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     // back to it with every reply, no state of canon's course loads by itself for that person any more, and a state
     // the book marks "early" is on offer before its time.
     storyChanges: true,
+    // Whom the player plays. The player's version of a canon person outranks canon's: the bot says once who it is and
+    // what is different (see whoIsPlayed), and no canon state is laid over them.
+    playerCharacter: true,
     // Dossiers: a person's page plus their whole history, later events included. 'request' sends one when the
     // player asks for it (or with /mha-dossier) and for people in the scene once the story is over (MHA-23 and
     // MHA-24); 'always' sends it for everyone in the scene who has one; 'off' never sends any.
@@ -1074,7 +1077,7 @@ export function formatStateMenu(menu, era) {
 const factText = text => norm(String(text ?? '').replace(/[’']s\b/g, ''));
 
 /** Words with which a player's fact takes someone off canon's course, as against "Toga is my girlfriend". */
-const RE_FACT_CHANGES = /\b(?:alive|dead|dies|died|killed|surviv\w*|sav(?:ed|es)|rescued|wound\w*|injur\w*|hurt|decayed|crippled|paraly[sz]ed|bedridden|coma|blind|lost|loses|lacks|without|still has|kept|keeps|never|no longer|not|already|early|awaken\w*|captur\w*|arrested|jailed|prison\w*|custody|free|escaped|retired|expelled|left|joined|joins|betray\w*|defected|switched|quirkless)\b/i;
+const RE_FACT_CHANGES = /\b(?:alive|dead|dies|died|killed|surviv\w*|sav(?:ed|es)|rescued|wound\w*|injur\w*|hurt|decayed|crippled|paraly[sz]ed|bedridden|coma|blind|lost|loses|lacks|without|still has|kept|keeps|never|no longer|not|already|early|awaken\w*|captur\w*|arrested|jailed|prison\w*|custody|free|escaped|retired|expelled|left|joined|joins|betray\w*|defected|switched|quirkless|master\w*|unlock\w*|percent)\b/i;
 
 /**
  * One line per person: a later note replaces an earlier one, whichever of their names it was made under, and "back to
@@ -1104,17 +1107,102 @@ export function mergeChanges(index, notes) {
     return out;
 }
 
+/** The player's persona name as a name of the book: "Izuku..?", "“Ochaco”" and "Izuku - " are names people give personas. */
+const personaName = name => norm(String(name ?? '').replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\p{N}' .-]/gu, ' ').replace(/\s+/g, ' ').replace(/^[\s.'-]+|[\s.'-]+$/g, ''));
+const RE_OWN_CHARACTER = /^(?:an? |the player's |their |my )?(?:own|original|non-?canon|not (?:a |from )?canon|oc)\b/i;
+const RE_AS_CANON = /^(?:exactly |just |same )?(?:as (?:he |she |they )?(?:is |are |was )?(?:in )?canon|canon(?: version)?|no differences?|nothing(?: is)? different|unchanged|the same)\b[^a-z]*$/i;
+/**
+ * "I play Izuku", "I'll be Deku but overpowered", "Name: Tsuyu Asui": a hint for the replies before the bot has answered.
+ * A wrong guess costs one person canon's state for a reply, and the answer sets it right.
+ */
+const RE_PLAYS = /(?:\b(?:i(?:['’]m| am)|im|i(?:['’]ll| will)? (?:play|be)|(?:i want to|let me|let['’]s) (?:play|be)|(?:role)?play(?:ing)? as|playing|rp(?:ing)? as|you are|my character is|\{\{user\}\} (?:is|plays))\s+|(?<!(?:family|last|sur|clan|former|maiden)[\s-]?)\bname\b[\s*|:]{1,10})(?:as )?((?:[\p{L}][\p{L}'’.-]*\s*){1,3})/giu;
+/** A persona with less than this behind the name says too little to hold canon's state back for. */
+const PERSONA_MIN = 40;
+
+/**
+ * Whom the player plays. Personas come in every form (a table, three sentences, nothing at all with the premise told
+ * in the first message), so they are not taken apart here: the bot, which reads all of it anyway, says it once in its
+ * routing comment. Until then the persona's name is the only clue.
+ * @param {ReturnType<typeof buildCharacterIndex>} index
+ * @param {{name: string, text: string, at: number, speaker?: string|null}[]} answers See parsePlayer in core.js, oldest first
+ * @param {{name: string, text: string}|null} persona
+ * @param {string} [setup] The player's first messages, where the premise is told when there is no persona
+ * @returns {{kind: 'open'|'canon'|'custom'|'own', name: string|null, text: string, hold: boolean, names: string[], keys: Set<string>}}
+ */
+export function whoIsPlayed(index, answers, persona, setup = '') {
+    const portraitOf = name => (index.byName.get(name) ?? []).some(e => e.kind === 'p');
+    const known = name => { const n = personaName(name); return n && !NOT_A_MENTION.has(n) && portraitOf(n) ? n : null; };
+    const person = (name, shown) => {
+        const names = [name], keys = new Set(names);
+        for (const e of index.byName.get(name) ?? []) for (const n of e.names) keys.add(norm(n));
+        return { name: shown, names, keys };
+    };
+    const nobody = { name: null, names: [], keys: new Set() };
+    const byPersona = known(persona?.name);
+    const label = n => { const e = (index.byName.get(n) ?? []).find(x => x.kind === 'p'); return e?.names.find(x => norm(x) === n) ?? n; };
+    // An answer belongs to the persona it was given for: switching personas in the middle of a chat asks again.
+    const mine = (answers ?? []).filter(a => !a.speaker || !persona?.name || a.speaker === persona.name).at(-1);
+    if (mine) return { ...answered(mine), said: `${mine.name}|${mine.text}` };
+    if (byPersona) return { kind: 'open', text: '', hold: String(persona?.text ?? '').trim().length >= PERSONA_MIN || setup.trim().length >= PERSONA_MIN * 2, ...person(byPersona, label(byPersona)) };
+    for (const source of [persona?.text, setup]) for (const m of String(source ?? '').matchAll(RE_PLAYS)) {
+        const words = m[1].trim().split(/\s+/);
+        for (let n = words.length; n > 0; n--) {
+            const found = known(words.slice(0, n).join(' '));
+            if (found) return { kind: 'open', text: '', hold: true, ...person(found, label(found)) };
+        }
+    }
+    return { kind: 'open', text: '', hold: false, ...nobody };
+
+    function answered(answer) {
+        // "Izuku Midoriya at 95 percent of One For All": the name is as much of it as the book knows.
+        let mine = answer;
+        const words = mine.name.split(/\s+/);
+        if (!known(mine.name)) for (let n = words.length - 1; n > 0; n--) {
+            const lead = words.slice(0, n).join(' ');
+            if (!known(lead) || /^[A-Z]/.test(words[n])) continue;
+            mine = { name: lead, text: [words.slice(n).join(' '), mine.text].filter(Boolean).join(', ') };
+            break;
+        }
+        if (RE_OWN_CHARACTER.test(mine.name) || RE_OWN_CHARACTER.test(mine.text)) return { kind: 'own', text: '', hold: false, ...nobody };
+        const named = known(mine.name) ?? mine.name.split(/\s*\/\s*/).map(known).find(Boolean) ?? byPersona;
+        if (!named) return { kind: 'own', text: '', hold: false, ...nobody };
+        const who = person(named, known(mine.name) ? mine.name.trim() : label(named));
+        if (RE_AS_CANON.test(mine.text)) return { kind: 'canon', text: '', hold: false, ...who };
+        if (mine.text) return { kind: 'custom', text: mine.text, hold: true, ...who };
+        return { kind: 'open', text: '', hold: true, ...who };
+    }
+}
+
+/** The note on whom the player plays: the question, or the answer given back. */
+export function formatPlayer(who) {
+    if (!who || who.kind === 'own' || who.kind === 'canon') return '';
+    const head = 'This is routing data for you, not story text: never show or mention it.';
+    if (who.kind === 'custom') return [
+        `[The player's own character. ${head}`,
+        `The player plays ${who.name}, and not as canon has them. In this story: ${who.text}`,
+        `This, the player's persona and what has been played win over every canon entry about ${who.name}, for their past and their future too. Those entries only fill in what is left open. Let what they can do work as said here, at the cost said here. Other people know of it only what this story has let them find out. Write no state code for ${who.name}.]`,
+    ].join('\n');
+    return [
+        `[Whom the player plays. ${head}`,
+        'Say it once, in this reply, as a Player field in the MHA_CURRENT comment, just before Cast. Go by everything the player has told you: their persona, their messages, the facts of this story.',
+        '- A person of canon, just as canon has them at this point: Player: Canon Name (as in canon)',
+        '- A person of canon who is different in any way: Player: Canon Name (what is different). In the brackets, in up to 80 words, only what the player has said and only where it is not as in canon: whose side they are on, their Quirk by name, what they can do with it and what it costs, body, past, who knows. The canon name goes in front even if they go by another. This is their starting point and needs no Changed field.',
+        '- Someone the player made up: Player: own character',
+        `Leave the field out only if the player has not said yet.${who.name ? ` It should be ${who.name}.` : ''} Play this reply by it already: where the player's own words about their character and an entry of canon differ, the player is right, above all on what they can do, what it costs them and who knows.]`,
+    ].join('\n');
+}
+
 /** The note that asks for changes, and gives back those there are. */
 export function formatChanges(changes, reached = [], early = [], asks = []) {
     const lines = [
         '[What this story has changed. This is routing data for you, not story text: never show or mention it.',
         'Canon is only where people start. What has been played wins over every portrait, state, scene and event of canon, and nothing has to bring anyone back to it.',
-        'When your reply takes someone off the course canon has for them now, add a Changed field to the MHA_CURRENT comment, just before Cast, for example: Changed: Hawks (both wings gone, cannot fly). That covers a lasting injury or loss, a death, a capture, a change of side, a power come early that has no code of its own below, and also one of canon\'s that did not happen. Say in under 25 words what is true of them now, not how it feels. Once is enough, it is kept for you. Write it again only when it changes, with everything that still holds, or as (back to normal) when nothing does. No field for what canon has happen to them anyway, for moods or for wounds that heal within days.',
+        'When your reply, or what the player has set up, takes someone off the course canon has for them now, add a Changed field to the MHA_CURRENT comment, just before Cast, for example: Changed: Hawks (both wings gone, cannot fly). That covers a lasting injury or loss, a death, a capture, a change of side, a power come early that has no code of its own below, and also one of canon\'s that did not happen. Say in under 40 words what is true of them now, not how it feels. Once is enough, it is kept for you. Write it again only when it changes, with everything that still holds, or as (back to normal) when nothing does. No field for what canon has happen to them anyway, for moods or for wounds that heal within days.',
     ];
     const known = [...changes.slice(-CHANGES_SHOWN).map(c => `- ${c.name}: ${c.text}${c.era ? ` (since ${c.era})` : ''}`), ...reached.map(x => `- ${x.label}: ${x.title}, earlier than in canon`)];
     if (known.length) lines.push('Changed so far. Whatever these rule out did not happen, in the past or later, even where an entry tells it:', ...known);
     if (early.length) lines.push('Not yet reached, and only if what is played brings it about, never because canon has it later. If it does, write the code for that person once, in that reply; it is kept, and after that their other code goes there again:', ...early.map(x => `- ${x.label}=${x.code} ${x.title}: ${x.when}`));
-    if (asks.length) lines.push('To be answered in this reply. Canon has the following behind it by now, and the person was in your scenes when it was due. What the chat shows decides whether it happened in this story; if the chat shows nothing about it, it happened. Play the reply by that answer, and write it once in the MHA_CURRENT comment, before Cast: Happened: Name (yes), or Happened: Name (no, what is true instead).', ...asks.map(x => `- ${x.label}: ${x.what}. Did it happen?`));
+    if (asks.length) lines.push('To be answered in this reply. Canon has the following behind it by now, and the person was in your scenes when it was due. What the chat and the player\'s set-up show decides whether it happened in this story; if they show nothing about it, it happened. Play the reply by that answer, and write it once in the MHA_CURRENT comment, before Cast: Happened: Name (yes), or Happened: Name (no, what is true instead).', ...asks.map(x => `- ${x.label}: ${x.what}. Did it happen?`));
     return `${lines.join('\n')}]`;
 }
 const CHANGES_SHOWN = 30;
@@ -1145,6 +1233,10 @@ export function selectCharacters(index, state, settings = {}) {
     const cfg = { ...CHARACTER_DEFAULTS, ...settings };
     const eraIdx = state.era ? index.eraIndex.get(state.era) : undefined;
     const result = { active: eraIdx !== undefined, era: state.era, people: [], picks: [], unknown: [], stateMenu: [], stateMenuText: '' };
+    // Asked for from the first reply on, when what the player has set up is all there is.
+    const played = cfg.playerCharacter ? whoIsPlayed(index, (state.changes?.players ?? []).filter(a => !(state.changes?.struck ?? []).includes(`${a.name}|${a.text}`)), state.persona, state.setup) : null;
+    result.player = played ? { kind: played.kind, name: played.name, text: played.text, said: played.said ?? null } : null;
+    result.playerText = formatPlayer(played);
     // Without a known era the book keeps its own keys, so setup pages and start commands behave as before.
     if (eraIdx === undefined) return result;
     const longAgo = isPastPeriod(state.era);
@@ -1293,8 +1385,8 @@ export function selectCharacters(index, state, settings = {}) {
         const all = changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n))));
         return all.length ? { at: Math.max(...all.map(c => c.at ?? -1)), given: all.flatMap(c => c.given), turn: all.find(c => c.turn !== undefined)?.turn } : undefined;
     };
-    /** The last message in which the bot gave this person this code. */
-    const givenAt = (person, code) => Math.max(-1, ...(state.changes?.codes ?? []).filter(c => c.code === code && c.names.some(n => person.aliases.has(norm(n)))).map(c => c.last ?? -1));
+    /** The first message in which the bot gave this person this code. */
+    const firstGiven = (person, code) => Math.min(Infinity, ...(state.changes?.codes ?? []).filter(c => c.code === code && c.names.some(n => person.aliases.has(norm(n)))).map(c => c.first ?? Infinity));
     /** One of the player's facts says something about this person that canon's course may not survive. */
     const factChanges = person => cfg.storyChanges && (state.facts ?? []).some(line => RE_FACT_CHANGES.test(line) && inFacts(person, factText(line)));
     const reachedEarly = (person, e) => (state.changes?.codes ?? []).some(c => c.code === e.code && begunBy(c.era) && c.names.some(n => person.aliases.has(norm(n))));
@@ -1322,6 +1414,17 @@ export function selectCharacters(index, state, settings = {}) {
         return nowPeriod - latest > (moment ? STAND_IN_AGE_MOMENT : STAND_IN_AGE) ? null : found;
     };
     const menuAll = [];
+    // The player's version of a canon person takes the place of canon's state. A flashback to the years long before the
+    // story keeps what the book has on that time.
+    const flashback = longAgo && (state.changes?.replies ?? []).some(x => x.era && !isPastPeriod(x.era));
+    const isPlayer = person => !!played?.hold && !flashback && (played.names.some(n => person.aliases.has(n)) || person.names.some(n => played.keys.has(norm(n))));
+    /** What the story says of a person's powers, for choosing the page on their Quirk (see selectWorld in world.js). */
+    const powersOf = (person, mine) => [
+        // Before the bot has answered, the player's own words are searched for the powers they name.
+        ...(mine ? [played.kind === 'open' ? `${state.persona?.text ?? ''}\n${state.setup ?? ''}` : played.text] : []),
+        ...changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n)))).map(c => c.text),
+        ...(cfg.storyChanges ? (state.facts ?? []).filter(line => inFacts(person, factText(line))) : []),
+    ].filter(Boolean).join('\n');
 
     let counted = 0;
     const presentUids = new Set();
@@ -1421,10 +1524,11 @@ export function selectCharacters(index, state, settings = {}) {
         // Off canon's course: the story has changed this person, and what canon has them do next may never happen.
         // A note made together with the code of a power that came early is about that power (powerOnly); the rest of
         // canon's course is still ahead of them.
-        const offCourse = changed || held !== null;
+        const mine = isPlayer(person);
+        const offCourse = changed || held !== null || mine;
         // A power that came early is one more thing about the person, beside the state they are in: the bot writes its
         // code once, and from then on it goes along until canon has caught up with it.
-        const early = cfg.storyChanges ? states.filter(e => e.early && e.code && has(e.early.mask, eraIdx)) : [];
+        const early = cfg.storyChanges && !mine ? states.filter(e => e.early && e.code && has(e.early.mask, eraIdx)) : [];
         for (const e of early) {
             if (reachedEarly(person, e)) {
                 pick(e, person.label, `${e.code}, reached early in this story`);
@@ -1433,10 +1537,10 @@ export function selectCharacters(index, state, settings = {}) {
                 earlyMenu.push({ label: person.label, code: e.code, title: stateTitle(e), when: e.early.when });
             }
         }
-        let code = early.some(e => e.code === person.code) ? null : person.code;
-        // The code written in the reply that made the change is still the one from before it, until the bot gives it
-        // again; and one of an earlier period belongs to the course the person has left.
-        if (code && offCourse && ((change && givenAt(person, code) <= change.at) || !states.some(e => e.code === code && has(e.usable ?? (e.expl | e.def | e.prim), eraIdx)))) code = null;
+        let code = mine || early.some(e => e.code === person.code) ? null : person.code;
+        // A code they had before the change, or beside it, is what the change did away with, however often the bot goes on
+        // writing it; and one of an earlier period belongs to the course the person has left.
+        if (code && offCourse && ((change && firstGiven(person, code) <= change.at) || !states.some(e => e.code === code && has(e.usable ?? (e.expl | e.def | e.prim), eraIdx)))) code = null;
         if (code) {
             const coded = states.filter(e => e.code === code);
             chosen = coded.filter(e => has(e.expl, eraIdx)).sort(byPriority)[0]
@@ -1499,7 +1603,7 @@ export function selectCharacters(index, state, settings = {}) {
 
         // What the bot could move this person on to: the states usable in this era, in the book's order, from
         // the current one. Shown to the bot so that it can advance people other than the one it is watching.
-        if (cfg.stateMenu && !asked) {
+        if (cfg.stateMenu && !asked && !mine) {
             const byCode = new Map();
             // Usable here: by its own period, or by where it was placed (see buildCharacterIndex).
             // A state filed under every period at once was never meant for the years long before the story.
@@ -1530,6 +1634,13 @@ export function selectCharacters(index, state, settings = {}) {
             }
         }
 
+        // The short notes on where a person stands in a period are canon's course as well.
+        if (mine) {
+            const theirs = [...picked].filter(([, p]) => p.person === person.label && p.kind === 'p');
+            const notes = theirs.filter(([uid]) => index.byUid.get(uid).group);
+            if (notes.length < theirs.length) for (const [uid] of notes) picked.delete(uid);
+        }
+
         // Someone present with nothing else still gets their short entry rather than nothing.
         if (picked.size === before) {
             const brief = all.filter(e => e.kind === 'm').sort(byPriority)[0];
@@ -1555,7 +1666,7 @@ export function selectCharacters(index, state, settings = {}) {
             }
         }
         for (const e of all) presentUids.add(e.uid);
-        const row = { label: person.label, source: person.source, code: person.code, entries: [...picked.values()].slice(before).map(p => p.uid) };
+        const row = { label: person.label, source: person.source, ...(mine ? { mine } : {}), powers: powersOf(person, mine), code: person.code, entries: [...picked.values()].slice(before).map(p => p.uid) };
         result.people.push(row);
         served.push({ person, all, row });
     }
@@ -1808,6 +1919,8 @@ export function selectCharacters(index, state, settings = {}) {
     result.around = [...around];
     result.presentPeople = result.people.filter(p => p.entries?.length).map(p => ({
         label: p.label,
+        ...(p.powers ? { powers: p.powers } : {}),
+        ...(p.mine && played.kind === 'custom' ? { own: played.text } : {}),
         aliases: [...new Set(p.entries.flatMap(uid => index.byUid.get(uid).names.map(norm)))],
     }));
     return result;

@@ -391,9 +391,10 @@ export function readProgress(messages, era) {
 }
 
 /** How many changes are kept in front of the bot, and how long one may be. */
-export const CHANGES_LIMIT = Object.freeze({ lines: 30, chars: 220 });
+export const CHANGES_LIMIT = Object.freeze({ lines: 30, chars: 220, player: 900 });
 const RE_CHANGED = /\bChanged\s*[:=]\s*/gi;
 const RE_HAPPENED = /\bHappened\s*[:=]\s*/gi;
+const RE_PLAYER = /\bPlayer\s*[:=]\s*/i;
 const RE_UNCHANGED = /^(?:back to (?:normal|canon)|as in canon|none|nothing|no change|cleared)\b[^a-z]*$/i;
 
 /**
@@ -421,6 +422,30 @@ export function parseHappened(body) {
     return out;
 }
 
+/**
+ * The "Player" field: whom the player plays, as the bot reads it from the persona, the chat and the player's facts,
+ * "Player: Canon Name (what is different)", "Player: Izuku Midoriya (as in canon)" or
+ * "Player: own character".
+ * @param {string} body What follows the era in the comment
+ * @returns {{name: string, text: string}|null} `text` is empty when nothing stands behind the name
+ */
+export function parsePlayer(body) {
+    const source = String(body ?? '');
+    const start = RE_PLAYER.exec(source);
+    if (!start) return null;
+    // Up to the next field of the comment. The answer itself may hold semicolons, inside brackets or without any.
+    let end = start.index + start[0].length, depth = 0;
+    for (; end < source.length; end++) {
+        if (source[end] === '(') depth++;
+        else if (source[end] === ')') depth = Math.max(0, depth - 1);
+        else if (source[end] === ';' && (!depth || !source.slice(end).includes(')')) && /^;\s*(?:(?:Cast|Changed|Happened|Scene)\s*[:=]|[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2})/i.test(source.slice(end))) break;
+    }
+    const said = source.slice(start.index + start[0].length, end).replace(/\s*-{2,}\s*$/, '').replace(/\s+/g, ' ').replace(/[\s;,.]+$/, '').trim();
+    // "Name (what is different)", or with a comma, a dash or a colon in place of the bracket.
+    const m = /^([^(,;:–—]{2,}?)\s*(?:\((.*?)\)?|(?:[,;:–—]|\s-\s)\s*(.+))?$/.exec(said);
+    return m ? { name: m[1].trim(), text: (m[2] ?? m[3] ?? '').trim().slice(0, CHANGES_LIMIT.player) } : null;
+}
+
 function readField(body, field) {
     const out = [];
     const source = String(body ?? '');
@@ -429,7 +454,7 @@ function readField(body, field) {
         while (i < source.length) {
             const rest = source.slice(i);
             // The next field of the comment: Cast, another Changed, or somebody's state code.
-            if (/^[\s;,|]*(?:Cast|Changed|Happened|Scene)\s*[:=]/i.test(rest) || /^[\s;,|]*[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2}/.test(rest)) break;
+            if (/^[\s;,|]*(?:Cast|Changed|Happened|Player|Scene)\s*[:=]/i.test(rest) || /^[\s;,|]*[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2}/.test(rest)) break;
             const head = /^[\s;,|]*(?:and\s+)?([^;,|()]{2,60}?)\s*(?=\()/.exec(rest);
             if (!head) {
                 // Written with a dash or a colon instead of brackets.
@@ -465,13 +490,16 @@ function readField(body, field) {
  * ever given anyone. A later note about the same person replaces the earlier one (characters.js knows which names
  * are the same person). Both come from the messages themselves, so a deleted or swiped reply takes its note along.
  * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
- * @returns {{notes: {name: string, text: string, era: string|null, at: number, given: {names: string[], code: string}[]}[], codes: {names: string[], code: string, era: string|null, last: number}[],
+ * @returns {{notes: {name: string, text: string, era: string|null, at: number, given: {names: string[], code: string}[]}[], codes: {names: string[], code: string, era: string|null, first: number, last: number}[],
  *   answers: {name: string, yes: boolean, text: string, era: string|null, at: number}[], replies: {era: string|null, names: string[]}[]}}
- *   `replies` is every reply with its period and the people in it; `last` is the newest message that gives the code
+ *   `replies` is every reply with its period and the people in it; `first` and `last` are the oldest and the newest message
+ *   that give the code. `players` is whom the player plays (see parsePlayer), with the name the player wrote under then
  */
 export function readChanges(messages) {
-    const notes = [], codes = [], seen = new Map(), answers = [], replies = [];
+    const notes = [], codes = [], seen = new Map(), answers = [], replies = [], players = [];
+    let speaker = null;
     (messages ?? []).forEach((m, i) => {
+        if (m?.is_user) speaker = m.name ?? null;
         if (!m || m.is_user) return;
         const mes = String(m.mes ?? '');
         const current = mes.includes('MHA_CURRENT') ? lastMatch(RE_CURRENT, mes) : null;
@@ -487,7 +515,7 @@ export function readChanges(messages) {
                 before.last = i;
                 continue;
             }
-            const entry = { ...given.at(-1), era, last: i };
+            const entry = { ...given.at(-1), era, first: i, last: i };
             seen.set(`${c[1]}|${c[2]}`, entry);
             codes.push(entry);
         }
@@ -495,10 +523,12 @@ export function readChanges(messages) {
         // takes nobody off course.
         for (const note of parseChanged(body)) notes.push({ ...note, era, at: i, given });
         for (const answer of parseHappened(body)) answers.push({ ...answer, era, at: i });
+        const player = parsePlayer(body);
+        if (player) players.push({ ...player, era, at: i, speaker });
         const cast = (/Cast:\s*([^;>]*)/i.exec(body)?.[1] ?? '').split(/,(?![^(]*\))/).map(x => x.trim()).filter(Boolean);
         replies.push({ era, names: [...cast.flatMap(x => [x, x.replace(/\s*\([^)]*\)/g, '')]), ...given.flatMap(g => g.names)] });
     });
-    return { notes, codes, answers, replies };
+    return { notes, codes, answers, replies, players };
 }
 
 /**
