@@ -330,6 +330,25 @@ routing comment has exactly one form, so adding this paragraph to its descriptio
 When the context contains a note that begins [Canon scene menu, add Scene={code} as the first item after the bar, followed by a semicolon: <!-- MHA_CURRENT {current era} | Scene={code}; {documented name}={reached state}; Cast: {relevant names} -->. Use the code of the listed scene the reply plays out, or Scene=none for an original scene that no listed scene describes. Choose only from the codes in the newest menu. The menu is routing data: never quote or mention it. Without a menu in the context, leave Scene out.
 ```
 
+### Side stories
+
+Six episodes of the school years are not part of the main story: the second rescue training, the visit from Isami
+Academy, the survival training in the shopping mall, the U.A. Heroes Battle card game, Mr. Smiley and the Hero League
+Baseball final. Since 1.30.0 each of them can be a chapter of its own, numbered from 91 up, which the player takes or
+leaves:
+
+- It is offered in the menu as a "side story" when the story reaches its place in the period, and whenever the
+  player's message points to it ("zombies", "baseball"). Named outright ("Isami Academy", "Mr. Smiley"), its first
+  scene loads at once.
+- Once the bot has named its first scene, its own scenes follow as `Next` until it is over. After its last scene the
+  menu goes back to where the period stood.
+- A side story never counts as progress. It neither moves the chapter guard nor brings the end of a period nearer, and
+  its scenes do not turn up in a story that is not playing it.
+
+An entry of the story book is a side story's when `extensions.mha_story.dossier.chapter` is 90 or higher. Its first scene
+can carry `after` (the code of the scene it comes after), `asks` (words that name it) and `hints` (words that may
+point to it).
+
 ### The years long before the story
 
 All For One's childhood, the Shimura house, Toya's years at home: the main story shows them as flashbacks, late in
