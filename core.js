@@ -1251,6 +1251,8 @@ export function buildIndex(entries) {
             opens: dossier.opens ?? null,
             // The scene of the period a side story comes after, where nothing else says how far the story has got.
             after: dossier.after ?? null,
+            // Where it tells some of the next scenes in full, the last of them: the story goes on after that one.
+            until: dossier.until ?? null,
             // What a player says who wants that side story by name ("Isami Academy"), and what may point to it ("zombie").
             asks: Array.isArray(dossier.asks) ? dossier.asks : [],
             hints: Array.isArray(dossier.hints) ? dossier.hints : [],
@@ -1626,14 +1628,15 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
 /**
  * Where a story stands that is in a side story: what is left of it, and the place in the period's order to which it
  * goes back afterwards. That is the furthest scene named of the period; when none has been named, the scene the side
- * story comes after.
+ * story comes after. Scenes of the period that the side story has told itself are not played again.
  * @returns {{chapter: number, rest: object[], at: number}|null} null when the scene named last is no side story's
  */
 function sideStand(eraIndex, doc, progress) {
     if (!doc || !isSide(doc)) return null;
     const chapter = eraIndex.sides.filter(d => d.chapter === doc.chapter);
     const back = eraIndex.byCode.get(progress?.furthest) ?? eraIndex.byCode.get(chapter[0]?.after);
-    return { chapter: doc.chapter, rest: chapter.filter(d => d.position > doc.position), at: back ? eraIndex.ordered.indexOf(back) : -1 };
+    const told = chapter[0]?.until ? eraIndex.ordered.indexOf(eraIndex.byCode.get(chapter[0].until)) : -1;
+    return { chapter: doc.chapter, rest: chapter.filter(d => d.position > doc.position), at: Math.max(back ? eraIndex.ordered.indexOf(back) : -1, told) };
 }
 
 /** How many scenes past the place a side story belongs to it is still offered without being asked for. */
@@ -1654,7 +1657,7 @@ function sidesOnOffer(eraIndex, from, progress, text) {
         const byName = saysAny(text, doc.asks).length > 0;
         const asked = byName || saysAny(text, doc.hints).length > 0;
         const place = doc.after ? eraIndex.ordered.indexOf(eraIndex.byCode.get(doc.after)) : 0;
-        if (asked || (at >= 0 && place >= 0 && at >= place && at - place < SIDE_NEAR)) offer.push({ doc, asked, byName });
+        if (asked || (at >= 0 && place >= 0 && at >= place && at - place < (doc.until ? 1 : SIDE_NEAR))) offer.push({ doc, asked, byName });
     }
     return offer.sort((a, b) => b.asked - a.asked);
 }

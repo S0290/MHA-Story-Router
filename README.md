@@ -347,7 +347,8 @@ leaves:
 
 An entry of the story book is a side story's when `extensions.mha_story.dossier.chapter` is 90 or higher. Its first scene
 can carry `after` (the code of the scene it comes after), `asks` (words that name it) and `hints` (words that may
-point to it).
+point to it). Since 1.30.1 also `until`: the last scene of the period that the side story tells itself, so that the
+menu goes on after that one and nothing is played twice (All Might Rising tells the night Nana Shimura dies).
 
 ### The years long before the story
 
@@ -1172,6 +1173,9 @@ Characters book:
 - `stands_for` — optional, on a portrait: `[{ "eras": "MHA-14", "names": ["High-End", "Nomu"] }]`, names of a
   kind that mean this one creature in those eras; someone in the scene called by one of them also gets this
   portrait there
+- `known_as` — optional, on a portrait: `[{ "eras": "MHA-FILM-04", "names": ["Anna"] }]`, short names that are this
+  person in those eras only; elsewhere the same word is an ordinary word or somebody else ("Slice", "Sam", "Anna").
+  A short name given to two portraits brings both ("the Serpenters")
 - `turns` — optional, on a portrait: what canon does to the person for good, and when, as
   `[{ "era": "MHA-18", "what": "Hawks killed him in the raid on the villa at Gunga", "codes": ["TW08"] }]`. `codes` are
   states that already settle it; `as` is an earlier era whose dated lines are shown until it is settled, for a

@@ -114,6 +114,9 @@ export function charactersFactsFromEntries(entries) {
         // Names of a kind ("High-End", "Nomu") that mean this one creature in the periods given (Hood in Fukuoka).
         const standsFor = (Array.isArray(r.stands_for) ? r.stands_for : []).map(x => ({ n: list(x?.names), e: hex(x?.eras) })).filter(x => x.n.length && x.e !== '0');
         if (standsFor.length) fact.f = standsFor;
+        // A short name that is this person only in the periods given ("Anna", "Slice" in one film).
+        const knownAs = (Array.isArray(r.known_as) ? r.known_as : []).map(x => ({ n: list(x?.names), e: hex(x?.eras) })).filter(x => x.n.length && x.e !== '0');
+        if (knownAs.length) fact.k2 = knownAs;
         // A state this story may bring about before its time in canon: from which periods on, by what, and after
         // which other state (Kirishima's Unbreakable, whenever he is driven past the limit of his Hardening).
         if (r.early && typeof r.early === 'object' && r.early.when) fact.y = { e: hex(r.early.eras), w: String(r.early.when), a: String(r.early.after ?? '') };

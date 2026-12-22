@@ -154,6 +154,8 @@ export function buildCharacterIndex(facts, options = {}) {
         added: f.a ?? 0,
         // The rule's "stands_for": names of a kind that mean this one creature in the periods given.
         standsFor: (f.f ?? []).map(x => ({ names: (x.n ?? []).map(norm), mask: BigInt('0x' + (x.e || '0')) })),
+        // The rule's "known_as": short names that are this person in the periods given and nobody, or an ordinary word, in the others.
+        knownAs: (f.k2 ?? []).map(x => ({ names: x.n ?? [], mask: BigInt('0x' + (x.e || '0')) })),
         // The rule's "early": this story may bring the state about before canon does.
         early: f.y ? { mask: BigInt('0x' + (f.y.e || '0')), when: f.y.w, after: f.y.a || null } : null,
         // The rule's "turns": what canon does to the person for good, by period.
@@ -355,10 +357,17 @@ export function buildCharacterIndex(facts, options = {}) {
     // Portraits that one name of a kind stands for in some periods ("the High-End" in Fukuoka is Hood).
     const standsFor = entries.filter(e => e.kind === 'p' && routable.has(e.uid) && e.standsFor?.length);
 
+    // Short names that count in some periods only, each with the full name it stands for there.
+    const localNames = entries.filter(e => e.knownAs?.length && routable.has(e.uid)).flatMap(e => e.knownAs.flatMap(k => k.names.filter(n => !byName.has(norm(n))).map(n => {
+        // "Anna Scervino" is not "Anna Scervino Scervino": where the longer name stands already, it is left alone.
+        const rest = e.names.filter(x => x.length > n.length && x.startsWith(n)).map(x => escapeRegex(x.slice(n.length)));
+        return { mask: k.mask, key: norm(n), to: e.names[0], re: new RegExp(`(?<![A-Za-z])${escapeRegex(n)}(?![A-Za-z]${rest.length ? '|' + rest.join('|') : ''})`, 'g') };
+    })));
+
     // What each standalone page tells that its dossier does not (read from the text by dossierPageExtras).
     const pageExtras = facts.dossierPageExtras instanceof Map ? facts.dossierPageExtras : new Map();
 
-    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, pageExtras, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, sharedLabels, standsFor };
+    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, pageExtras, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, localNames, sharedLabels, standsFor };
 }
 
 /**
@@ -1221,6 +1230,34 @@ function fromStart(index, mask) {
     return best;
 }
 
+/**
+ * The turn with its short names written out. In the fourth film "Anna" is Anna Scervino and "Dark Might" is Valdo
+ * Gollini; in any other period the same words are somebody else or nobody. Only used to find people.
+ */
+function withLocalNames(index, state, eraIdx) {
+    const here = (index.localNames ?? []).filter(x => has(x.mask, eraIdx));
+    if (!here.length) return state;
+    // One name can stand for two people ("the Serpenters").
+    const meant = new Map();
+    for (const x of here) meant.set(x.key, { re: x.re, to: [...(meant.get(x.key)?.to ?? []), x.to] });
+    const text = t => (t ? [...meant.values()].reduce((s, x) => s.replace(x.re, () => x.to.join(' and ')), t) : t);
+    const all = n => meant.get(norm(n))?.to ?? [n];
+    const list = L => (Array.isArray(L) ? L.flatMap(all) : L);
+    return {
+        ...state,
+        cast: list(state.cast),
+        castFull: Array.isArray(state.castFull) ? state.castFull.flatMap(x => all(x.name).map(name => ({ ...x, name }))) : state.castFull,
+        trackerPresent: list(state.trackerPresent),
+        dossierRequests: list(state.dossierRequests),
+        assignments: Array.isArray(state.assignments) ? state.assignments.map(a => ({ ...a, names: list(a.names) })) : state.assignments,
+        userText: text(state.userText),
+        botText: text(state.botText),
+        prevBotText: text(state.prevBotText),
+        recentText: text(state.recentText),
+        beat: text(state.beat),
+    };
+}
+
 function nearestEra(mask, eraIdx, total) {
     let best = Infinity;
     for (let i = 0; i < total; i++) if (has(mask, i)) best = Math.min(best, Math.abs(i - eraIdx));
@@ -1243,6 +1280,7 @@ export function selectCharacters(index, state, settings = {}) {
     result.playerText = formatPlayer(played);
     // Without a known era the book keeps its own keys, so setup pages and start commands behave as before.
     if (eraIdx === undefined) return result;
+    state = withLocalNames(index, state, eraIdx);
     const longAgo = isPastPeriod(state.era);
 
     const picked = new Map();
