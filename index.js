@@ -27,7 +27,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.32.0';
+const VERSION = '1.32.1';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -635,6 +635,8 @@ function switchOn(entry, pastBudget = true) {
 
 /** An entry with no mark of its own, such as the characters book's always-on page, says in its title that it is one of these ("MHA — ...", or a period's code). */
 const SAYS_MHA = /^\s*MHA(?: Story)?\s*[—–-]|\bMHA-(?:FILM-|VIG-(?:FB-)?)?\d\d(?!\d)/;
+/** Whether an entry of one of these books is a page of theirs. A player's own entries, merged into the same lorebook, are not. */
+const isOurs = (e, rules) => isStoryEntry(e) || !!e.extensions?.mha_router || !!e.extensions?.mha_atlas || (!!rules && rules.byUid.get(e.uid)?.comment === e.comment) || SAYS_MHA.test(e.comment ?? '');
 
 /**
  * Takes the MHA entries out of a scan for a chat from another world. A lorebook that holds other things as well (several
@@ -647,7 +649,7 @@ function takeOut(allLists, worlds, cfg) {
     const out = new Map();
     for (const kind of kinds) for (const world of worlds[kind]) {
         const rules = bookInfo.get(world)?.index;
-        out.set(world, { kind, ours: e => isStoryEntry(e) || !!e.extensions?.mha_router || !!e.extensions?.mha_atlas || (!!rules && rules.byUid.get(e.uid)?.comment === e.comment) || SAYS_MHA.test(e.comment ?? '') });
+        out.set(world, { kind, ours: e => isOurs(e, rules) });
     }
     for (const list of allLists) {
         let write = 0;
@@ -817,7 +819,9 @@ function onEntriesLoaded(lists) {
         if (!re) return latestLow.includes(String(k).toLowerCase());
         try { return new RegExp(re[1], re[2].replace(/[gy]/g, '')).test(latest); } catch { return true; }
     });
-    const alwaysOn = e => { if ((decision.on.size || table) && e?.content && !e.disable && mayFire(e)) e.content = asHere(e, e.content); if (cfg.pastBudget !== false && e?.constant && !e.disable && (storyRouted.has(e.world) || tableKeep.has(e.world))) e.ignoreBudget = true; };
+    // What the player has written in a lorebook of their own already says it their way, and stays as it is.
+    const mhaBooks = new Set([...worlds.story, ...worlds.characters, ...worlds.world]);
+    const alwaysOn = e => { if ((decision.on.size || table) && e?.content && !e.disable && mhaBooks.has(e.world) && isOurs(e, bookInfo.get(e.world)?.index) && mayFire(e)) e.content = asHere(e, e.content); if (cfg.pastBudget !== false && e?.constant && !e.disable && (storyRouted.has(e.world) || tableKeep.has(e.world))) e.ignoreBudget = true; };
     for (const list of allLists) {
         let write = 0;
         for (let read = 0; read < list.length; read++) {

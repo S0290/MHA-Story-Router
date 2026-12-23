@@ -640,16 +640,28 @@ Katsuki Bakugo = Katsumi: ash-blond hair to the shoulders, her mother's face
 The name alone is enough. A name after `=` is what she is called here, and what follows a colon is how she looks. With "In
 every chat" ticked the lines count in every MHA chat that has none of its own.
 
+Which name changes:
+
+- One new word is the given name. `Shoto Todoroki = Shoko` is Shoko Todoroki, and `All Might = Toshiko` is Toshiko Yagi, who
+  is still All Might.
+- Somebody you write by a hero name of one word can get another one: `Magne = Magnus`, `Hawks = Falcon`. If the new word looks
+  like the given name, it is that: `Hawks = Keiko` is Keiko Takami.
+- A hero name of several words is written out: `Mr. Compress = Lady Compress`.
+- A new family name is hers alone. With `Shoto Todoroki = Yuki Himura`, Enji and the house stay Todoroki.
+
+What else to know:
+
 - **The pages come in the right words.** Every page that is sent is read as "she", "her", "daughter" and "sister", under
   her new name, whoever's page it is. The lorebook files stay as they are, so there is nothing to edit and nothing to undo.
+  Lorebooks of your own are sent the way you wrote them.
 - **A note tells the bot** that she always was a girl: the same history, Quirk and friends, and nobody finds it remarkable.
 - **Shoto is ready-made.** Every sentence about him in the three books was gone through one by one, and the note says how
   she looks, what she wears and where she lives in Heights Alliance.
 - **Everybody else goes by a rule** that changes a word only where it is sure who is meant. In a sentence with several people
   it may leave a "he"; the note covers that.
 - **Your persona counts without a line.** If it says that she is a female Izuku Midoriya, or if your facts, the first messages
-  or the bot's own note say so of anybody, the swap is on. The panel names where it comes from and has a button to take it
-  back.
+  or the bot's own note say so of anybody, the swap is on. A persona named Izumi Midoriya gives her that name as well. The
+  panel names where it comes from and has a button to take it back.
 
 ## How characters are chosen
 

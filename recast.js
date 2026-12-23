@@ -302,30 +302,89 @@ export function personOf(index, name) {
     return index.peopleNames.get(hit.id);
 }
 
-/** Which words of a person's names a new name takes the place of: "Shoko" for "Shoto Todoroki" → [["Shoto", "Shoko"]]. */
-export function renames(person, left, newName) {
+/** Words in front of a name that are no name themselves: "Mr. Compress", "Hero Crust". */
+const TITLE = /^(?:Mr|Mrs|Ms|Miss|Mister|Sir|Lady|Dr|Doctor|Professor|Principal|Teacher|Captain|Master|Pro|Hero|Villain|Class|Big|Little|Young|Old)\b/i;
+const fullOf = new WeakMap();
+/**
+ * The names somebody was born with or lives under, given name first: "Tomura Shigaraki" and "Tenko Shimura", "Toshinori
+ * Yagi" for All Might. None when the books have only what a hero or a villain is called.
+ */
+function fullNames(person) {
+    if (!fullOf.has(person.names)) {
+        const goesBy = w => person.names.some(n => norm(n) === norm(w)), turned = n => wordsOf(n).reverse().join(' ');
+        const twos = person.names.filter(n => /^\p{Lu}[\p{L}’'-]* \p{Lu}[\p{L}-]*$/u.test(n) && !TITLE.test(n)).sort((a, b) => /ou|uu/i.test(a) - /ou|uu/i.test(b));
+        // Names of that kind are listed family name first as well, or one of the two words stands alone; "All Might" has neither.
+        const born = twos.find(n => goesBy(turned(n))) ?? twos.find(n => wordsOf(n).some(goesBy));
+        const out = [];
+        for (const n of [born, ...twos.filter(x => goesBy(turned(x)) || wordsOf(x).every(goesBy))]) {
+            if (n && !out.some(x => [norm(x), norm(turned(x))].includes(norm(n)))) out.push(norm(person.label) === norm(turned(n)) ? person.label : n);
+        }
+        fullOf.set(person.names, out);
+    }
+    return fullOf.get(person.names);
+}
+const bornName = person => fullNames(person)[0] ?? null;
+/** Two ways of writing one name: "Bakugo", "Bakugou". */
+const same = (a, b) => spellings(a).includes(norm(b)) || spellings(b).includes(norm(a));
+const OF_A_FAMILY = ['family', 'house', 'household', 'home', 'estate', 'residence', 'siblings', 'children', 'brothers', 'sisters', 'kids', 'parents', 'clan', 'name', 'line', 'bloodline', 'blood'];
+/** Words beside which a name of theirs is somebody else's: "Enji" and "Todoroki", "Ishiyama" and "Ken"; "Fa Jin" is a Quirk. */
+function besides(index, person, word) {
+    const out = new Set(norm(word) === 'jin' ? ['fa'] : []);
+    for (const [name, x] of peopleTable(index)) {
+        const w = name.split(' ');
+        if (w.length === 2 && !x.ids.has(person.id) && w.includes(norm(word)) && !w.some(y => NO_NAME.test(cap(y)))) out.add(w[0] === norm(word) ? w[1] : w[0]);
+    }
+    return [...out];
+}
+/** How many letters two names begin with alike, if that is enough to take one for a form of the other: "Toshinori", "Toshiko". */
+const alike = (name, other) => { const a = norm(name), b = norm(other); let n = 0; while (n < a.length && a[n] === b[n]) n++; return n >= Math.min(3, a.length) ? n : 0; };
+
+/**
+ * Which words of a person's names a new name takes the place of: "Shoko" for "Shoto Todoroki" → [["Shoto", "Shoko"]].
+ * A third element lists the words beside which it is not theirs (see besides).
+ */
+export function renames(index, person, left, newName) {
     const to = wordsOf(newName);
     if (!to.length) return [];
-    const fulls = person.names.filter(n => wordsOf(n).length > 1);
-    const typed = spellings(left).map(n => n.split(' '));
-    // The full name that was meant: the one typed, or the one the typed word belongs to.
-    const from = fulls.find(f => typed.some(t => t.length > 1 && norm(f) === t.join(' ')))
-        ?? fulls.find(f => wordsOf(f).length === 2 && !/^(?:Mr|Mrs|Ms|Sir|Dr|Big|Little|Young|Old|Pro|Class|Hero|Lady)\b/.test(f) && typed.some(t => t.length === 1 && norm(f).split(' ').includes(t[0])))
-        ?? null;
+    const typed = spellings(left), asTyped = wordsOf(left);
+    const goesBy = w => person.names.some(n => norm(n) === norm(w));
+    const written = person.names.find(n => typed.includes(norm(n))) ?? person.label, hero = wordsOf(written);
+    const fulls = fullNames(person).map(wordsOf), born = fulls[0];
+    // The full name that was typed, or that the word typed is a part of. None: it is what a hero or a villain is called.
+    const from = fulls.find(f => typed.includes(norm(f.join(' ')))) ?? (hero.length === 1 ? fulls.find(f => f.some(w => norm(w) === norm(written))) : undefined);
     const pairs = [];
-    const put = (a, b) => { if (a && b && norm(a) !== norm(b)) pairs.push([a, b]); };
-    if (!from) put(person.names.find(n => typed.some(t => t.join(' ') === norm(n))) ?? person.label, to.join(' '));
-    else {
-        const of = wordsOf(from);
-        // One new word is the given name, unless a name of one word was typed that is neither.
-        if (to.length === 1) put(of[0], to[0]);
-        else {
-            // The full name that shares a word with the new one: "Toya Todoroki" for "Toyoko Todoroki", not "Dabi".
-            const shared = [of, ...fulls.map(wordsOf)].find(f => f.length === to.length && f.some((w, i) => norm(w) === norm(to[i]))) ?? of;
-            if (shared.length === to.length) shared.forEach((w, i) => put(w, to[i]));
-            else { put(shared[0], to[0]); put(shared.at(-1), to.at(-1)); }
-        }
+    const put = (a, b, more = []) => {
+        if (!a || !b || norm(a) === norm(b) || pairs.some(([x]) => norm(x) === norm(a))) return;
+        const not = wordsOf(a).length === 1 ? [...besides(index, person, a), ...more] : [];
+        pairs.push(not.length ? [a, b, not] : [a, b]);
+    };
+    if (to.length === 1) {
+        // One new word is the given name. For somebody typed by a hero name it may be a form of that instead ("Magne = Magnus"),
+        // or take its place ("Hawks = Falcon").
+        const given = (from ?? born)?.[0];
+        const best = from ? null : [given, ...hero.filter(goesBy)].filter(Boolean).map(w => [alike(w, to[0]), w]).sort((a, b) => b[0] - a[0])[0];
+        if (best?.[0]) put(best[1], to[0]);
+        // ("Star" alone is the beginning of "Star and Stripe" and an ordinary word.)
+        else if (given && (from || hero.length > 1 || person.names.some(n => wordsOf(n).length > 2 && norm(wordsOf(n)[0]) === norm(written)))) put(given, to[0]);
+        else put(written, to[0]);
+        return pairs;
     }
+    const shares = (a, b) => a.some(w => b.some(x => same(w, x)));
+    const likeBorn = !!born && to.some(x => alike(born[0], x));
+    // Several, for somebody typed by a hero name of several: another form of that, "Mr. Compress = Lady Compress".
+    const form = !from && hero.length > 1 && shares(hero, to) && !likeBorn;
+    // Else word for word with the full name that shares one with them ("Toya Todoroki" for "Toyoko Todoroki", not "Dabi").
+    const full = form ? null : [from, ...fulls].find(f => f && shares(f, to)) ?? from ?? (likeBorn ? born : null);
+    if (!full) {
+        put(written, to.join(' '));
+        return pairs;
+    }
+    // The family name may come first: "Todoroki Shoto = Todoroki Shoko".
+    const [given, family] = full, first = to[0], last = to.at(-1);
+    const asBook = same(first, given) || same(last, family), turned = same(first, family) || same(last, given);
+    const [newGiven, newFamily] = !asBook && (turned || (asTyped.length === 2 && same(asTyped[0], family) && same(asTyped[1], given))) ? [last, first] : [first, last];
+    put(given, newGiven);
+    if (!same(family, newFamily)) put(family, newFamily, OF_A_FAMILY);
     return pairs;
 }
 
@@ -347,7 +406,8 @@ export function parseSwaps(lines) {
         const looks = colon < 0 ? '' : line.slice(colon + 1).trim();
         let head = (colon < 0 ? line : line.slice(0, colon)).trim(), to = '';
         head = head.replace(/\(([^)]*)\)/g, (all, x) => { const s = readSex(x.trim()); if (s) { to = s; return ' '; } return all; });
-        head = head.replace(new RegExp(`^(${SAYS_F.slice(3, -1)}|${SAYS_M.slice(3, -1)})(?:\\s+|!)`, 'i'), (all, x) => { to = readSex(x); return ''; });
+        // (Not "Lady": that is Lady Nagant's name.)
+        head = head.replace(new RegExp(`^(${SAYS_F.slice(3, -1).replace('|lady', '')}|${SAYS_M.slice(3, -1)})(?:\\s+|!)`, 'i'), (all, x) => { to = readSex(x); return ''; });
         const [left, right = ''] = head.split(/\s*(?:=|→|->|=>)\s*/);
         const name = left.replace(/\s+/g, ' ').trim();
         if (name) out.push({ name, newName: right.replace(/\s+/g, ' ').trim().slice(0, 60), looks: looks.slice(0, 600), to });
@@ -356,14 +416,18 @@ export function parseSwaps(lines) {
 }
 
 const NAME = String.raw`(\p{Lu}[\p{L}'’-]*(?:[ ]\p{Lu}[\p{L}'’-]*){0,2})`;
-const F_WORD = 'girl|woman|female|she/her|daughter|sister|wife|girlfriend|fianc[ée]e|lady|heroine|princess', M_WORD = 'boy|man|male|he/him|son|brother|husband|boyfriend|fianc[ée]|gentleman|prince';
+const F_WORD = '[Gg]irl|GIRL|[Ww]oman|WOMAN|[Ff]emale|FEMALE|[Ss]he/[Hh]er|daughter|sister|wife|girlfriend|fianc[ée]e|lady|heroine|princess', M_WORD = '[Bb]oy|BOY|[Mm]an|MAN|[Mm]ale|MALE|[Hh]e/[Hh]im|son|brother|husband|boyfriend|fianc[ée]|gentleman|prince';
 const ENDS = String.raw`(?![’']s)(?=\s*(?:[.,;:!?)\]"”*]|$|\n|(?:and|who|in|with|of|from|at|here|version|instead|now|but|she|he|named|called|since|through|whose|like|just|rather|this|by|for|to|too|as well|again|after all)\b))`;
+/** "The only woman Hawks trusts" is somebody else. */
+const WHOM = '(?:[Oo]nly|[Ff]irst|[Ll]ast|[Oo]ther|[Aa]nother|[Ee]very|[Ee]ach|[Aa]ny|[Oo]ne|[Nn]o)';
 /** Ways of saying in passing that somebody of canon is a girl or a boy in this story. The name is the first group. */
 const SAID = ['f', 'm'].map(s => {
-    const adjective = s === 'f' ? 'female|fem|girl|woman|lady' : 'male|masc|boy|man';
+    const adjective = s === 'f' ? '[Ff]emale|FEMALE|[Ff]em|FEM' : '[Mm]ale|MALE|[Mm]asc', person = s === 'f' ? '[Gg]irl|woman|lady' : '[Bb]oy|man';
     const noun = s === 'f' ? F_WORD : M_WORD;
     return { to: s, list: [
-        new RegExp(String.raw`(?<![\p{L}])(?:${adjective})(?:!|[ ]|-)(?:version of |!)?${NAME}`, 'gu'),
+        new RegExp(String.raw`(?<![\p{L}])(?<!${WHOM}[ ])(?:${adjective})(?:!|[ ]|-)(?:version of |!)?${NAME}`, 'gu'),
+        // "A girl Izuku", and not "the girl Izuku likes" or "a girl Izuku met".
+        new RegExp(String.raw`(?<![\p{L}])(?<!(?:${WHOM}|[Tt]he|[Tt]hat|[Tt]his)[ ])(?:${person})(?:!|[ ]|-)(?:version of |!)?${NAME}(?![\p{L}])${ENDS}`, 'gu'),
         new RegExp(String.raw`(?<![\p{L}])${NAME}\s*[([](?:[^)\]]{0,40}[\s,;])?(?:${noun}|${s === 'f' ? 'F' : 'M'})\b`, 'gu'),
         new RegExp(String.raw`(?<![\p{L}])${NAME}(?:,[^.,\n]{0,50},|\s*\([^)]{0,60}\))?\s+(?:is|was|being|are)\s+(?:(?:actually|now|always|born|also|really|secretly|here|instead|in this story|in this world|in this AU)\s+)*(?:(?:an?|the|my|his|her|their|our|your)\s+)?(?:(?!not\b|never\b|no\b|like\b|as\b|than\b|with\b|to\b|for\b|and\b|or\b|the\b|a\b|dressed\b|disguised\b|afraid\b|looking\b|dating\b|saving\b|about\b)[\p{L}-]+\s+){0,2}(?:${noun})${ENDS}`, 'gu'),
     ] };
@@ -372,21 +436,46 @@ const SWAPPED = [
     new RegExp(String.raw`(?<![\p{L}])(?:[Gg]ender[- ]?(?:bent|bend|bended|swapped|swap|flipped)|[Rr]ule[- ]?63|[Ss]ex[- ]?swapped)(?:!|[ ]|-)(?:version of |!|of )?${NAME}`, 'gu'),
     new RegExp(String.raw`(?<![\p{L}])${NAME}\s*[([,:-]?\s*(?:(?:is|was|but|has been)\s+)?(?:gender[- ]?(?:bent|bend|bended|swapped|swap|flipped)|rule[- ]?63|sex[- ]?swapped)\b`, 'gu'),
 ];
+/** Capitalised words beside a name that are not part of it. */
+const NO_NAME = /^(?:Now|Here|So|And|But|Or|Also|Then|In|On|At|Of|Since|While|Because|When|If|Is|Our|My|His|Her|Their|Your|The|This|That|With|As|Yes|No|Well|Note|Setting|Story|Canon|Only|Even|Both|Where|Meet|Pro|Hero|Heroine|Villain|Student|Class|Mr|Mrs|Ms|Miss|Dr|Sir|Young|Little|Big|Old|Baby|Child|Adult|Teen|Teenage|Kid|Dear|Poor|Future|Version|Number|One|Dark|Evil|Quirkless|Alternate|Actually|Basically|Apparently|Technically|Obviously|Currently|Today|Plus|However|Anyway|Remember|Okay|Ok|Oh|Hey|Sensei|Senpai|San|Kun|Chan|Sama|(?!OC$)\p{Lu}{2,}|\p{Lu})$/u;
 const NOT_MEANT = /\b(?:wish(?:es|ed)?|hop(?:e|es|ing)|dream\w*|pretend\w*|imagin\w*|dress\w*|disguis\w*|cosplay\w*|joke\w*|teas\w*|mistak\w*|if only|as if|as though|thinks?|thought|call(?:s|ed)?|acts?|looks?)\b[^.!?\n]*$/i;
+/** What stands in front of "a female Shoto Todoroki" when that is who is described: nothing, "I am", "Shoko Todoroki (", "Playing as". */
+const IS_ME = /^\W*(?:(?:i|she|he|they|you|user)\b\W*)?(?:(?:am|is|are|m|be|play|plays|playing|as)\b\W*)*(?:(?:just|basically|simply|essentially|actually|literally)\s+)?(?:(?:an?|the|my)\s+)?$/i;
+/** And what does not stand behind it then: "Female Shoto Todoroki is my twin". */
+const NOT_ME = /^\W*(?:s|is|was|has|had|will|lives|my|her|his|their|and\s+(?:i|me|her|his|my))\b/i;
 const NAMED = /^[^.!?\n]{0,30}?\b(?:named|called)\s+(\p{Lu}[\p{L}'’-]*(?:\s\p{Lu}[\p{L}'’-]*)?)/u;
 
 /**
  * Gender swaps a text of the player's states: "Shoto is a girl", "fem!Shoto", "genderbent Shoto Todoroki".
  * @param {ReturnType<import('./characters.js').buildCharacterIndex>} index
  * @param {string} text
- * @returns {{name: string, newName: string, looks: string, to: string}[]}
+ * @param {string} [called] Whom the text describes, when it is a persona's
+ * @returns {{name: string, newName: string, looks: string, to: string, self: string}[]} `self`: whether they are that person themself, "yes" or "maybe"
  */
-export function swapsSaid(index, text) {
+export function swapsSaid(index, text, called = '') {
     const out = [];
     const source = String(text ?? '');
     if (!source || !index?.byName) return out;
-    const take = (m, to) => {
-        const before = source.slice(Math.max(0, m.index - 80), m.index).split(/[.!?\n]/).at(-1);
+    /**
+     * Whether one word of several is this person. "Kiyomi Todoroki", "Kiyomi (Kiki) Todoroki", "Mrs. Bakugo" and "Shoto Yamada"
+     * are somebody else, and nothing is said of Shoto; "Quirkless Izuku", "the Winged Hero Hawks" and "Aizawa Sensei" are them.
+     */
+    const isThem = (person, w, i, before) => {
+        const word = norm(w[i]), fulls = fullNames(person).map(n => wordsOf(n).map(norm));
+        // In a line of capitals a name looks like "AU".
+        const plain = x => NO_NAME.test(/^\p{Lu}{2,}$/u.test(w[i]) ? cap(x.toLowerCase()) : x);
+        if (/^(?:Jr|Junior|Sr|Senior|II|III)$/i.test(w[i + 1] ?? '')) return false;
+        if (!fulls.some(f => f[1] === word)) return !fulls.some(f => f[0] === word) || !w[i + 1] || plain(w[i + 1]);
+        if (w.some((x, k) => k !== i && !plain(x))) return false;
+        const front = [before, ...w.slice(0, i)].join(i ? ' ' : '');
+        const title = /\b(Mr|Mister|Mrs|Ms|Miss|Madame?)\.?\s*$/i.exec(front)?.[1];
+        if (title && (besides(index, person, w[i]).length || /^(?:mr|mister)$/i.test(title) !== (person.sex === 'm'))) return false;
+        const nicknamed = /(\p{Lu}[\p{L}'’-]*)\s+["“”'‘’([][^"“”()[\]\n]{1,30}["“”'’)\]]\s*$/u.exec(front)?.[1];
+        return !nicknamed || personOf(index, `${nicknamed} ${w[i]}`)?.id === person.id;
+    };
+    const take = (m, to, self = false) => {
+        const front = source.slice(0, m.index), after = source.slice(m.index + m[0].length);
+        const before = front.slice(-80).split(/[.!?\n]/).at(-1).replace(called || /^(?!)/, 'I');
         if (NOT_MEANT.test(before)) return;
         // The longest part of the capitalised words that is somebody: "Now Shoto Todoroki".
         const w = m[1].split(' ');
@@ -395,14 +484,19 @@ export function swapsSaid(index, text) {
             // A name of one word that is an ordinary word as well ("Star", "Twice") is not enough.
             if (len === 1 && (name.length < 3 || /^(?:Star|Twice|Stain|Mic|Spinner|Destro|Class|Pro|Hero|Mount|Mt|The|She|Her|Quirk|Sensei|Eraser|Present|Lock|Rock|Crust|Edge|Ending|End|Slide|Slice|Mustard|Curious|Trumpet|Skeptic|Gentle)$/.test(name))) continue;
             const person = personOf(index, name);
-            if (!person?.sex) continue;
+            if (!person?.sex || (len === 1 && !isThem(person, w, i, source.slice(0, m.index + m[0].indexOf(m[1]))))) continue;
             const way = to || OTHER[person.sex];
-            if (way !== person.sex && !out.some(x => personOf(index, x.name)?.id === person.id)) out.push({ name, newName: NAMED.exec(source.slice(m.index + m[0].length))?.[1] ?? '', looks: '', to: way });
+            if (way === person.sex || out.some(x => personOf(index, x.name)?.id === person.id)) return;
+            // Theirs for sure with a subject ("She is a female …") or as the very first words; further down it may be one of a list.
+            const mine = self && IS_ME.test(before) && !NOT_ME.test(after);
+            const sure = /\b(?:i|she|he|they|you|user|am|is|are|m|be|plays?|playing|as)\b/i.test(before) || !/\p{L}/u.test(front.replace(/^\W*(?:an?|the|my)\s+$/i, ''));
+            out.push({ name, newName: NAMED.exec(after)?.[1] ?? '', looks: '', to: way, self: !mine ? '' : sure ? 'yes' : 'maybe' });
             return;
         }
     };
-    for (const { to, list } of SAID) for (const re of list) for (const m of source.matchAll(re)) take(m, to);
-    for (const re of SWAPPED) for (const m of source.matchAll(re)) take(m, '');
+    // "A female Shoto Todoroki" may be the one who is described; "Shoto Todoroki is a girl" is about somebody else.
+    for (const { to, list } of SAID) list.forEach((re, i) => { for (const m of source.matchAll(re)) take(m, to, i < 2); });
+    SWAPPED.forEach((re, i) => { for (const m of source.matchAll(re)) take(m, '', i === 0); });
     return out;
 }
 
@@ -441,7 +535,7 @@ export function swapsNow(index, x) {
         if (!person || out.some(o => o.id === person.id)) return;
         if (from !== 'you' && off.has(person.id)) return;
         const to = s.to || OTHER[person.sex] || 'f';
-        const rename = renames(person, s.name, s.newName);
+        const rename = renames(index, person, s.name, s.newName);
         if (to === person.sex && !rename.length && !s.looks) return;
         // "Magne" is called that in the note as well, with the name of the book beside it.
         const typed = person.names.find(n => spellings(s.name).includes(norm(n)));
@@ -464,7 +558,14 @@ export function swapsNow(index, x) {
             add({ name: me.label, newName: full ? called : '', looks: '', to: sex }, 'your persona');
         }
     }
-    for (const s of swapsSaid(index, x.persona?.text)) add(s, 'your persona');
+    // "Shoko Todoroki is a female Shoto Todoroki": the persona is that person, and its own name is what they go by.
+    const called = String(x.persona?.name ?? '').trim(), mine = wordsOf(called);
+    for (const s of swapsSaid(index, x.persona?.text, called)) {
+        const person = s.self && !s.newName && (mine.length === 1 || !personOf(index, called)) ? personOf(index, s.name) : null;
+        const born = person ? wordsOf(bornName(person)) : [], likeIt = !!born.length && mine.some(w => alike(born[0], w));
+        const theirs = mine.length === 2 ? born.some(w => mine.some(x => same(w, x))) && (s.self === 'yes' || likeIt) : mine.length === 1 && likeIt;
+        add(theirs ? { ...s, newName: called } : s, 'your persona');
+    }
     for (const s of swapsSaid(index, x.setup)) add(s, 'your first messages');
     for (const n of x.notes ?? []) for (const s of swapsSaid(index, `${n.name} (${n.text})`)) if (personOf(index, n.name)?.id === personOf(index, s.name)?.id) add(s, 'the bot\'s note');
     return out;
@@ -485,10 +586,22 @@ export function lineKey(line) {
 /** How sure the rule has to be before a word is changed: on the person's own pages, and on everybody else's. */
 const SURE_OWN = 1, SURE_OTHER = 2;
 
+const finders = new WeakMap();
+/** Finds the old name of a pair where it is theirs. */
+function finder(pair) {
+    if (!finders.has(pair)) {
+        const [from, , not] = pair, x = not?.length ? `(?:${not.map(escapeRegex).join('|')})` : '';
+        finders.set(pair, new RegExp(`(?<![\\p{L}\\p{N}])${x && `(?<!(?<!\\p{L})${x} )`}${escapeRegex(from)}(?![\\p{L}\\p{N}])${x && `(?! ${x}(?!\\p{L}))`}`, 'giu'));
+    }
+    return finders.get(pair);
+}
 /** The line with the new name in place of the old one, in the case it was written in. */
 export function renameIn(text, pairs) {
     let out = text;
-    for (const [from, to] of pairs ?? []) out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(from)}(?![\\p{L}\\p{N}])`, 'giu'), m => (m === from ? to : m === from.toUpperCase() ? to.toUpperCase() : m[0] === m[0].toUpperCase() ? to : m));
+    for (const pair of pairs ?? []) {
+        const [from, to] = pair;
+        out = out.replace(finder(pair), m => (m === from ? to : m === from.toUpperCase() ? to.toUpperCase() : m[0] === m[0].toUpperCase() ? to : m));
+    }
     return out;
 }
 
@@ -497,6 +610,19 @@ const patterns = new WeakMap();
 function namesOf(s) {
     if (!patterns.has(s)) patterns.set(s, new RegExp(`(?<![\\p{L}\\p{N}])(?:${[...new Set([...s.names, ...s.rename.map(([from]) => from)])].filter(Boolean).map(escapeRegex).join('|')})(?![\\p{L}\\p{N}])`, 'iu'));
     return patterns.get(s);
+}
+
+/**
+ * Whether a title stays as it is. In front of a name it goes with that name: "Mr." turns in "Mr. Aoyama" when he is the one
+ * who is meant, and never in "Mr. Compress" or "Sir Nighteye", where it belongs to a name they made for themselves.
+ */
+function keepsTitle(s, word, after) {
+    if (!/^(?:sir|mr\.?|ms\.?|mrs\.?|miss)$/i.test(word)) return false;
+    const next = /^ (\p{Lu}\p{L}*)/u.exec(after)?.[1];
+    if (!next) return false;
+    if (/^sir$/i.test(word) || !s.names.some(n => wordsOf(n).some(w => norm(w) === norm(next)))) return true;
+    const born = s.names.some(n => norm(n) === norm(`${word} ${next}`)) ? bornName(s) : null;
+    return !!born && !wordsOf(born).some(w => norm(w) === norm(next));
 }
 
 /** Whose page an entry is: the ids of the people its title or its rule names as its own. */
@@ -543,7 +669,7 @@ export function recastText(text, swaps, table, page = {}, stored = {}) {
                 continue;
             }
             const at = { own, kind: page.kind ?? 'characters', ownerRival: !own && page.ownerSex === s.sex, carried: page.kind !== 'characters' && said.has(s.id) };
-            for (const t of whoIsMeant(line, me, table, at)) if (t.me && t.sure >= (own ? SURE_OWN : SURE_OTHER)) changes.push({ at: t.at, word: t.word, to: s.to, sure: t.sure });
+            for (const t of whoIsMeant(line, me, table, at)) if (t.me && t.sure >= (own ? SURE_OWN : SURE_OTHER) && !keepsTitle(s, t.word, line.slice(t.at + t.word.length))) changes.push({ at: t.at, word: t.word, to: s.to, sure: t.sure });
             if (page.kind !== 'characters' && namesOf(s).test(line)) said.add(s.id);
         }
         changes.sort((a, b) => a.at - b.at || b.sure - a.sure);
