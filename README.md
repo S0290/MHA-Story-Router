@@ -100,8 +100,8 @@ window open, or reloading the others, does.
 
 ## Commands
 
-Type them into the message box like a message and press Enter. SillyTavern does not show a command's answer by itself:
-put ` | /echo` behind it to see it, for example `/mha-story | /echo`.
+Type them into the message box like a message and press Enter. The answer appears on the screen, not in the chat. (Since
+1.31.2. In an older version put ` | /echo` behind the command to see it, for example `/mha-story | /echo`.)
 
 | Command | What it does |
 |---|---|
@@ -403,13 +403,21 @@ book, and its first scene names a home period and the others it fits in:
 
 - At home it is offered at its place, like any side story. In its other periods it comes up only when the player names
   it ("Gantetsu", "Takoba Aquarium").
-- "Is there a Team-Up Mission for us?" brings up to three that have not been played, those at home in the period first.
+- "Is there a Team-Up Mission for us?" brings up to three that have not been played: those at home in the period first,
+  and since 1.31.2 of these the nearest to where the story stands.
 - One that has been begun is not offered again, in whatever period the story is by then. After its last scene the
   next one can be asked for at once.
 
 In the entry: `also` (the other periods, on every scene of the side story) and `kin` (on the first scene, the words that
 ask for any of its kind). A story book with numbers from 100 up needs 1.31.0: an older version reads `106.02` as
 chapter 6.
+
+**Stories from the School Briefs novels** (in the story book that came with 1.31.2). Thirty-five of them, numbered 151 to
+185, from the letters for Parents' Day to Eri's Shichi-Go-San: the slumber party at the training camp, the play and the
+pageant behind the scenes of the school festival, the underground dungeon, New Year at home, Valentine's Day, the snow
+camp. They work like the Team-Up Missions. "Is there a School Briefs story for us?" brings the nearest ones, and each can
+be asked for by name ("the arm wrestling", "Class 1-B's play"). Only "U.A. Quest", in which Class 1-A are the heroes of a
+fantasy world, is never offered: it starts when the player asks for it.
 
 ### The years long before the story
 

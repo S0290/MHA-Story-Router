@@ -1777,6 +1777,7 @@ function sidesOnOffer(eraIndex, from, progress, text) {
     if (from && isSide(from) && eraIndex.sides.some(d => d.chapter === from.chapter && d.position > from.position)) return [];
     const begun = new Set([...(progress?.played ?? []).map(code => Number(code.split('.')[0])), ...(progress?.shared ?? [])]);
     const at = from ? eraIndex.ordered.indexOf(from) : -1;
+    const stand = sideStand(eraIndex, from, progress)?.at ?? at;
     const offer = [], kin = [];
     for (const doc of eraIndex.sides) {
         if (doc.position !== 1 || begun.has(doc.chapter)) continue;
@@ -1786,10 +1787,11 @@ function sidesOnOffer(eraIndex, from, progress, text) {
         const near = at >= 0 && place >= 0 && at >= place && at - place < (doc.until ? 1 : SIDE_NEAR);
         const anyOfThem = saysAny(text, doc.kin).length > 0;
         if (asked || near) offer.push({ doc, asked: asked || anyOfThem, meant: asked, byName });
-        else if (anyOfThem) kin.push({ doc, asked: true, meant: false, byName });
+        else if (anyOfThem) kin.push({ doc, asked: true, meant: false, byName, far: Math.abs(place - stand) });
     }
-    // Those at home in this period first. Who names one mission means that one, whatever else is on offer.
-    if (!offer.some(x => x.meant)) offer.push(...kin.sort((a, b) => !!a.doc.visiting - !!b.doc.visiting).slice(0, Math.max(0, SIDE_KIN - offer.length)));
+    // Those at home in this period first, and of these the nearest to where the story stands: one winter holds a dozen
+    // stories, from Christmas to March. Who names one mission means that one, whatever else is on offer.
+    if (!offer.some(x => x.meant)) offer.push(...kin.sort((a, b) => !!a.doc.visiting - !!b.doc.visiting || a.far - b.far).slice(0, Math.max(0, SIDE_KIN - offer.filter(x => x.asked).length)));
     return offer.sort((a, b) => b.asked - a.asked);
 }
 

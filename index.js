@@ -25,7 +25,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.31.1';
+const VERSION = '1.31.2';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -1565,18 +1565,35 @@ function statusBody() {
     return parts.join('\n\n');
 }
 
+/**
+ * SillyTavern passes a command's answer on to the next command in the line and shows nothing of it, so a command
+ * typed by itself seemed to have done nothing. A short answer comes as a notice, a long one in a window.
+ */
+function showAnswer(answer) {
+    const { callGenericPopup, POPUP_TYPE } = ctx();
+    const title = 'MHA - Helper Bot Extension';
+    if (answer.length > 600 && callGenericPopup && POPUP_TYPE) {
+        // Not awaited: the command is done, whether the window is still open or not.
+        callGenericPopup(`<h3>${title}</h3><div class="mha-router"><div class="mha-router-menu">${escapeHtml(answer)}</div></div>`, POPUP_TYPE.TEXT, '', { allowVerticalScrolling: true, leftAlign: true, wide: true });
+    } else {
+        globalThis.toastr?.info(escapeHtml(answer).replaceAll('\n', '<br>'), title, { escapeHtml: false, timeOut: 4000 + 30 * answer.length });
+    }
+    return answer;
+}
+
 function registerCommands() {
     const { SlashCommandParser, SlashCommand, SlashCommandArgument, ARGUMENT_TYPE } = ctx();
     if (!SlashCommandParser || !SlashCommand) return;
     const text = description => [SlashCommandArgument.fromProps({ description, typeList: [ARGUMENT_TYPE.STRING], isRequired: false })];
+    const add = props => SlashCommandParser.addCommandObject(SlashCommand.fromProps({ ...props, callback: async (args, value) => showAnswer(await props.callback(args, value)) }));
 
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    add({
         name: 'mha-story',
         callback: async () => { await rescan(); return statusText(); },
         returns: 'the era and the story, character and world entries the router has active',
         helpString: 'Shows which MHA story, character and world entries the router has switched on for the current moment.',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    });
+    add({
         name: 'mha-pin',
         callback: async (_args, value) => {
             const index = firstIndex();
@@ -1594,8 +1611,8 @@ function registerCommands() {
         unnamedArgumentList: text('part of a scene title'),
         returns: 'the scene that was pinned',
         helpString: 'Keeps one MHA story scene active in this chat until you unpin it.',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    });
+    add({
         name: 'mha-unpin',
         callback: async () => {
             const next = chatPrefs();
@@ -1607,8 +1624,8 @@ function registerCommands() {
         },
         returns: 'how many scenes were unpinned',
         helpString: 'Removes every pinned MHA story scene from this chat.',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    });
+    add({
         name: 'mha-dossier',
         callback: async (_args, value) => {
             const raw = String(value ?? '').trim();
@@ -1630,8 +1647,8 @@ function registerCommands() {
         unnamedArgumentList: text('a name, or "clear"'),
         returns: 'whose dossier will be sent',
         helpString: 'Sends one person\'s dossier (their page plus their whole history, later events included) with the next reply. "/mha-dossier clear" takes it back.',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    });
+    add({
         name: 'mha-fact',
         callback: async (_args, value) => {
             const raw = String(value ?? '').trim();
@@ -1659,8 +1676,8 @@ function registerCommands() {
         unnamedArgumentList: text('a fact of this story, or "list", "remove 2", "clear"'),
         returns: 'the facts of this chat',
         helpString: 'Adds a fact of this story that differs from canon ("Twice is alive"). The facts of the chat are sent with every reply as the player\'s continuity decisions. "/mha-fact" alone lists them, "/mha-fact remove 2" takes one out, "/mha-fact clear" empties the list.',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    });
+    add({
         name: 'mha-changed',
         callback: async (_args, value) => {
             const raw = String(value ?? '').trim();
@@ -1682,8 +1699,8 @@ function registerCommands() {
         unnamedArgumentList: text('"list", "remove 2", "remove me" or "restore"'),
         returns: 'what this story has changed',
         helpString: 'Lists what this story has changed about people against canon, as the bot has noted it: a lasting injury, a power come early, a death that did not happen. The notes go back to the bot with every reply. "/mha-changed remove 2" strikes one out, "/mha-changed remove me" has the bot say again whom you play, "/mha-changed restore" brings back all that were struck out.',
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+    });
+    add({
         name: 'mha-era',
         callback: async (_args, value) => {
             const raw = String(value ?? '').trim();
@@ -1704,7 +1721,7 @@ function registerCommands() {
         unnamedArgumentList: text('an era code, or "auto"'),
         returns: 'the era now in use',
         helpString: 'Fixes the story era for this chat, or returns to reading it from the HUD with "auto".',
-    }));
+    });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
