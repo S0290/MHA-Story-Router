@@ -14,6 +14,8 @@
  * Pure logic, no SillyTavern or DOM dependencies.
  */
 
+import { whatIfsOf } from './whatif.js';
+
 /** Every era code, in story order. An era set is written against this list. */
 export const ERAS = Object.freeze([
     ...Array.from({ length: 25 }, (_, i) => `MHA-${String(i).padStart(2, '0')}`),
@@ -72,6 +74,20 @@ export function parseEras(text) {
 }
 
 const rule = entry => entry?.extensions?.mha_router;
+/** Which book an entry belongs to. Pages for a what-if say `book: "whatif"`, which versions without what-ifs pass over. */
+const bookOf = r => (r?.book === 'whatif' ? r.of : r?.book);
+
+/** Every what-if a book's pages have something to say on (see whatif.js). */
+function whatIfsIn(entries) {
+    const ids = new Set();
+    for (const e of entries) {
+        const r = rule(e);
+        if (!r) continue;
+        const w = whatIfsOf(r);
+        for (const id of [...(w?.when ?? []), ...(w?.unless ?? []), ...(w?.more ?? []).flatMap(x => x[0]), ...(Array.isArray(r.edits) ? r.edits.flatMap(x => [...Object.keys(x?.p ?? {}), ...Object.keys(x?.n ?? {})].flatMap(k => k.split('+'))) : [])]) ids.add(id.trim());
+    }
+    return [...ids].filter(Boolean);
+}
 
 /** True when a lorebook's entries carry router rules for the given book. */
 export function hasEmbeddedRules(entries, book) {
@@ -84,6 +100,11 @@ export function hasEmbeddedRules(entries, book) {
 
 const CHARACTER_KINDS = { portrait: 'p', state: 's', mention: 'm', reference: 'r' };
 const hex = text => parseEras(text).toString(16);
+/** What a page's rule says about what-ifs, its periods as masks. */
+const whatIfFact = r => {
+    const w = whatIfsOf(r);
+    return w?.more ? { ...w, more: w.more.map(([codes, eras]) => [codes, hex(eras)]) } : w;
+};
 const list = value => (Array.isArray(value) ? value.map(x => String(x).trim()).filter(Boolean) : []);
 
 /**
@@ -95,7 +116,7 @@ export function charactersFactsFromEntries(entries) {
     const out = [];
     for (const e of entries) {
         const r = rule(e);
-        if (r?.book !== 'characters') continue;
+        if (bookOf(r) !== 'characters') continue;
         const fact = {
             u: e.uid,
             c: e.comment,
@@ -125,11 +146,16 @@ export function charactersFactsFromEntries(entries) {
         if (r.early && typeof r.early === 'object' && r.early.when) fact.y = { e: hex(r.early.eras), w: String(r.early.when), a: String(r.early.after ?? '') };
         // What canon does to this person for good, and in which period: everything written for them later takes it
         // for granted (see "turning points" in characters.js).
-        const turns = (Array.isArray(r.turns) ? r.turns : []).map(x => ({ e: String(x?.era ?? ''), w: String(x?.what ?? '').trim(), c: list(x?.codes), ...(/^MHA-\d\d$/.test(String(x?.as ?? '')) ? { a: x.as } : {}) })).filter(x => /^MHA-\d\d$/.test(x.e) && x.w);
+        const turns = (Array.isArray(r.turns) ? r.turns : []).map(x => ({ e: String(x?.era ?? ''), w: String(x?.what ?? '').trim(), c: list(x?.codes), ...(/^MHA-\d\d$/.test(String(x?.as ?? '')) ? { a: x.as } : {}), ...(x?.id ? { i: String(x.id) } : {}), ...(x?.dead === true ? { x: 1 } : {}) })).filter(x => /^MHA-\d\d$/.test(x.e) && x.w);
         if (turns.length) fact.t = turns;
+        // What-ifs: a page that stays out or exists only while one is on, and its title and further periods then (see whatif.js).
+        const wi = whatIfFact(r);
+        if (wi) fact.wi = wi;
+        // "m" or "f": which words mean this person, for a story in which they are a girl or a boy (see recast.js).
+        if (r.sex === 'm' || r.sex === 'f') fact.q = r.sex;
         out.push(fact);
     }
-    return { version: 1, source: 'rules stored on the entries', eras: [...ERAS], groups: {}, entries: out };
+    return { version: 1, source: 'rules stored on the entries', eras: [...ERAS], groups: {}, whatIfs: whatIfsIn(entries), entries: out };
 }
 
 /**
@@ -141,7 +167,7 @@ export function worldFactsFromEntries(entries) {
     const out = [];
     for (const e of entries) {
         const r = rule(e);
-        if (r?.book !== 'world') continue;
+        if (bookOf(r) !== 'world') continue;
         const fact = {
             u: e.uid,
             c: e.comment,
@@ -169,6 +195,8 @@ export function worldFactsFromEntries(entries) {
         if (r.parent) fact.a = String(r.parent);
         if (r.scoped) fact.sc = true;
         if (r.scoped_terms) fact.st = list(r.scoped_terms);
+        const wi = whatIfFact(r);
+        if (wi) fact.wi = wi;
         out.push(fact);
     }
     return { version: 1, source: 'rules stored on the entries', eras: [...ERAS], entries: out };

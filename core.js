@@ -8,6 +8,7 @@
  * comment, then ranks that era's entries against the recent conversation and picks the few that describe what is
  * happening now.
  */
+import { BY_ID, allowed, applyEdits, titleThen, whatIfsOf } from './whatif.js';
 
 export const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
@@ -376,6 +377,10 @@ const RE_USER_STAGE = new RegExp(
     String.raw`(?:\bset\s+(?:the\s+)?stage(?:\s+to)?|\bstart\s+(?:at|in|from)|\bcurrent\s+era\s*:|\bMHA_Start_Handler\b[^\n]{0,200}?)[\s:]*(${ERA_TOKEN})`
     + String.raw`|^[ \t]*(?:#{1,3}[ \t]*)?(${ERA_TOKEN})[ \t]*$`, 'im');
 /** A note after a name in Cast that puts the person at the other end of a phone, a chat or a radio. */
+/** A note after a name in Cast that says the person is not there in the flesh. */
+const RE_NOT_THERE = /\b(?:vision|echo\w*|ghost|spirit|vestige|memor\w+|flashback|dream\w*|nightmare|hallucinat\w*|imagin\w*|illusion|apparition|photo\w*|picture|statue|graves?|body|corpse|remains|dead|deceased|absent|mentioned|off-?screen|double|clone|cop(?:y|ies)|impersonat\w*|disguise\w*|transformed|news|TV|broadcast)\b/i;
+/** Whether someone listed in Cast ("Magne (vision)") is there in person. */
+export const isThere = label => !((/\([^)]*\)?/.exec(String(label ?? '')) ?? [''])[0].match(RE_NOT_THERE) || (/\([^)]*\)?/.exec(String(label ?? '')) ?? [''])[0].match(RE_REMOTE_NOTE));
 const RE_REMOTE_NOTE = /\b(?:phone|call(?:ing)?|text(?:s|ing)?|messag\w*|chat|DMs?|online|radio|comms?|earpiece|video|voice(?:mail)?|remote(?:ly)?)\b/i;
 const RE_HUD_HEAD = /#{2,4}[ \t]*WORLD[ \t]+STATE[ \t]*#{0,4}/i;
 const RE_HUD_FIELD = /^\s*\*{0,2}(Time|Season|Location|Affiliation|Quirk|Scene|Stage|Condition)\*{0,2}\s*:\s*\*{0,2}\s*(.*?)\s*$/i;
@@ -616,7 +621,7 @@ function readField(body, field) {
  *   that give the code. `players` is whom the player plays (see parsePlayer), with the name the player wrote under then
  */
 export function readChanges(messages) {
-    const notes = [], codes = [], seen = new Map(), answers = [], replies = [], players = [];
+    const notes = [], codes = [], seen = new Map(), answers = [], replies = [], players = [], declared = [];
     let speaker = null;
     (messages ?? []).forEach((m, i) => {
         if (m?.is_user) speaker = m.name ?? null;
@@ -646,10 +651,16 @@ export function readChanges(messages) {
         const player = parsePlayer(body);
         if (player) players.push({ ...player, era, at: i, speaker });
         const cast = (/Cast:\s*([^;>]*)/i.exec(body)?.[1] ?? '').split(/,(?![^(]*\))/).map(x => x.trim()).filter(Boolean);
-        replies.push({ era, names: [...cast.flatMap(x => [x, x.replace(/\s*\([^)]*\)/g, '')]), ...given.flatMap(g => g.names)] });
+        // `there` is who stands in the scene in person: someone canon has dead by now, reply after reply, is alive here.
+        replies.push({ era, names: [...cast.flatMap(x => [x, x.replace(/\s*\([^)]*\)/g, '')]), ...given.flatMap(g => g.names)], there: cast.filter(isThere).map(x => x.replace(/\s*\([^)]*\)/g, '')) });
+        const branches = mes.includes('MHA_BRANCHES') ? lastMatch(RE_BRANCHES, mes) : null;
+        if (branches) declared.push({ at: replies.length, codes: branches[1].split(/\s+/).filter(Boolean) });
     });
-    return { notes, codes, answers, replies, players };
+    return { notes, codes, answers, replies, players, declared: [...new Set(declared.filter(x => x.at > replies.length - DECLARED_FOR).flatMap(x => x.codes))] };
 }
+
+/** A branch the bot has declared holds for this many of its replies, so that one reply without the comment changes nothing. */
+const DECLARED_FOR = 10;
 
 /**
  * Every reply of the bot, oldest first, with the period and the scene its routing comment names: the clock of the
@@ -1380,6 +1391,9 @@ export function buildIndex(entries) {
             recap: isRecap(title, String(e.content ?? '').length),
             // A reference page is cut to fit the moment when it is chosen, so its text stays at hand.
             text: meta.kind === 'reference' ? String(e.content ?? '') : null,
+            // What-ifs that keep it out or give it another title, and what they change in a text kept here (see whatif.js).
+            whatIf: whatIfsOf(meta),
+            edits: meta.kind === 'reference' && Array.isArray(meta.edits) ? meta.edits : null,
             tf: new Map(),
             len: 0,
             titleTerms: new Set(),
@@ -1503,7 +1517,48 @@ export function buildIndex(entries) {
     }
 
     const eraOrder = [...eras.keys()].sort(compareEras);
-    return { docs, eras, eraOrder, special, branches, proper, labels, size: docs.size };
+    const whatIfs = new Set([...docs.values()].flatMap(d => [...(d.whatIf ? [...d.whatIf.when, ...d.whatIf.unless, ...d.whatIf.titles.flatMap(x => x[0])] : []), ...(d.edits ?? []).flatMap(x => [...Object.keys(x.p ?? {}), ...Object.keys(x.n ?? {})].flatMap(k => k.split('+')))]));
+    return { docs, eras, eraOrder, special, branches, proper, labels, size: docs.size, whatIfs };
+}
+
+/** How many combinations of what-ifs are kept ready. */
+const VIEWS_KEPT = 8;
+
+/**
+ * The index with these what-ifs on (see whatif.js): scenes of canon that they rule out are not offered any more, and
+ * titles say what is true then. The wording that scenes are found by stays the one they were indexed with.
+ * @param {ReturnType<typeof buildIndex>} index
+ * @param {Set<string>} on
+ */
+export function storyView(index, on) {
+    const active = new Set([...(on ?? [])].filter(id => index?.whatIfs?.has(id)));
+    if (!active.size) return index;
+    const key = [...active].sort().join('+');
+    index.views ??= new Map();
+    if (index.views.has(key)) return index.views.get(key);
+    const now = new Map();
+    const touched = d => !!d && (!!d.whatIf || !!d.edits);
+    const stand = d => {
+        if (!touched(d)) return d;
+        if (!now.has(d)) {
+            const title = titleThen(d.whatIf, active);
+            now.set(d, allowed(d.whatIf, active) ? { ...d, ...(title ? { title } : {}), text: d.text && applyEdits(d.text, d.edits, active) } : null);
+        }
+        return now.get(d);
+    };
+    const list = docs => (docs.some(touched) ? docs.map(stand).filter(Boolean) : docs);
+    const eras = new Map([...index.eras].map(([era, x]) => [era, !touched(x.overview) && !x.docs.some(touched) ? x : {
+        ...x, overview: stand(x.overview), docs: list(x.docs), ordered: list(x.ordered), sides: list(x.sides),
+        byCode: new Map([...x.byCode].map(([code, d]) => [code, stand(d)]).filter(([, d]) => d)),
+    }]));
+    const view = {
+        ...index, eras, views: null,
+        docs: new Map([...index.docs].map(([uid, d]) => [uid, stand(d) ?? d])),
+        special: Object.fromEntries(Object.entries(index.special).map(([kind, docs]) => [kind, list(docs)])),
+    };
+    if (index.views.size >= VIEWS_KEPT) index.views.clear();
+    index.views.set(key, view);
+    return view;
 }
 
 /** How much of the HUD's scene line an entry contains, weighted by how distinctive each word is. */
@@ -2347,8 +2402,12 @@ export function select(index, state, settings = {}, prefs = {}) {
         .map(x => ({ uid: x.doc.uid, title: x.doc.title, era: x.doc.era, score: x.combined, coverage: x.coverage, hits: x.hits.map(label) }));
 
     // Divergence branches the player has switched on (or the bot has declared).
-    const activeBranches = new Set([...(prefs.branches ?? []), ...(state.branches ?? [])]);
+    // Where the what-ifs that hold have been worked out already (see whatif.js), those are the ones, and one of them
+    // says nothing yet of the periods before its turning point.
+    const activeBranches = new Set(prefs.active ?? [...(prefs.branches ?? []), ...(state.branches ?? [])]);
+    const at = storyPeriod(era);
     for (const code of activeBranches) {
+        if (prefs.active && at !== null && at < (BY_ID.get(code)?.from ?? 0)) continue;
         for (const doc of index.branches.get(code) ?? []) {
             if (doc.kind === 'outcome' || !doc.applicableEras || (era && doc.applicableEras.includes(era))) pick(doc, `branch ${code}`);
         }

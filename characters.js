@@ -14,8 +14,9 @@
  * Pure logic, no SillyTavern or DOM dependencies.
  */
 
-import { isPastPeriod, plainLetters } from './core.js';
+import { isPastPeriod, isThere, plainLetters } from './core.js';
 import { hasPeriod, hideLaterLines, periodNumber } from './world.js';
+import { BY_ID, activeWhatIfs, allowed, alsoIn, coveredBy, noteSays, titleThen } from './whatif.js';
 
 export const CHARACTER_DEFAULTS = Object.freeze({
     routeCharacters: true,
@@ -250,7 +251,10 @@ export function buildCharacterIndex(facts, options = {}) {
         // The rule's "early": this story may bring the state about before canon does.
         early: f.y ? { mask: BigInt('0x' + (f.y.e || '0')), when: f.y.w, after: f.y.a || null } : null,
         // The rule's "turns": what canon does to the person for good, by period.
-        turns: (f.t ?? []).map(x => ({ era: x.e, period: Number(x.e.slice(4)), what: x.w, codes: x.c ?? [], as: Number((x.a ?? x.e).slice(4)) })),
+        turns: (f.t ?? []).map(x => ({ era: x.e, period: Number(x.e.slice(4)), what: x.w, codes: x.c ?? [], as: Number((x.a ?? x.e).slice(4)), id: x.i ?? null, dead: !!x.x })),
+        // What-ifs that keep this page out, or that it is for (see whatif.js).
+        whatIf: f.wi ?? null,
+        sex: f.q ?? '',
         def: BigInt('0x' + f.e),
         prim: BigInt('0x' + f.p),
         expl: BigInt('0x' + f.x),
@@ -371,6 +375,8 @@ export function buildCharacterIndex(facts, options = {}) {
     for (const e of entries) {
         byUid.set(e.uid, e);
         if (e.kind === 'r') continue;
+        // A page for a what-if is found only while that what-if is on (see characterView).
+        if (e.whatIf?.when.length) continue;
         // Entries with no usable rule at all stay on their own keys.
         if (e.kind !== 's' && e.def === 0n && e.prim === 0n) continue;
         routable.add(e.uid);
@@ -491,7 +497,48 @@ export function buildCharacterIndex(facts, options = {}) {
     // What each standalone page tells that its dossier does not (read from the text by dossierPageExtras).
     const pageExtras = facts.dossierPageExtras instanceof Map ? facts.dossierPageExtras : new Map();
 
-    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, pageExtras, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, localNames, sharedLabels, standsFor };
+    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, pageExtras, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, localNames, sharedLabels, standsFor, whatIfs: new Set(facts.whatIfs ?? []) };
+}
+
+/** How many combinations of what-ifs are kept ready. */
+const VIEWS_KEPT = 8;
+
+/**
+ * The index with these what-ifs on: the pages of canon they rule out are not found any more, their own are.
+ * @param {ReturnType<typeof buildCharacterIndex>} index
+ * @param {Set<string>} on
+ */
+export function characterView(index, on) {
+    const active = new Set([...(on ?? [])].filter(id => index.whatIfs?.has(id)));
+    if (!active.size) return index;
+    const key = [...active].sort().join('+');
+    index.views ??= new Map();
+    if (index.views.has(key)) return index.views.get(key);
+    const byName = new Map(index.byName);
+    const titles = new Map();
+    const out = new Set();
+    // Pages that go on counting: Kurogiri's own portrait in the periods in which canon has him in a cell.
+    const longer = new Map();
+    for (const e of index.entries) {
+        if (!e.whatIf) continue;
+        const own = e.whatIf.when.length > 0;
+        if (!allowed(e.whatIf, active)) {
+            if (!own) out.add(e);
+            continue;
+        }
+        const title = titleThen(e.whatIf, active);
+        if (title) titles.set(e.uid, title);
+        const more = alsoIn(e.whatIf, active);
+        if (more) longer.set(e, { ...e, def: e.def | more });
+        if (own) for (const n of new Set(e.names.map(norm))) if (n) byName.set(n, [...(byName.get(n) ?? []), e]);
+    }
+    for (const e of out) for (const n of new Set(e.names.map(norm))) if (byName.has(n)) byName.set(n, byName.get(n).filter(x => x !== e));
+    if (longer.size) for (const [n, list] of byName) if (list.some(e => longer.has(e))) byName.set(n, list.map(e => longer.get(e) ?? e));
+    const view = Object.assign(Object.create(index), { byName, titles, standsFor: (index.standsFor ?? []).filter(e => !out.has(e)) });
+    if (longer.size) view.byUid = new Map([...index.byUid].map(([uid, e]) => [uid, longer.get(e) ?? e]));
+    if (index.views.size >= VIEWS_KEPT) index.views.clear();
+    index.views.set(key, view);
+    return view;
 }
 
 /**
@@ -1213,7 +1260,9 @@ const GONE_STATE = /^(?:Death\b|Dead\b)|\bDeath confirmed\b|\bconfirmed loss\b|\
 const codeNumber = code => Number(/\d+/.exec(String(code))?.[0] ?? 0);
 
 /** A state entry's title without the person and the code: "Eri — ER04 — Learning that…" → "Learning that…". */
-function stateTitle(entry) {
+function stateTitle(entry, index) {
+    const other = index?.titles?.get(entry.uid);
+    if (other) return other;
     const m = /[—-]\s*[A-Z]{1,4}\d{2}[A-Z]{0,5}\s*[—-]\s*(.+)$/.exec(entry.comment);
     return (m ? m[1] : String(entry.comment).split(/\s+[—-]\s+/).pop()).trim();
 }
@@ -1266,7 +1315,7 @@ export function mergeChanges(index, notes) {
                 out.splice(i, 1);
             }
         }
-        if (note.text) out.push({ turn, name: note.name, text: note.text, era: note.era, at: note.at ?? -1, given: note.given ?? [], names, keys: [...keys] });
+        if (note.text) out.push({ turn, ...(note.fits ? { fits: true } : {}), name: note.name, text: note.text, era: note.era, at: note.at ?? -1, given: note.given ?? [], names, keys: [...keys] });
     }
     return out;
 }
@@ -1373,6 +1422,63 @@ const CHANGES_SHOWN = 30;
 /** After this many replies with the person in them the question is dropped. */
 const TURN_ASKED = 3;
 
+/** Where a period stands in time: the years long before the story come before everything. */
+const timeOf = era => (era ? (isPastPeriod(era) ? -1 : periodOf(era)) : null);
+
+/** Which of a person's turning points each of the bot's answers is about: the first one still open before that reply. */
+function settleTurns(turns, answers, known) {
+    for (const a of answers) {
+        const open = turns.filter(x => !x.said && x.period < (timeOf(a.era) ?? 99));
+        const turn = (a.yes ? null : open.find(x => BY_ID.has(x.id) && noteSays(BY_ID.get(x.id), a.text))) ?? open.find(x => !known?.has(x.id)) ?? open[0];
+        if (turn) turn.said = a;
+    }
+}
+/** An answer given again in the next replies is the same answer. */
+const sayOnce = list => list.filter((a, i) => !(i && a.yes === list[i - 1].yes && a.text === list[i - 1].text && a.at - list[i - 1].at < 4));
+
+/**
+ * Which what-ifs hold in this chat (see whatif.js), from the player's choices, their words and the bot's notes.
+ * @param {ReturnType<typeof buildCharacterIndex>|null} index
+ * @param {{changes?: any, facts?: string[], persona?: {name: string, text: string}|null, setup?: string}} state
+ * @param {{branches?: string[], off?: string[]}} [prefs]
+ * @returns {Map<string, string>} The ids that are on, each with where that comes from
+ */
+export function whatIfsNow(index, state, prefs = {}) {
+    const said = { on: prefs.branches, off: prefs.off, declared: state.changes?.declared, facts: state.facts, persona: state.persona?.text, setup: state.setup };
+    if (!index?.byName) return activeWhatIfs(said);
+    const bare = name => String(name).replace(/\s*\([^)]*\)/g, '').trim();
+    const entriesOf = name => new Set([name, bare(name), ...bare(name).split(/\s*\/\s*/)].flatMap(n => index.byName.get(norm(n)) ?? []));
+    const namesOf = new Map();
+    const names = w => {
+        if (!namesOf.has(w.id)) namesOf.set(w.id, new Set([...entriesOf(w.name)].flatMap(e => e.names.map(norm))));
+        return namesOf.get(w.id);
+    };
+    const isAbout = (name, w) => new RegExp(`^(?:${w.who})$`, 'u').test(bare(name)) || names(w).has(norm(bare(name)));
+    const struck = new Set(state.changes?.struck ?? []);
+    said.isAbout = isAbout;
+    said.notes = (state.changes?.notes ?? []).filter(n => n.text && !struck.has(`${n.name}|${n.text}`)).map(n => ({ name: n.name, text: n.text, at: n.at ?? 0, place: timeOf(n.era) }));
+    said.stood = w => (state.changes?.replies ?? []).filter(r => (timeOf(r.era) ?? -1) > w.from && (r.there ?? []).some(n => names(w).has(norm(n)))).length;
+    const all = sayOnce((state.changes?.answers ?? []).filter(a => a.yes || !struck.has(`${a.name}|${a.text}`)));
+    if (!all.length) return activeWhatIfs(said);
+    // What the rest of the chat says comes first: an answer is about a turning point that was still open.
+    const known = activeWhatIfs(said);
+    const answers = [];
+    const people = [];
+    for (const a of all) {
+        const mine = entriesOf(a.name);
+        const person = people.find(p => [...mine].some(e => p.entries.has(e))) ?? { entries: mine, answers: [] };
+        if (!person.answers.length) people.push(person);
+        person.answers.push(a);
+    }
+    for (const p of people) {
+        const turns = [...new Map([...p.entries].flatMap(e => e.turns ?? []).map(x => [x.period, { ...x }])).values()].sort((a, b) => a.period - b.period);
+        settleTurns(turns, p.answers, known);
+        for (const x of turns) if (x.said && x.id) answers.push({ id: x.id, yes: x.said.yes, at: x.said.at ?? 0, name: bare(x.said.name) });
+    }
+    said.answers = answers.sort((a, b) => a.at - b.at);
+    return activeWhatIfs(said);
+}
+
 /** How long after the years before the story a set of periods begins: the two older flashbacks, Vigilantes, the main story. */
 function fromStart(index, mask) {
     const order = era => { const n = Number(/(\d+)$/.exec(era)?.[1] ?? 0); return era.startsWith('MHA-VIG-FB') ? n : era.startsWith('MHA-VIG') ? 100 + n : era.startsWith('MHA-FILM') ? 300 + n : 200 + n; };
@@ -1440,6 +1546,10 @@ export function selectCharacters(index, state, settings = {}) {
     if (eraIdx === undefined) return result;
     state = withLocalNames(index, state, eraIdx);
     const longAgo = isPastPeriod(state.era);
+    // What-ifs that hold in this story and that the book has pages for (see whatif.js).
+    const whatIfs = state.whatIfs instanceof Map ? state.whatIfs : new Map();
+    index = characterView(index, new Set(whatIfs.keys()));
+    const fits = id => !!id && whatIfs.has(id) && !!index.whatIfs?.has(id);
 
     const picked = new Map();
     const pick = (entry, person, reason) => {
@@ -1548,7 +1658,7 @@ export function selectCharacters(index, state, settings = {}) {
     const inFacts = (person, text = factsText) => !!text && [...person.aliases].some(a => a.length >= 3 && new RegExp(`(?<![a-z0-9])${escapeRegex(a)}(?![a-z0-9])`).test(text));
     // ---- what this story has changed ------------------------------------------------------------------------------
     // A flashback shows people as they were: a note made in a later period says nothing about an earlier one.
-    const placeInTime = era => (era ? (isPastPeriod(era) ? -1 : periodOf(era)) : null);
+    const placeInTime = timeOf;
     const nowPlace = placeInTime(state.era);
     const begunBy = era => { const at = placeInTime(era); return at === null || nowPlace === null || at <= nowPlace; };
     // Turning points. What canon does to somebody for good (a leg lost, a death, a Quirk gone) is taken for granted by
@@ -1564,14 +1674,11 @@ export function selectCharacters(index, state, settings = {}) {
         const all = entriesFor(names);
         const turns = [...new Map(all.flatMap(e => e.turns ?? []).map(x => [x.period, { ...x }])).values()].filter(x => nowPlace !== null && x.period < nowPlace).sort((a, b) => a.period - b.period);
         if (!turns.length) return [];
-        const mine = answers.filter(a => nameHits(aliases, a.name)).filter((a, i, list) => !(i && a.yes === list[i - 1].yes && a.text === list[i - 1].text && a.at - list[i - 1].at < 4));
+        const mine = sayOnce(answers.filter(a => nameHits(aliases, a.name)));
         const states = all.filter(e => e.kind === 's' && e.code);
         const firstOf = e => { for (let p = 0; p <= 24; p++) { const i = index.periodEra?.get(p); if (i !== undefined && has(e.usable ?? 0n, i)) return p; } return null; };
         const given = (state.changes?.codes ?? []).filter(c => c.names.some(n => nameHits(aliases, n)));
-        for (const a of mine) {
-            const turn = turns.find(x => !x.said && x.period < (placeInTime(a.era) ?? 99));
-            if (turn) turn.said = a;
-        }
+        settleTurns(turns, mine, whatIfs);
         return turns.map(x => {
             const since = replies.filter(y => y.place !== null && y.place > x.period && [...y.names].some(n => aliases.has(n))).length;
             // A state from after the turn, or the moment itself, that the bot has already given them settles it.
@@ -1582,19 +1689,24 @@ export function selectCharacters(index, state, settings = {}) {
     const denied = [];
     for (const name of new Set(answers.filter(a => !a.yes).map(a => a.name))) {
         const names = namesIn(name);
-        for (const x of turnsOf(names, aliasesOf(names))) if (x.answer && !x.answer.yes) denied.push({ name: x.answer.name, text: x.answer.text || `it did not happen that ${x.what}`, era: x.answer.era, at: x.answer.at, turn: x.period, given: [] });
+        for (const x of turnsOf(names, aliasesOf(names))) if (x.answer && !x.answer.yes) denied.push({ name: x.answer.name, text: x.answer.text || `it did not happen that ${x.what}`, era: x.answer.era, at: x.answer.at, turn: x.period, given: [], ...(fits(x.id) ? { fits: true } : {}) });
     }
     const changes = cfg.storyChanges ? mergeChanges(index, [...denied, ...(state.changes?.notes ?? []).filter(n => begunBy(n.era))].filter(n => !(state.changes?.struck ?? []).includes(`${n.name}|${n.text}`)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) : [];
     const asks = [];
     // A family name is shared, so one of the two has to be the very name the other was called by.
-    const changeOf = person => {
-        const all = changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n))));
+    // The what-ifs that are about this person: the pages say already what those change, so a note that says no more than
+    // that takes nobody off course.
+    const ownWhatIfs = person => (whatIfs.size ? new Set([...entriesFor(person.names).flatMap(e => e.turns ?? []).map(x => x.id), ...[...whatIfs.keys()].filter(id => BY_ID.has(id) && person.aliases.has(norm(BY_ID.get(id).name)))].filter(fits)) : new Set());
+    const changeOf = (person, ids) => {
+        const all = changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n)))).filter(c => !(ids.size && coveredBy(ids, c.text, c.fits)));
         return all.length ? { at: Math.max(...all.map(c => c.at ?? -1)), given: all.flatMap(c => c.given), turn: all.find(c => c.turn !== undefined)?.turn } : undefined;
     };
     /** The first message in which the bot gave this person this code. */
     const firstGiven = (person, code) => Math.min(Infinity, ...(state.changes?.codes ?? []).filter(c => c.code === code && c.names.some(n => person.aliases.has(norm(n)))).map(c => c.first ?? Infinity));
     /** One of the player's facts says something about this person that canon's course may not survive. */
-    const factChanges = person => cfg.storyChanges && (state.facts ?? []).some(line => RE_FACT_CHANGES.test(line) && inFacts(person, factText(line)));
+    const factChanges = (person, ids) => cfg.storyChanges && (state.facts ?? []).some(line => RE_FACT_CHANGES.test(line) && inFacts(person, factText(line)) && !(ids.size && coveredBy(ids, line)));
+    /** They stand in the scene in person, by the Cast line. */
+    const isBodily = person => (state.cast ?? []).some(n => person.aliases.has(norm(n)) && isThere((state.castFull ?? []).find(x => x.name === n)?.full ?? n));
     const reachedEarly = (person, e) => (state.changes?.codes ?? []).some(c => c.code === e.code && begunBy(c.era) && c.names.some(n => person.aliases.has(norm(n))));
     const earlyMenu = [];
     const earlyReached = [];
@@ -1608,7 +1720,7 @@ export function selectCharacters(index, state, settings = {}) {
             return null;
         };
         const known = states.filter(e => e.code).map(e => ({ e, from: begun(e) })).filter(x => x.from !== null);
-        if (known.some(x => GONE_STATE.test(stateTitle(x.e)))) return null;
+        if (known.some(x => GONE_STATE.test(stateTitle(x.e, index)))) return null;
         if (inFacts(person)) return null;
         const earlier = known.filter(x => x.from < nowPeriod && has(x.e.usable ?? 0n, eraIdx));
         if (!earlier.length) return null;
@@ -1652,17 +1764,27 @@ export function selectCharacters(index, state, settings = {}) {
         // Portraits: the ones written for this era. If the keys never fire for this era, fall back to the
         // portrait whose own era list includes it, then to the nearest period.
         // The turning point this person is held before, if any (see above).
-        const change = changeOf(person);
+        const ids = ownWhatIfs(person);
+        const change = changeOf(person, ids);
         const powerOnly = !!change && change.turn === undefined && change.given.some(g => g.names.some(n => person.aliases.has(norm(n))) && all.some(e => e.early && e.code === g.code));
-        const changed = (!!change && !powerOnly) || factChanges(person);
+        const changed = (!!change && !powerOnly) || factChanges(person, ids);
         let held = null, heldAs = null, asked = false;
         if (cfg.storyChanges && !longAgo) for (const x of turnsOf(person.names, person.aliases)) {
-            if (x.answer ? x.answer.yes || change?.turn === undefined : x.coded && !changed) continue;
+            // Their pages say what is true without it.
+            if (fits(x.id)) continue;
+            // Whom canon has dead by now, and who stands in the scene all the same.
+            const stands = x.dead && !x.answer && isBodily(person);
+            if (x.answer ? x.answer.yes || change?.turn === undefined : x.coded && !changed && !stands) continue;
             if (!x.answer) {
-                if (!x.met && !changed) continue;
-                // A bot that never answers: canon, unless the story had already changed this person.
-                if (x.since >= TURN_ASKED && !changed) continue;
-                if (x.since < TURN_ASKED) { asked = true; asks.push({ label: person.label, what: x.what }); }
+                if (!x.met && !changed && !stands) continue;
+                const ask = { label: person.label, what: x.what, key: `${x.period}|${norm(person.names[0])}` };
+                // A bot that never answers: canon, unless the story had already changed this person. A chat that was
+                // under way before there was such a question is asked it now, with canon's pages in the meantime.
+                if (x.since >= TURN_ASKED && !changed && !stands) {
+                    if (state.askedBefore && (state.askedBefore[ask.key] ?? 0) < TURN_ASKED) { asked = true; asks.push({ ...ask, late: true }); }
+                    continue;
+                }
+                if (x.since < TURN_ASKED || stands) { asked = true; asks.push(ask); }
             }
             held = x.period;
             // Their portrait goes out as of then; where it tells of the turn within its own period, as of the one before.
@@ -1738,9 +1860,9 @@ export function selectCharacters(index, state, settings = {}) {
         for (const e of early) {
             if (reachedEarly(person, e)) {
                 pick(e, person.label, `${e.code}, reached early in this story`);
-                if (!change) earlyReached.push({ label: person.label, code: e.code, title: stateTitle(e) });
+                if (!change) earlyReached.push({ label: person.label, code: e.code, title: stateTitle(e, index) });
             } else if (!e.early.after || states.some(x => x.code === e.early.after && reachedEarly(person, x))) {
-                earlyMenu.push({ label: person.label, code: e.code, title: stateTitle(e), when: e.early.when });
+                earlyMenu.push({ label: person.label, code: e.code, title: stateTitle(e, index), when: e.early.when });
             }
         }
         let code = mine || early.some(e => e.code === person.code) ? null : person.code;
@@ -1835,7 +1957,7 @@ export function selectCharacters(index, state, settings = {}) {
                     offCourse,
                     // The bot wrote a code for this person and that is the state in use.
                     assigned: !!code && chosen?.code === code,
-                    options: options.map(e => ({ code: e.code, title: stateTitle(e), current: e.code === chosen?.code })),
+                    options: options.map(e => ({ code: e.code, title: stateTitle(e, index), current: e.code === chosen?.code })),
                 });
             }
         }
@@ -1862,7 +1984,7 @@ export function selectCharacters(index, state, settings = {}) {
                 && index.byUid.get(uid).def === 1n << BigInt(eraIdx) && index.byUid.get(uid).chars > WHOLE_PORTRAIT);
             const why = !dossier ? '' : askedUids.has(dossier.uid) ? 'dossier (asked for)'
                 : dossierMode === 'always' ? 'dossier (always on)'
-                : storyOver && !offCourse && !ownPortrait ? 'dossier (the story is over)' : '';
+                : storyOver && !offCourse && !ownPortrait && !ids.size ? 'dossier (the story is over)' : '';
             if (why && !picked.has(dossier.uid)) {
                 const page = dossier.replaces !== null ? picked.get(dossier.replaces) : null;
                 const extra = page && !page.cut && cfg.pageBesideDossier !== false ? index.pageExtras?.get(page.uid) : undefined;
@@ -1884,9 +2006,11 @@ export function selectCharacters(index, state, settings = {}) {
     // first; within each group the order of the scene is kept.
     const menuOrder = cfg.menuNeedFirst ? [...menuAll.filter(x => !x.assigned), ...menuAll.filter(x => x.assigned)] : menuAll;
     result.stateMenu = menuOrder.slice(0, Math.max(0, cfg.stateMenuPeople)).map(({ assigned, ...rest }) => rest);
-    result.changes = changes.map(({ keys, names, at, given, turn, ...rest }) => rest);
+    result.changes = changes.map(({ keys, names, at, given, turn, fits: _, ...rest }) => rest);
     result.asked = asks;
-    result.changesText = cfg.storyChanges ? formatChanges(changes, earlyReached, earlyMenu, asks) : '';
+    // A what-if that nothing else the bot is sent has told it of: switched on by the player, or read from the scenes.
+    const told = longAgo || nowPlace === null ? [] : [...whatIfs.keys()].map(id => BY_ID.get(id)).filter(w => w && w.from <= nowPlace && !changes.some(c => coveredBy([w.id], c.text, c.fits) && (c.keys.includes(norm(w.name)) || c.names.includes(norm(w.name)))));
+    result.changesText = cfg.storyChanges ? formatChanges([...told.map(w => ({ name: w.name, text: w.tell, era: null })), ...changes], earlyReached, earlyMenu, asks) : '';
 
     // ---- sections of the long records -----------------------------------------------------------------------------
     // See "Sections of the long records" above. The backstory goes to people the messages being read name: those

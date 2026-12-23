@@ -54,7 +54,7 @@ off is left to its own keys. The panel says when a chat was taken for another wo
 
 ## What you need
 
-- SillyTavern 1.19.1 or a version close to it. The router relies on the `WORLDINFO_ENTRIES_LOADED` event; on a
+- SillyTavern 1.19.1 or a version close to it (1.20.1 works too). The router relies on the `WORLDINFO_ENTRIES_LOADED` event; on a
   build without it the panel says so and nothing is routed.
 - The Living World card, which writes the World State HUD and the `MHA_CURRENT` routing comment.
 - The Living World **story**, **characters** and **world** lorebooks, active as usual (global, character or chat
@@ -110,11 +110,13 @@ Type them into the message box like a message and press Enter. The answer appear
 | `/mha-fact` | Lists your facts. `/mha-fact remove 2` takes the second one out, `/mha-fact clear` all of them. |
 | `/mha-changed` | Lists whom you play and what your story has changed about people, as the bot has noted it. `/mha-changed remove 2` strikes the second one out, `/mha-changed restore` brings back all that were struck out. |
 | `/mha-changed remove me` | Has the bot say again whom you play. |
+| `/mha-swap Shoto Todoroki = Shoko` | Makes somebody from canon a girl or a boy in this chat, with another name if you like. `/mha-swap off Shoto` takes it back, `/mha-swap` alone lists who is swapped. See [Gender swap](#gender-swap). |
+| `/mha-whatif Magne lives` | Tells the books where your story has left canon for good. `/mha-whatif off Magne` goes back to canon, `/mha-whatif` alone lists what holds and what there is. See [What-ifs](#what-ifs). |
 | `/mha-dossier Mirko` | Sends a person's whole history with your next message, later events included. `/mha-dossier clear` takes it back. |
 | `/mha-pin Hawks offers Jin a way out` | Keeps one scene loaded in this chat. Part of its title is enough. `/mha-unpin` lets go of all pinned scenes. |
 | `/mha-era MHA-09` | Fixes the period for this chat. `/mha-era auto` goes back to reading it from the HUD. |
 
-Facts, changes, pins and the period belong to the chat and can be set in the panel too (Extensions → MHA - Helper Bot
+Facts, changes, what-ifs, swaps, pins and the period belong to the chat and can be set in the panel too (Extensions → MHA - Helper Bot
 Extension). A side story needs no command: ask for it in your message (see [Side stories](#side-stories)).
 
 ## How a scene is chosen
@@ -504,8 +506,8 @@ the note presents the facts as exactly that. Up to 40 facts of 300 characters ea
 tokens a turn. The list is kept with the chat, so another chat starts with none. It needs neither the scene menu
 nor the story book. Canon entries still load, and the note says which side wins. One exception since 1.28.0: a
 fact that says someone is alive, dead, hurt, captured and the like also stops canon's states from loading by
-themselves for that person (see the next section). For the eleven divergences the story book itself covers (Twice survives at Gunga, Compress escapes
-and so on) the what-if branches under "This chat" also load the book's own entries for that outcome.
+themselves for that person (see the next section). For the changes the books have pages for (Twice lives, Compress gets
+away from Jaku and so on) a fact also switches the pages over, see [What-ifs](#what-ifs).
 
 ## What the story changes about people
 
@@ -566,6 +568,88 @@ The panel lists the changes under "Changed in this story". `/mha-changed` lists 
 strikes one out, `/mha-changed remove me` has the bot say again whom you play, and `/mha-changed restore` brings back
 what was struck out. If the bot forgets a note, a fact does the same. The note costs about 250 tokens with every reply, plus a line for each change; the setting "Keep what your
 story changes about people" switches all of it off.
+
+## What-ifs
+
+Some changes last (since 1.32.0). If Magne comes away from Overhaul alive or Mr. Compress keeps his arm, everything the books
+have for the periods after it still takes canon's outcome for granted. A what-if is a switch for one such change. While it
+is on, the pages tell it your way:
+
+- **Sentences that no longer hold are replaced.** Compress works his Quirk through either hand; nobody mourns Magne.
+- **People get pages for periods canon does not give them.** Magne has a portrait and states for the Liberation Front, the
+  raids, the months after and the years that follow, and the state menu offers them.
+- **What only makes sense in canon stays out:** the scene of a death that did not happen, and later pages that rest on it.
+- **The other fronts of a battle** follow as well.
+
+| What-if | Matters from |
+|---|---|
+| Tensei Iida is not crippled | MHA-05 |
+| The Todorokis know that Dabi is Toya | MHA-05 |
+| Stain gets away in Hosu | MHA-06 |
+| Ragdoll keeps her Quirk | MHA-08 |
+| Magne lives | MHA-11 |
+| Mr. Compress keeps his left arm | MHA-11 |
+| Kurogiri is never caught | MHA-11 |
+| Sir Nighteye lives | MHA-11 |
+| Mirio keeps his Quirk | MHA-11 |
+| Gentle and La Brava are let go | MHA-13 |
+| Curious lives | MHA-16 |
+| Re-Destro keeps his legs | MHA-16 |
+| Twice lives | MHA-18 |
+| Hawks's wings are not burned | MHA-18 |
+| Mr. Compress gets away from Jaku | MHA-18 |
+| Re-Destro, Geten and Trumpet escape | MHA-18 |
+| Gigantomachia is not captured | MHA-18 |
+| Midnight lives | MHA-18 |
+| Aizawa keeps his leg and his eye | MHA-18 |
+| Mirko keeps her arms and legs | MHA-18 |
+| Gran Torino is not crippled | MHA-18 |
+| Star and Stripe lives | MHA-20 |
+| Kurogiri survives the final war | MHA-23 |
+| Toga survives the final war | MHA-23 |
+| Shigaraki survives the final war | MHA-23 |
+| Izuku keeps One For All | MHA-23 |
+| Bakugo's heart never stops | MHA-23 |
+| Hawks keeps his Quirk | MHA-23 |
+| Endeavor keeps his right arm | MHA-23 |
+| Jiro keeps her ear | MHA-23 |
+
+The story book has scenes of its own, but no changed pages, for these: Izuku never gets One For All (MHA-01); Mirio is given One For All (MHA-03); Shigaraki is arrested at the U.S.J. (MHA-04); All For One kills All Might at Kamino (MHA-09); Shigaraki kills All Might at Kamino (MHA-09); Eri is not found at the Shie Hassaikai (MHA-11); Hood kills Endeavor at Hakata (MHA-14); Star and Stripe reaches Japan early (MHA-20).
+
+**What switches one on.** Your facts ("Magne is alive."), your persona, the notes the bot writes about changes, its branch
+comment, or the scenes themselves: Magne goes on taking part long after canon has her killed. "This chat" in the panel
+lists what holds and what switched it on. "Remove" goes back to canon, and the menu below adds one by hand, as does
+`/mha-whatif Magne lives`. With "Switch them on when the chat shows them" unticked, only what you add counts, and what
+the bot has put into its branch comment.
+
+**These pages are made up,** since canon has no such scenes. They keep as close to canon as the change allows, and your
+story outranks them like any other page. A change that is not in the table works as before: the bot notes it, the note goes
+back to it with every reply, and canon's states for that person stay out.
+
+## Gender swap
+
+A female Shoto, a male Tsuyu (since 1.32.0): write the name canon has under "This chat" → "Gender swap", one person per
+line, or use `/mha-swap`.
+
+```
+Shoto Todoroki
+Shoto Todoroki = Shoko
+Katsuki Bakugo = Katsumi: ash-blond hair to the shoulders, her mother's face
+```
+
+The name alone is enough. A name after `=` is what she is called here, and what follows a colon is how she looks. With "In
+every chat" ticked the lines count in every MHA chat that has none of its own.
+
+- **The pages come in the right words.** Every page that is sent is read as "she", "her", "daughter" and "sister", under
+  her new name, whoever's page it is. The lorebook files stay as they are, so there is nothing to edit and nothing to undo.
+- **A note tells the bot** that she always was a girl: the same history, Quirk and friends, and nobody finds it remarkable.
+- **Shoto is ready-made.** Every sentence about him in the three books was gone through one by one, and the note says how
+  she looks, what she wears and where she lives in Heights Alliance.
+- **Everybody else goes by a rule** that changes a word only where it is sure who is meant. In a sentence with several people
+  it may leave a "he"; the note covers that.
+- **Your persona counts without a line.** If it says that she is a female Izuku Midoriya, or if your facts, the first messages
+  or the bot's own note say so of anybody, the swap is on. The panel names where it comes from and has a button to take it
+  back.
 
 ## How characters are chosen
 
@@ -1169,8 +1253,8 @@ Characters, measured on 13 real turns replayed with the book's own keys (34 cano
 | Cast member got at least one entry | 32 of 34 | 34 of 34 |
 | Cast member got the state the bot assigned | 1 of 8 | 8 of 8 |
 
-Per chat: an era override, pinned scenes, and what-if branches (the "Alternate" entries, which the book expected
-the bot to announce with an `MHA_BRANCHES` comment).
+Per chat: an era override, pinned scenes, facts, gender swaps and what-ifs (the bot can also announce one with an
+`MHA_BRANCHES` comment).
 
 "Last scan" shows the era that was detected, each entry that is active and why, the closest scenes that were not
 picked, and who was treated as present.
@@ -1271,6 +1355,20 @@ Characters book:
 - `early` — optional, on a state: `{ "eras": "MHA-01..MHA-10", "when": "…", "after": "KR01" }`, the periods in which
   the story may bring it about before canon, the condition the bot is shown, and a state that has to come first
 
+On an entry of any of the three books (in the story book inside `mha_story`), for the what-ifs:
+
+- `edits` — `[{ "f": "a sentence of the entry, word for word", "p": { "COMPRESS_ARM": "what stands there instead" } }]`. An
+  empty text drops the sentence, `"A+B"` is for two what-ifs at once, and `n` in place of `p` adds a line after the one
+  the sentence is in. Where two that hold change the same sentence and no text is written for the pair, the two changes
+  are put together word by word. When two sentences given overlap, only the longer one is used. On an entry with a
+  timetable, the edits also reach its title, the names of its fronts and its steps. The codes are in `whatif.js`
+- `if` — the entry exists only while this what-if holds; such an entry has `"book": "whatif"` and, in `of`, the book it
+  belongs to, so that older versions leave it alone
+- `unless` — the entry stays out while one of these holds
+- `with` — further periods in which the entry counts while a what-if holds, `{ "GENTLE_FREE": "MHA-22" }`
+- `titles` — another title while a what-if holds
+- `sex` — on a portrait, `m` or `f`: which way a gender swap goes
+
 ### Editing and adding entries
 
 - Change the text or the title of an entry freely, in SillyTavern's own editor.
@@ -1347,6 +1445,9 @@ Characters book:
 - `world.js` — world topic selection from the rule table (no SillyTavern dependencies)
 - `characters.facts.json`, `world.facts.json` — the rule tables for the original books
 - `embedded.js` — reading rules stored on the entries of a slim book (no SillyTavern dependencies)
+- `whatif.js` — the what-ifs: which there are, what switches them on, and the changed sentences (no SillyTavern dependencies)
+- `recast.js` — the gender swap: who is swapped, the words, the names and the note (no SillyTavern dependencies)
+- `shoto-girl.json` — the sentences about Shoto Todoroki, gone through one by one for a female Shoto
 - `index.js` — the SillyTavern hook, settings panel and commands
 - `style.css`, `manifest.json`
 - `tools/` — the scripts that produce the rule tables and the slim books (not loaded by SillyTavern)

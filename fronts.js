@@ -20,6 +20,7 @@
  */
 import { normalizeEra } from './core.js';
 import { normalizeName } from './characters.js';
+import { applyEdits } from './whatif.js';
 
 export const FRONTS_DEFAULTS = Object.freeze({
     // Send the bot what is happening on the other fronts of a battle at this moment.
@@ -72,6 +73,8 @@ export function readTimetables(entries) {
             fronts,
             steps,
             codeStep,
+            // What a what-if changes in these lines (see whatif.js).
+            edits: Array.isArray(e.meta.edits) ? e.meta.edits : null,
         };
         if (!byEra.has(era)) byEra.set(era, []);
         byEra.get(era).push(arc);
@@ -138,12 +141,13 @@ export function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhe
  * @param {string|null} era The current period
  * @param {Set<string>} present Every normalised name of everyone in the current scene
  * @param {{frontsEvery?: number, frontsAhead?: number}} cfg
+ * @param {Set<string>} [on] The what-ifs that hold in this story (see whatif.js)
  * @returns {{arc: string, uid: number, title: string, pace: string, step: number, steps: number, label: string, moved: number, held: boolean,
  *   here: string[], shown: string[], text: string}|null} null when no event of the period is under way. `here` are the
  *   labels of the fronts left out because the player is on them, `shown` those sent, `text` the note ('' when
  *   every front with a line is one the player is on)
  */
-export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS) {
+export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = new Set()) {
     const arcs = era ? timetables?.get(era) : null;
     if (!arcs?.length) return null;
     const every = Math.max(0, Math.round(Number(cfg.frontsEvery ?? FRONTS_DEFAULTS.frontsEvery)) || 0);
@@ -160,19 +164,22 @@ export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS
     // The player is on the front of the scene the bot last named, and on any front whose people are in the scene.
     const here = new Set(progress.front ? [progress.front] : []);
     for (const f of arc.fronts) if ([...f.people].some(n => present?.has(n))) here.add(f.id);
+    const labelOf = f => applyEdits(f.label, arc.edits, on);
     const lines = [];
     const far = [];
     for (const f of arc.fronts) {
         if (here.has(f.id)) continue;
-        if (step.now[f.id]) lines.push(`- ${f.label}: ${step.now[f.id]}`);
-        if (step.far[f.id]) far.push(step.far[f.id]);
+        const now = applyEdits(step.now[f.id] ?? '', arc.edits, on), seen = applyEdits(step.far[f.id] ?? '', arc.edits, on);
+        if (now) lines.push(`- ${labelOf(f)}: ${now}`);
+        if (seen) far.push(seen);
     }
-    const shown = arc.fronts.filter(f => !here.has(f.id) && step.now[f.id]).map(f => f.label);
-    const text = lines.length ? formatFronts(arc.title, lines, far) : '';
+    const shown = arc.fronts.filter(f => !here.has(f.id) && step.now[f.id]).map(labelOf);
+    const title = applyEdits(arc.title, arc.edits, on);
+    const text = lines.length ? formatFronts(title, lines, far) : '';
     return {
-        arc: arc.id, uid: arc.uid, title: arc.title, pace: arc.pace,
+        arc: arc.id, uid: arc.uid, title, pace: arc.pace,
         step: progress.step, steps: arc.steps.length, label: step.label, moved: progress.moved, held: progress.held,
-        here: arc.fronts.filter(f => here.has(f.id)).map(f => f.label), shown, text,
+        here: arc.fronts.filter(f => here.has(f.id)).map(labelOf), shown, text,
     };
 }
 

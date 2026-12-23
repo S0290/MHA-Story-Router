@@ -14,6 +14,7 @@
  */
 
 import { isPastPeriod, plainLetters, tokenize } from './core.js';
+import { allowed, alsoIn } from './whatif.js';
 
 export const WORLD_DEFAULTS = Object.freeze({
     routeWorld: true,
@@ -194,10 +195,11 @@ export function hideLaterLines(text, now) {
 
 /**
  * @param {object} facts Parsed world.facts.json
+ * @param {Set<string>} [on] The what-ifs that hold (see worldView)
  */
-export function buildWorldIndex(facts) {
+export function buildWorldIndex(facts, on = new Set()) {
     const eraIndex = new Map(facts.eras.map((era, i) => [era, i]));
-    const entries = facts.entries.map(f => ({
+    const all = facts.entries.map(f => ({
         uid: f.u,
         comment: f.c,
         section: f.s,
@@ -225,8 +227,12 @@ export function buildWorldIndex(facts) {
         pool: String(f.g ?? ''),
         // Moment notes: the story chapter the note belongs to, by era ({ "MHA-16": 8 }), where one was found.
         chapters: f.ch ?? null,
+        // What-ifs that keep this page out, or that it is for (see whatif.js).
+        whatIf: f.wi ?? null,
     }));
-    const byUid = new Map(entries.map(e => [e.uid, e]));
+    const byUid = new Map(all.map(e => [e.uid, e]));
+    for (const e of all) e.def |= alsoIn(e.whatIf, on);
+    const entries = all.filter(e => allowed(e.whatIf, on));
     const byTerm = new Map();
     for (const e of entries) {
         if (e.kind !== 't') continue;
@@ -289,7 +295,27 @@ export function buildWorldIndex(facts) {
     }
     // Names that belong to at least one tiered place.
     const tieredTerms = new Set([...byTerm].filter(([, list]) => list.some(e => e.tier > 0)).map(([key]) => key));
-    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byOwner, byAdoption, tieredTerms, rules: entries.filter(e => e.kind === 'r'), strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: entries.length };
+    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byOwner, byAdoption, tieredTerms, rules: entries.filter(e => e.kind === 'r'), strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: all.length, facts, whatIfs: new Set(all.flatMap(e => (e.whatIf ? [...e.whatIf.when, ...e.whatIf.unless, ...(e.whatIf.more ?? []).flatMap(x => x[0])] : []))) };
+}
+
+/** How many combinations of what-ifs are kept ready. */
+const VIEWS_KEPT = 4;
+
+/**
+ * The index with these what-ifs on: the pages of canon they rule out are not found any more, their own are.
+ * @param {ReturnType<typeof buildWorldIndex>} index
+ * @param {Set<string>} on
+ */
+export function worldView(index, on) {
+    const active = [...(on ?? [])].filter(id => index?.whatIfs?.has(id)).sort();
+    if (!active.length) return index;
+    const key = active.join('+');
+    index.views ??= new Map();
+    if (!index.views.has(key)) {
+        if (index.views.size >= VIEWS_KEPT) index.views.clear();
+        index.views.set(key, buildWorldIndex(index.facts, new Set(active)));
+    }
+    return index.views.get(key);
 }
 
 /**
@@ -520,7 +546,7 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     if (extra.places && state.location) {
         const covered = new Set();
         for (const [term, where] of seen) if (where.location) for (const t of tokenize(term)) covered.add(t);
-        const found = matchLocation(extra.places, state.location, eraIdx, new Set(scored.keys()), covered).find(x => inPlay(index.byUid.get(x.uid)));
+        const found = matchLocation(extra.places, state.location, eraIdx, new Set(scored.keys()), covered).find(x => allowed(index.byUid.get(x.uid).whatIf, state.whatIfs ?? new Map()) && inPlay(index.byUid.get(x.uid)));
         if (found) scored.set(found.uid, { entry: index.byUid.get(found.uid), score: 3.5, term: found.words.join(' '), reason: 'described by the HUD location' });
     }
 
