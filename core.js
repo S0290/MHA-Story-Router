@@ -337,7 +337,7 @@ export function parseSceneChoice(rest) {
     if (!m) return null;
     // The value ends at a comma or at "Cast:" when the bot left the semicolon out.
     const raw = m[1].split(/\bCast\s*:/i)[0].split(',')[0].trim();
-    const code = /(\d{1,2})\s*[.:·]\s*(\d{1,2})(?!\d)/.exec(raw);
+    const code = /(\d{1,3})\s*[.:·]\s*(\d{1,2})(?!\d)/.exec(raw);
     if (code) return { raw, code: `${pad2(code[1])}.${pad2(code[2])}`, none: false };
     return { raw, code: null, none: /^(?:none|no|null|n\/?a|original|free\s*play|off[- ]?canon|[-—]*)$/i.test(raw) };
 }
@@ -347,8 +347,11 @@ export function parseSceneChoice(rest) {
  * can be played or left out, and have no place in the order of the period. One comes up when the player asks for it or
  * the story reaches its place; from its first scene its own scenes follow, and after the last one the story goes on
  * where it had left off.
+ * From `SHARED_FROM` up the number is the same in the whole book, and the side story can be played in several periods: a
+ * Team-Up Mission has no fixed day. It is offered at its place in one of them, and in the others when asked for.
  */
 export const SIDE_FROM = 90;
+export const SHARED_FROM = 100;
 const isSide = doc => doc.chapter >= SIDE_FROM;
 
 /**
@@ -357,17 +360,19 @@ const isSide = doc => doc.chapter >= SIDE_FROM;
  * says nothing about how far the period has got: it is the latest scene, never the furthest.
  * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
  * @param {string|null} era The current era
- * @returns {{chapter: number, code: string|null, named: number, furthest: string|null, played: string[], latest: string|null, originals: number, streak: number}|null}
+ * @returns {{chapter: number, code: string|null, named: number, furthest: string|null, played: string[], latest: string|null, originals: number, streak: number, shared: number[]}|null}
  *   `furthest` is the code named in this era that lies furthest on in the book, `played` every code named in
  *   it in the order they were first named, `latest` the one named most recently, `originals` how many replies
  *   in this era answered the menu with no scene of the book, `streak` how many replies in a row up to the
- *   newest did so, whatever their era. null when no routing comment in
+ *   newest did so, whatever their era, `shared` the side stories without a fixed period that have been begun in any
+ *   era. null when no routing comment in
  *   the chat has a Scene field, which means the bot is not using the scene menu and nothing can be said about
  *   progress
  */
 export function readProgress(messages, era) {
     let chapter = 0, code = null, named = 0, usesMenu = false, furthest = null, furthestAt = -1, latest = null, originals = 0, streak = 0;
     const played = [];
+    const shared = new Set();
     for (const m of messages ?? []) {
         if (!m || m.is_user) continue;
         const mes = String(m.mes ?? '');
@@ -378,6 +383,7 @@ export function readProgress(messages, era) {
         usesMenu = true;
         // How many replies in a row, up to the newest and whatever their era, named no scene of the book.
         streak = choice.code ? 0 : streak + 1;
+        if (choice.code && Number(choice.code.split('.')[0]) >= SHARED_FROM) shared.add(Number(choice.code.split('.')[0]));
         if (normalizeEra(current[1]) !== era) continue;
         // A reply in this era that answered the menu with no scene of the book: Scene=none.
         if (!choice.code) {
@@ -398,7 +404,7 @@ export function readProgress(messages, era) {
             code = choice.code;
         }
     }
-    return usesMenu ? { chapter, code, named, furthest, played, latest, originals, streak } : null;
+    return usesMenu ? { chapter, code, named, furthest, played, latest, originals, streak, shared: [...shared] } : null;
 }
 
 /** How many changes are kept in front of the bot, and how long one may be. */
@@ -1256,6 +1262,9 @@ export function buildIndex(entries) {
             // What a player says who wants that side story by name ("Isami Academy"), and what may point to it ("zombie").
             asks: Array.isArray(dossier.asks) ? dossier.asks : [],
             hints: Array.isArray(dossier.hints) ? dossier.hints : [],
+            // What asks for any side story of its kind ("Team-Up Mission"), and the other periods it can be played in.
+            kin: Array.isArray(dossier.kin) ? dossier.kin : [],
+            also: Array.isArray(dossier.also) ? dossier.also : [],
             title,
             chapterTitle: dossier.title ?? '',
             chars: String(e.content ?? '').length,
@@ -1305,6 +1314,11 @@ export function buildIndex(entries) {
             if (doc.kind === 'overview' && !eraIndex.overview) eraIndex.overview = doc;
             else eraIndex.docs.push(doc);
         }
+    }
+    // A side story without a fixed period stands in each of its periods. Away from home it has no place of its own.
+    for (const doc of docs.values()) {
+        if (doc.chapter < SHARED_FROM) continue;
+        for (const era of doc.also) if (era !== doc.era) eras.get(era)?.docs.push({ ...doc, era, after: null, until: null, visiting: true });
     }
 
     // Names of people, places, Quirks and organisations: written with a capital in mid-sentence nearly every time.
@@ -1641,24 +1655,32 @@ function sideStand(eraIndex, doc, progress) {
 
 /** How many scenes past the place a side story belongs to it is still offered without being asked for. */
 const SIDE_NEAR = 2;
+/** How many are offered to a player who asks for a kind of them ("Is there a Team-Up Mission for us?"). */
+const SIDE_KIN = 3;
 /**
  * The side stories to offer: those the player's message asks for, and those whose place in the period the story has
- * just reached. One that has been begun in this chat is not offered again.
+ * just reached. One that has been begun in this chat is not offered again. While one is being played no other is
+ * offered; after its last scene one can be asked for.
  * @param {object|null} from The scene the story stands at, none in a story that has named none
  * @returns {{doc: object, asked: boolean, byName: boolean}[]}
  */
 function sidesOnOffer(eraIndex, from, progress, text) {
-    if (from && isSide(from)) return [];
-    const begun = new Set((progress?.played ?? []).map(code => Number(code.slice(0, 2))));
+    if (from && isSide(from) && eraIndex.sides.some(d => d.chapter === from.chapter && d.position > from.position)) return [];
+    const begun = new Set([...(progress?.played ?? []).map(code => Number(code.split('.')[0])), ...(progress?.shared ?? [])]);
     const at = from ? eraIndex.ordered.indexOf(from) : -1;
-    const offer = [];
+    const offer = [], kin = [];
     for (const doc of eraIndex.sides) {
         if (doc.position !== 1 || begun.has(doc.chapter)) continue;
         const byName = saysAny(text, doc.asks).length > 0;
-        const asked = byName || saysAny(text, doc.hints).length > 0;
-        const place = doc.after ? eraIndex.ordered.indexOf(eraIndex.byCode.get(doc.after)) : 0;
-        if (asked || (at >= 0 && place >= 0 && at >= place && at - place < (doc.until ? 1 : SIDE_NEAR))) offer.push({ doc, asked, byName });
+        const asked = byName || (!doc.visiting && saysAny(text, doc.hints).length > 0);
+        const place = doc.visiting ? -1 : doc.after ? eraIndex.ordered.indexOf(eraIndex.byCode.get(doc.after)) : 0;
+        const near = at >= 0 && place >= 0 && at >= place && at - place < (doc.until ? 1 : SIDE_NEAR);
+        const anyOfThem = saysAny(text, doc.kin).length > 0;
+        if (asked || near) offer.push({ doc, asked: asked || anyOfThem, meant: asked, byName });
+        else if (anyOfThem) kin.push({ doc, asked: true, meant: false, byName });
     }
+    // Those at home in this period first. Who names one mission means that one, whatever else is on offer.
+    if (!offer.some(x => x.meant)) offer.push(...kin.sort((a, b) => !!a.doc.visiting - !!b.doc.visiting).slice(0, Math.max(0, SIDE_KIN - offer.length)));
     return offer.sort((a, b) => b.asked - a.asked);
 }
 

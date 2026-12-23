@@ -120,7 +120,8 @@ export function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhe
             return;
         }
         // A scene from the event's aftermath: it is over.
-        if (started && r.code && arc.ends.some(x => x.chapter === Number(r.code.slice(0, 2)) && Number(r.code.slice(3)) >= x.from)) {
+        const [chapter, scene] = (r.code ?? '').split('.').map(Number);
+        if (started && r.code && arc.ends.some(x => x.chapter === chapter && scene >= x.from)) {
             ended = true;
             return;
         }

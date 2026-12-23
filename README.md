@@ -350,6 +350,20 @@ can carry `after` (the code of the scene it comes after), `asks` (words that nam
 point to it). Since 1.30.1 also `until`: the last scene of the period that the side story tells itself, so that the
 menu goes on after that one and nothing is played twice (All Might Rising tells the night Nana Shimura dies).
 
+**Side stories without a fixed period** (since 1.31.0). A Team-Up Mission can come on any day between the summer All
+Might retires and the war. Such a side story has a number from 100 up (`Scene=106.02`), which is the same in the whole
+book, and its first scene names a home period and the others it fits in:
+
+- At home it is offered at its place, like any side story. In its other periods it comes up only when the player names
+  it ("Gantetsu", "Takoba Aquarium").
+- "Is there a Team-Up Mission for us?" brings up to three that have not been played, those at home in the period first.
+- One that has been begun is not offered again, in whatever period the story is by then. After its last scene the
+  next one can be asked for at once.
+
+In the entry: `also` (the other periods, on every scene of the side story) and `kin` (on the first scene, the words that
+ask for any of its kind). A story book with numbers from 100 up needs 1.31.0: an older version reads `106.02` as
+chapter 6.
+
 ### The years long before the story
 
 All For One's childhood, the Shimura house, Toya's years at home: the main story shows them as flashbacks, late in
