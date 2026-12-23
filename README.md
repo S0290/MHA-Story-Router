@@ -98,6 +98,25 @@ window open, or reloading the others, does.
 
 **Remove.** Extensions → Manage extensions → delete it, or delete the folder.
 
+## Commands
+
+Type them into the message box like a message and press Enter. SillyTavern does not show a command's answer by itself:
+put ` | /echo` behind it to see it, for example `/mha-story | /echo`.
+
+| Command | What it does |
+|---|---|
+| `/mha-story` | Tells what is active right now: the period, the scenes, the people with their states, the places and Quirks. |
+| `/mha-fact Twice is alive.` | Adds a fact of your story that differs from canon. The bot gets your facts with every reply. |
+| `/mha-fact` | Lists your facts. `/mha-fact remove 2` takes the second one out, `/mha-fact clear` all of them. |
+| `/mha-changed` | Lists whom you play and what your story has changed about people, as the bot has noted it. `/mha-changed remove 2` strikes the second one out, `/mha-changed restore` brings back all that were struck out. |
+| `/mha-changed remove me` | Has the bot say again whom you play. |
+| `/mha-dossier Mirko` | Sends a person's whole history with your next message, later events included. `/mha-dossier clear` takes it back. |
+| `/mha-pin Hawks offers Jin a way out` | Keeps one scene loaded in this chat. Part of its title is enough. `/mha-unpin` lets go of all pinned scenes. |
+| `/mha-era MHA-09` | Fixes the period for this chat. `/mha-era auto` goes back to reading it from the HUD. |
+
+Facts, changes, pins and the period belong to the chat and can be set in the panel too (Extensions → MHA - Helper Bot
+Extension). A side story needs no command: ask for it in your message (see [Side stories](#side-stories)).
+
 ## How a scene is chosen
 
 A scene is used when the people or places it is about are present in the conversation and enough of its
@@ -1147,20 +1166,6 @@ the bot to announce with an `MHA_BRANCHES` comment).
 
 "Last scan" shows the era that was detected, each entry that is active and why, the closest scenes that were not
 picked, and who was treated as present.
-
-## Commands
-
-- `/mha-story` — what is active right now
-- `/mha-pin <part of a scene title>` — keep one scene active in this chat
-- `/mha-unpin` — remove all pins
-- `/mha-era <code>` or `/mha-era auto` — fix the era for this chat, or read it from the HUD again
-- `/mha-dossier <name>` — send that person's dossier (their whole history) with your next message;
-  `/mha-dossier clear` takes it back
-- `/mha-fact <fact>` — add a fact of this story that differs from canon, sent with every reply; `/mha-fact`
-  alone lists them, `/mha-fact remove 2` takes one out, `/mha-fact clear` empties the list
-- `/mha-changed` — what your story has changed about people, as the bot has noted it; `/mha-changed remove 2` strikes
-  one out, `/mha-changed remove me` has the bot say again whom you play, `/mha-changed restore` brings back all that were
-  struck out
 
 ## Slim lorebooks (optional)
 
