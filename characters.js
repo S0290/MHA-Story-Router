@@ -14,7 +14,7 @@
  * Pure logic, no SillyTavern or DOM dependencies.
  */
 
-import { isPastPeriod } from './core.js';
+import { isPastPeriod, plainLetters } from './core.js';
 import { hasPeriod, hideLaterLines, periodNumber } from './world.js';
 
 export const CHARACTER_DEFAULTS = Object.freeze({
@@ -72,7 +72,7 @@ export const CHARACTER_DEFAULTS = Object.freeze({
     mannerWhenThin: true,
 });
 
-const norm = name => String(name ?? '').toLowerCase().replace(/[.’'`]/g, '').replace(/\s+/g, ' ').trim();
+const norm = name => plainLetters(name).toLowerCase().replace(/[.’'`]/g, '').replace(/\s+/g, ' ').trim();
 const escapeRegex = s => s.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
 /** Lower-cased, punctuation-free form of a name, used wherever two spellings have to be compared. */
 export const normalizeName = norm;
@@ -108,6 +108,13 @@ const STATE_FROM = Object.freeze({
     ST23KN: 23, S23: 24,
 });
 
+/** Names no story uses as a word: found shouted ("BAKUGO!") and in small letters ("hey deku") as well. */
+const NEVER_A_WORD = /(?<![A-Za-z@#_-])(?:deku|kacchan|izuku|midoriya|bakugou?|katsuki|todoroki|shou?to|ocha[ck]o|uraraka|iida|tenya|aizawa|eraserhead|toshinori|kirishima|eijirou?|kaminari|denki|jirou?|kyou?ka|yaoyorozu|tsuyu|asui|tokoyami|fumikage|mineta|ashido|hagakure|ojiro|aoyama|shinsou?|monoma|tetsutetsu|mirio|togata|amajiki|nejire|himiko|shigaraki|tomura|dabi|kurogiri|gigantomachia|chisaki|nighteye|hatsume|mirko|natsuo|fuyumi)(?![A-Za-z_])/gi;
+
+/** Names whose long vowel is often written out. */
+const WRITTEN_OUT = Object.freeze({ Shoto: 'Shouto', Kyoka: 'Kyouka', Kota: 'Kouta', Koji: 'Kouji', Koda: 'Kouda', Rikido: 'Rikidou', Sato: 'Satou', Koichi: 'Kouichi', Hado: 'Hadou', Shoda: 'Shouda', Juzo: 'Juuzou', Yosetsu: 'Yousetsu' });
+const LONG_VOWELS = new RegExp(`\\b(?:${Object.keys(WRITTEN_OUT).join('|')})\\b`, 'g');
+
 /** Ordinary words that also appear as a name or alias; never treated as a mention on their own. */
 const NOT_A_MENTION = new Set(['all', 'one', 'the', 'man', 'kid', 'boy', 'girl', 'big', 'sis', 'second', 'third', 'first',
     'doctor', 'native', 'manual', 'gentle', 'father', 'mother', 'chief', 'principal', 'leader', 'boss', 'master', 'king', 'child',
@@ -125,9 +132,91 @@ const ALSO_A_WORD = new Set(['curious']);
  * prosthetic legs", the villain The Gifted against "the gifted students", the hero Blackbelt against "a blackbelt in
  * judo". A longer name holding one is read as usual ("high-end Nomu" is High-End Nomu).
  */
-const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends', 'the gifted', 'the realist', 'blackbelt', 'omochi', 'robbery gang', 'looter villain', 'trash villain']);
+const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends', 'the gifted', 'the realist', 'blackbelt', 'omochi', 'robbery gang', 'looter villain', 'trash villain', 'lunch rush', 'water hose', 'the fly', 'earphone jack', 'loud cloud']);
+/**
+ * "We all might die" and "all might be lost" against a player who writes "i ask all might" in small letters. A plain verb
+ * follows the word; what follows a man is anything else: "is that all might?", "i heard that all might teaches here".
+ */
+const NOT_ALL_MIGHT = (text, at, end) => /^[Aa]ll might$/.test(text.slice(at, end)) && !AFTER_A_MAN.test(text.slice(end, end + 32))
+    && (/\b(?:we|you|they|it|us|them|that|this|these|those)\s+$/i.test(text.slice(Math.max(0, at - 8), at)) || /^\s+(?:be|have|not|never|still|just|yet|seem|as well|come|go|end|die)\b/.test(text.slice(end, end + 12)));
+const AFTER_A_MAN = /^(?!\s+[a-z])|^\s+(?:(?:not|never|still|just|yet|also|only|really|already)\s+)?(?:as(?!\s+well\b)|is|isnt|was|wasnt|has|had|does|did|can|cant|will|would|could|should|must|and|or|but|when|while|who|here|there|in|on|at|to|with|for|from|by|about|said|told|came|went|sent|took|gave|made|got|left|saw|knew|taught|chose|(?!(?:need|feed|bleed|speed|succeed|proceed|exceed|breed|heed|shed|shred|embed|bring|sing|cling|swing|sting|fling|ring|spring|sling|wring|focus|perhaps|sometimes|always)\b)[a-z]+(?:[^\Ws]s|ed|ing))\b/;
 const opensSentence = (text, at) => /(?:^|[.!?:;"“”`*(\n—–]|\.\.\.)\s*$/.test(text.slice(Math.max(0, at - 6), at));
 const goesOnAsAWord = (text, end) => /^(?:[,.!?;:~-]|\s+and\b)/.test(text.slice(end, end + 5));
+/** What makes a verb of a name at the start of a sentence: "Snatch it", "Compress those files". */
+const AS_A_VERB = /^\s+(?:the|an?|your|my|our|his|her|their|its|those|these|that|this|it|them)\b/;
+/**
+ * What makes a number of "Nine lieutenants" and "Thirteen years". Nothing that is also something a person does: Thirteen
+ * "paces", "calls", "steps", "points" and "guards", and in a story told in the past "hurried students to the exit".
+ */
+const COUNTED = /^\s+(?:of(?!\s+(?:all\s+people|course)\b)|dead(?!\?)|missing|(?:wounded|injured)(?!\s+(?:(?:his|her|the|my|your|our|me|him|them|himself|herself)\b|[A-Z]))|more|times|percent|hundred|thousand|million|o['’]clock|(?:(?:[a-z]+(?:y|ive)|armed|masked|hooded|injured|wounded|exhausted|frightened|terrified|uniformed|missing|more|other)\s+)?(?:seconds|minutes|hours|days|nights|weeks|months|years|decades|floors|stories|feet|meters|metres|miles|yards|kilometers|kilometres|people|men|women|students|children|kids|heroes|villains|lieutenants|robberies|bodies|chairs(?!\s+(?:the|a|an|this)\b)|teams(?!\s+up\b)|others))\b/;
+/** What stands before a number: "Number Nine", "Room Thirteen". In small letters it is a place: "in that room Thirteen waits". */
+const A_LABEL = /\b(?:[Nn]umber|Room|Floor|Level|Chapter|Episode|Grade|Gate|Table|Unit|Page|Case|Ward|Sector|Act|Part)\s+$/;
+/** What a clock, a list or a sum makes of "Nine" even where he may well be in the scene: "Nine on the dot", "Nine, ten". */
+const A_NUMBER = /^(?:-(?:thirty|fifteen|forty|fifty|ten|to|out)\b|[,.]*\s*(?:ten|eleven|eight|seven)\b|\s+(?:on the dot|out of|to (?:one|ten|five)|or (?:ten|so)|and a half|in the (?:morning|evening)|at night|[ap]\.?m\b|thirty|fifteen|forty|fifty|twenty|far|empty|full|long|whole|straight|separate|different)\b)/i;
+/**
+ * What goes on as only a person does: "Nine's voice", "Nine raises his hand", "**Nine** (Nabu Island)", "Nine: ", "Nine,
+ * stop!", "Nine orders Slice to follow". A number is followed by things, so a verb counts when it has an object that no
+ * counted thing would have ("Nine steps to the door" does not), or when it is one that is not also a thing.
+ */
+const NOT_A_VERB = String.raw`(?:steps|blocks|rows|rings|rounds|shots|hits|paces|places|points|turns|floors|stories|miles|metres|meters|feet|yards|inches|hours|minutes|seconds|days|weeks|months|years|times|others|men|kids|students|heroes|villains|people|frames|seats|stitches)\b`;
+const NEXT_NUMBER = '(?:One|Two|Three|Four|Five|Six|Seven|Eight|Ten|Eleven|Twelve)';
+const AS_A_PERSON = new RegExp(String.raw`^(?:['’](?:s|ll|d)\b|\*\*|!|:|\.[A-Z][a-z]+:|-(?:san|sama|sensei|kun|chan|dono)\b|,\s+(?:(?:stop|wait|no|don['’]?t|please|you|let|his|the|are|what|why|where|how|who|we|can|do|did|is|have|come|run|look|listen|thank|behind|get|give|put|leave|help|hold|wake|it['’]s\s+(?:over|me|you|us|him|time))\b|I(?:['’]m|['’]ll|['’]ve)?\s+(?!(?:think|guess|believe|count|counted|suppose|said|say|reckon|mean|bet|make|see|saw|had|have)\b)[a-z]|(?!${NEXT_NUMBER}\b)[A-Z][a-z])|\s+(?:and\s+(?:his\b|(?!${NEXT_NUMBER}\b)[A-Z][a-z])|(?:is|was|has|had|will|would|can|could|does|did|must|should|may|might|never|himself|says|said|asks|asked|took|told|killed|went|came|stood|spoke|saw|knew|made|gave|held|threw|caught|struck)\b|(?:do(?:es)?|did|is|was|has|had|wo|ca|could|would|must)n['’]t\b|(?:still|already|also|then|just|only|slowly|finally|simply)\s+(?:is|was|has|had|(?!${NOT_A_VERB})[a-z]+s)\b|turns\s+(?:to\s+(?:me|you|us|him|her|them|face)|towards?|around|away)\b|(?:steps|points)\s+(?:towards?|forward|aside|at)\b|(?:grins|smirks|smiles|laughs|nods|stares|glares|looks|walks|wants|knows|sees|hears|feels|takes|tilts|raises|lowers|lifts|holds|grabs|speaks|answers|replies|whispers|growls|snarls|frowns|sighs|pauses|appears|vanishes|disappears|throws|hovers|coughs|staggers|stumbles|kneels|watches|ignores|refuses|remembers|notices|reaches|crushes|summons|catches|opens|closes|clenches|narrows|studies|considers|continues|begins|tries|keeps|lets|gets|goes|comes|brings|gives|tells|makes|approaches|advances|retreats|lunges|roars|exhales|inhales|blinks|shrugs|chuckles|scoffs|leans|sneers|rises|bleeds|collapses|dies|sleeps|breathes|smiled|smirked|grinned|laughed|nodded|stared|glared|looked|turned|walked|stepped|leaned|sighed|coughed|screamed|shouted|roared|whispered|replied|answered|paused|frowned|growled|snarled|staggered|stumbled|knelt|appeared|vanished|disappeared|collapsed|waited|sat|rose|ran|flew|froze|began|wanted|thought|felt|heard|grabbed|kept|got|sent|brought|led|attacked)\b|(?:stands|sits|waits|lies|lands|moves|falls|flies)\s+(?:in\s+(?:the|his|a|my|front)|at|on|by|to|from|silent|before|behind|beside|between|above|over|under|near|there|here|still|alone|motionless|unconscious|dead|for|toward|towards)\b|(?:screams|shouts|yells)\s+(?:at\s+(?:me|you|us|him|her|them|the|[A-Z][a-z])|for|his|her|my|in\s+(?:pain|rage|agony|fury))\b|steps\s+(?:closer|out|in(?!\s+(?:all|total)\b)|inside|onto|off|over|up|through|between)\b(?!,)|(?:left|found|read|hit|cut|put|let|lost|met|fought|beat|broke|tore|drew|shook|set)\s+(?:the|his|her|him|himself|me|you|us|them|it|its|my|your|our|their|[A-Z][a-z])\b|(?!${NOT_A_VERB})[a-z]+(?:s|ed)\s+(?:(?:the|his|her|him|himself|me|you|us|them|it|its|my|your|our|their|forward|towards?|down|up|back|away|into)\b|an?\s+(?!(?:day|week|month|year|night|piece|side|head|time|minute|second|hour|person|row)\b)|to\s+(?:me|you|us|him|her|them|face)\b|(?!${NEXT_NUMBER}\b)[A-Z][a-z])))`);
+/**
+ * More names that are ordinary words, each with what gives the word away: "start" where the name opens a sentence and
+ * so would have its capital anyway, "any" everywhere, "before" what stands in front of it. For "Nine" the word is the
+ * usual reading there, and a person has to show; "here" is the rule while he is in the story, where it is the other way
+ * round. What the scene has in its Cast line is not read this way: there a name is a name.
+ */
+const WORD_CLUES = new Map([
+    ['nine', { start: text => !AS_A_PERSON.test(text), here: text => COUNTED.test(text) || A_NUMBER.test(text), counted: true, before: A_LABEL }],
+    ['thirteen', { start: COUNTED, before: A_LABEL }],
+    ['twice', { start: /^\s+(?:the|an?|as|this|that|more|before|daily|per|each|every|in a row|my|your|his|her|its|our|their|I|he|she|we|they|you)\b/ }],
+    ['wash', { start: /^\s+(?:the|an?|your|my|our|his|her|their|its|those|these|that|this|it|them|up|down|off|out|away)\b/ }],
+    ['snatch', { start: AS_A_VERB }],
+    ['compress', { start: AS_A_VERB }],
+    ['overhaul', { start: AS_A_VERB }],
+    // Raised, lowered and pulled are what is done to a hood, and in the past tense what the Nomu does: "Hood raised one arm".
+    ['hood', { start: /^\s+(?:(?:up|down|off)(?!\s+(?:ahead|there|here|above|on)\b)|over(?=\s+(?:his|her|my|your|their|its)\b)|low(?!\s+(?:over|above)\s+the)|shadowing|hiding|(?:drawn|pulled|raised|lowered)(?=\s*(?:[^\w\s]|$)|\s+(?:up|low|tight|over|close|forward|against|around|and|so|as)\b|\s+(?:down|back)(?=\s*(?:[^\w\s]|$)|\s+(?:over|to|from|and|so|low)\b)|\s+half(?:way)?\b|\s+to\s+(?:hide|cover|shield|show|reveal)\b|\s+from\s+(?:his|her|my|their|the)\s+(?:head|face|eyes|hair)\b))\b/ }],
+    ['ending', { start: /^(?:\s*\/|\s+(?:(?:with|in|on)(?!\s+(?:the|his|front|top)\b|\s+[A-Z])|of|the|an?|my|your|his|her|our|their|its|it|this|that|these|those)\b)/ }],
+    ['crust', { start: /^\s+of\b/ }],
+    ['slice', { any: /^\s+of\b/, start: AS_A_VERB }],
+    ['creature', { any: /^\s+Rejection\b/i }],
+    // One of a kind only: Midnight "trains the class" and "snacks", Pinky "swears" and "promises".
+    ['pinky', { any: /^\s+fingers?\b/i, thing: /^\s+(?:swear|promise|toe)\b/i }],
+    ['midnight', { any: /^\s+(?:blue|oil|sun)\b/, thing: /^\s+(?:black|snack|train)\b/ }],
+    ['mustard', { any: /^\s+(?:yellow|seeds?|sauce)\b/ }],
+    ['star', { any: /^\s+Wars\b/i }],
+    ['bomber', { any: /^\s+jackets?\b/i }],
+]);
+/**
+ * "Bomber-Jacket", "Thirteen-year-old" and "Midnight-blue" are words. Everything else behind a hyphen leaves the name a
+ * name: "Midnight-sensei", "Overhaul-dono", "the Twice-Compress team", "Twice-look out!".
+ */
+const IN_A_COMPOUND = /^-(?:year|month|week|day|hour|minute|second|foot|inch|meter|metre|mile|story|storey|floor|page|man|person|point|time|tailed|sided|fold|hundred|thirty|fifteen|to|old|jacket|blue|black|dark|yellow|colou?red|shaped|sized|made|like|less|level|form|style|weekly|daily|told|baked|over|up|down|out|swear|promise|spangled|crossed|lit|studded|struck)s?\b/i;
+function isOnlyAWord(key, text, at, end, here) {
+    const clue = WORD_CLUES.get(key);
+    if (!clue) return false;
+    const after = text.slice(end, end + 48);
+    const before = text.slice(Math.max(0, at - 12), at);
+    const says = test => (typeof test === 'function' ? test(after) : !!test?.test(after));
+    if (IN_A_COMPOUND.test(after) || says(clue.any) || clue.before?.test(before)) return true;
+    // "The Midnight train" and "Pinky promise?", but "I watch Midnight train the girls" and "I made Pinky promise".
+    if (says(clue.thing) && (!/[a-z]\s+$/.test(before) || /(?:^|\s)(?:an?|the|my|your|our|his|her|this|that|we|to)\s+$/i.test(before))) return true;
+    // Behind a word in small letters the capital already says that it is the name: "I hate Nine more than anyone".
+    if (clue.counted && COUNTED.test(after) && !/[a-z,]\s+$/.test(before)) return true;
+    // Set off in the middle of a sentence it is a name: 'the man they call "Nine"', "the villain (Nine)".
+    const setOff = /[a-z]\s+(?:["“”*(]|[—–]\s*)$/.test(before) && /^(?:["“”*)]|\s*[—–])/.test(after);
+    return opensSentence(text, at) && says((here || setOff) && clue.here ? clue.here : clue.start);
+}
+/**
+ * A name someone stumbles over: "Sho... to..." is Shoto, not Sho. "Sho—to the left!" and "Dai... go!" are not, so "to"
+ * counts only where the voice breaks off again or the line ends, and "go" never.
+ */
+const STUMBLE = /^(?:\.{2,4}|…|—|-)\s*(?!(?:go|servant|i|u)\b)([a-z]{1,8})(?=\s*(?:\.{2,}|…|-(?![a-z])|—|["”*!?]|$))/;
+
+/** The film Nine is the villain of, and those who are only ever in a story together with him. */
+const NINES_FILM = 'MHA-FILM-02';
+const NINES_PEOPLE = /\b(?:Nabu Island|Chimera|Mahoro|Katsuma)\b/;
 
 /** Where a film sits in the main story, as in the world book. */
 const FILM_PERIOD = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 15, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
@@ -269,6 +358,13 @@ export function buildCharacterIndex(facts, options = {}) {
         else e.usable = e.def | e.expl | (e.prim === everyEra && (e.def | e.expl) !== 0n ? 0n : e.prim);
     }
 
+    // The book has "Kyouka Jirou", "Bakugou" and "Eijirou", but not "Shouto" or "Kyouka" alone. Never where it is somebody else's name.
+    const taken = new Set(entries.flatMap(e => e.names.map(norm)));
+    for (const e of entries) {
+        const more = e.names.map(n => plainLetters(n).replace(LONG_VOWELS, w => WRITTEN_OUT[w])).filter((n, i) => n !== plainLetters(e.names[i]) && !taken.has(norm(n)));
+        if (more.length) e.names = [...e.names, ...more];
+    }
+
     const byName = new Map();
     const byUid = new Map();
     const routable = new Set();
@@ -282,7 +378,8 @@ export function buildCharacterIndex(facts, options = {}) {
             const key = norm(n);
             if (!key) continue;
             if (!byName.has(key)) byName.set(key, []);
-            byName.get(key).push(e);
+            // Two spellings of one name ("Kotaro", "Kōtarō") are one name.
+            if (byName.get(key).at(-1) !== e) byName.get(key).push(e);
         }
     }
 
@@ -294,10 +391,14 @@ export function buildCharacterIndex(facts, options = {}) {
         // "O'Clock II" may stand in the book with either apostrophe; the text is read with the plain one. Not where it
         // makes a possessive: "Rock Lock’s son" in the text goes on finding Rock Lock.
         const written = byName.get(key)[0].names.find(n => norm(n) === key) ?? key;
-        const sample = /[’‘]s /.test(written) ? written : written.replace(/[’‘]/g, "'");
+        const sample = plainLetters(/[’‘]s /.test(written) ? written : written.replace(/[’‘]/g, "'"));
         if (!/^[\x20-\x7e]+$/.test(sample)) continue;
-        if (sample.includes(' ') || sample.includes('-')) multi.push(sample);
-        else if (sample.length >= 3 && !NOT_A_MENTION.has(key) && /^[A-Z]/.test(sample)) single.push(sample);
+        // "Mt Lady", "Burnin" and "Ms Joke" too: norm drops the dot and the apostrophe. As spellings of their own, since an
+        // optional sign in the pattern makes the search ten times slower.
+        for (const s of new Set([sample, sample.replace(/[.'](?!s )/g, '')])) {
+            if (s.includes(' ') || s.includes('-')) multi.push(s);
+            else if (s.length >= 3 && !NOT_A_MENTION.has(key) && /^[A-Z]/.test(s)) single.push(s);
+        }
     }
     const byLength = (a, b) => b.length - a.length;
     const mentionMulti = multi.length ? new RegExp(`(?<![A-Za-z])(?:${multi.sort(byLength).map(escapeRegex).join('|')})(?![A-Za-z])`, 'gi') : null;
@@ -377,7 +478,7 @@ export function buildCharacterIndex(facts, options = {}) {
     // else answers to in the rest of the book is taken over only where the entry says so: "Jiro" is Kyoka Jiro, and
     // in Vigilantes, where she is a small child nobody meets, Jiro Hotta.
     const local = entries.filter(e => e.knownAs?.length && routable.has(e.uid));
-    const plain = n => String(n).replace(/[’‘]/g, "'");
+    const plain = n => plainLetters(n).replace(/[’‘]/g, "'");
     const everyName = local.length ? [...new Set([...entries.flatMap(e => e.names), ...local.flatMap(e => e.knownAs.flatMap(k => k.names))].map(plain))] : [];
     const localNames = local.flatMap(e => e.knownAs.flatMap(k => [...new Set(k.names.map(plain))].filter(n => k.instead || !byName.has(norm(n))).map(n => {
         // "Anna Scervino" is not "Anna Scervino Scervino", and "Haimawari" in "Mrs. Haimawari" is not Koichi: where a
@@ -526,8 +627,13 @@ export function findDossierRequests(index, text) {
  * A short name that stands inside another person's longer name is not that short name's owner: "Re-Destro" is
  * not also Destro, "Enji Todoroki" is not also Shoto ("Todoroki"), "Tensei Iida" is not also Tenya. Inside a
  * longer name of the same person it still counts ("Toya" in "Toya Todoroki", "Eri" in "Eri-chan").
+ * @param {object} index
+ * @param {string} text
+ * @param {Set<string>|true} [here] Who is known to be about, as normalised names; `true` for a text of the books. Only
+ *   for names that are otherwise read as a word at the start of a sentence (see WORD_CLUES).
  */
-export function findMentions(index, text) {
+export function findMentions(index, text, here = null) {
+    text = plainLetters(text);
     const found = [];
     const seen = new Set();
     const spans = [];
@@ -547,22 +653,44 @@ export function findMentions(index, text) {
         re.lastIndex = 0;
         let m;
         while ((m = re.exec(text)) !== null) {
-            const key = norm(m[0]);
+            let key = norm(m[0]);
             if (!index.byName.has(key)) continue;
             if (CAPITALS_ONLY.has(key) && !/^[A-Z]/.test(m[0].replace(/^the\s+/i, ''))) continue; // "The gifted students"
+            if (key === 'all might' && NOT_ALL_MIGHT(text, m.index, m.index + m[0].length)) continue;
             const end = m.index + m[0].length;
             if (long) spans.push({ from: m.index, to: end, key });
             else if (!index.insideToo && spans.some(s => m.index >= s.from && end <= s.to && !samePerson(key, s.key))) continue;
             if (!long && ALSO_A_WORD.has(key) && opensSentence(text, m.index) && goesOnAsAWord(text, end)) continue;
+            if (!long && isOnlyAWord(key, text, m.index, end, here === true || !!here?.has(key))) continue;
+            let name = m[0];
+            const rest = long ? null : STUMBLE.exec(text.slice(end, end + 16));
+            if (rest && index.byName.has(norm(name + rest[1]))) key = norm(name += rest[1]);
             if (!seen.has(key)) {
                 seen.add(key);
-                found.push({ name: m[0], at: m.index });
+                found.push({ name, at: m.index });
             }
         }
     };
     collect(index.mentionMulti, true);
     collect(index.mentionSingle, false);
+    if (here !== true) collect(NEVER_A_WORD, false);
     return found.sort((a, b) => a.at - b.at).map(x => x.name);
+}
+
+/** Full names and codenames no other story is likely to have, which the book knows in one order only. "Hero Killer", "Mr. Smith" and "The Fly" stay out on purpose. */
+const ONE_ORDER = ['Rody Soul', 'Roro Soul', 'Lala Soul', 'Eddie Soul', 'Flect Turn', 'Captain Celebrity', 'Christopher Skyline', 'Pamela Skyline', 'Samuel Abraham', 'Anna Scervino', 'Giulio Gandini', 'Valdo Gollini', 'Deborah Gollini', 'Bruno Gollini', 'Ugo Gollini', 'Hugo Gollini', 'Gil Gollini', 'Simon Gollini', 'Paulo Gollini', 'Kamile Gollini', 'Kamil Gollini', 'Camille Gollini', 'Dark Might', 'Ginji Kurau', 'Shinjiro Hohoemi', 'Rokuro Nomura', 'Willy Wanda', 'Hokuto Hario', 'Fukakai Hatena', 'Aorio Kuraishisu', 'Daikaku Miyagi', 'Meryl Hope', 'Futo Nagashira', 'Timothy Agpar', 'Emperor Yotsuura', 'Soga Kugizaki', 'Kotaba Honyakuji', 'Ichi Anrakuki', 'Takeshi Kuroiwa', 'Kamui Woods', 'Shinrin Kamui', 'Death Arms', 'Crimson Riot', 'Red Riot', 'Gentle Criminal', 'La Brava', 'Mr. Compress', 'Mister Compress', 'Miss Joke', 'Ms. Joke', 'Earphone Jack', 'Pop Step', 'Kesagiri Man'].map(norm);
+/**
+ * Whether a text has the full name of someone in the book, as a sign that a story is set in this world. The book knows
+ * people's names in both orders ("Itsuka Kendo", "Kendo Itsuka"); that leaves out what other stories have too, such as
+ * "Hero Killer", "Mr. Smith" and "The Fly".
+ */
+export function namesSomeone(index, text) {
+    if (!index?.byName) return false;
+    index.fullNames ??= new Set([...index.byName.keys()].filter(name => {
+        const words = name.split(' ');
+        return ONE_ORDER.includes(name) || (words.length === 2 && index.byName.has(`${words[1]} ${words[0]}`));
+    }));
+    return findMentions(index, text, true).some(name => index.fullNames.has(norm(name)) && (!ONE_ORDER.includes(norm(name)) || /^[A-Z]\S* [A-Z]/.test(name)));
 }
 
 /**
@@ -573,12 +701,12 @@ export function findMentions(index, text) {
  * case ("Midnight Spoils and Cold Scavengers", "Blueflame Wash in the East Wing") capitalises ordinary words, so
  * there only names of more than one word count.
  */
-export function findSceneLineMentions(index, line) {
+export function findSceneLineMentions(index, line, here = null) {
     const found = [];
     for (const part of String(line ?? '').split('|')) {
         const words = part.match(/[A-Za-z][A-Za-z'’-]{3,}/g) ?? [];
         const titleCase = words.length >= 3 && words.every(w => /^[A-Z]/.test(w));
-        for (const name of findMentions(index, part)) if (!titleCase || /[\s-]/.test(name)) found.push(name);
+        for (const name of findMentions(index, part, here)) if (!titleCase || /[\s-]/.test(name)) found.push(name);
     }
     return found;
 }
@@ -845,7 +973,7 @@ function paragraphInfo(index, own, paragraph) {
             break;
         }
     }
-    return { len: paragraph.length, period, names: [...new Set(findMentions(index, paragraph).map(norm))] };
+    return { len: paragraph.length, period, names: [...new Set(findMentions(index, paragraph, true).map(norm))] };
 }
 
 /**
@@ -921,7 +1049,7 @@ export function addRecordInfo(index, entries) {
         const rule = index.byUid.get(e.uid);
         if (!rule || rule.comment !== e.comment) continue;
         const text = String(e.content ?? '');
-        if (rule.kind !== 'r') named.set(e.uid, new Set(findMentions(index, text).map(norm)));
+        if (rule.kind !== 'r') named.set(e.uid, new Set(findMentions(index, text, true).map(norm)));
         const dated = e.extensions?.mha_router?.dated === true && hasPeriod(text);
         if (dated && rule.kind !== 'r') datedText.set(e.uid, text);
         // Portraits that open with the person's basic lines: what a card for someone only talked about is made of.
@@ -932,7 +1060,7 @@ export function addRecordInfo(index, entries) {
             if (info?.body) {
                 basic.set(e.uid, {
                     head: head.split('\n')[0].length,
-                    lines: info.body.split('\n').map(line => ({ len: line.trim().length, names: maybeIdentity.test(line) ? findMentions(index, line).map(norm).filter(n => identities.has(n)) : [] })),
+                    lines: info.body.split('\n').map(line => ({ len: line.trim().length, names: maybeIdentity.test(line) ? findMentions(index, line, true).map(norm).filter(n => identities.has(n)) : [] })),
                 });
             }
         }
@@ -1044,7 +1172,7 @@ export function cutRecord(index, text, cut) {
         if (cut.whole) {
             // As written, line by line: without the lines that name something still secret, and whole lines up
             // to the limit (at least the first).
-            const lines = s.body.split('\n').filter(line => !sealed.size || !findMentions(index, line).some(n => sealed.has(norm(n))));
+            const lines = s.body.split('\n').filter(line => !sealed.size || !findMentions(index, line, true).some(n => sealed.has(norm(n))));
             let body = '';
             for (const line of lines) {
                 if (cut.limit && body.trim() && body.length + line.length + 1 > cut.limit) break;
@@ -1143,8 +1271,8 @@ export function mergeChanges(index, notes) {
     return out;
 }
 
-/** The player's persona name as a name of the book: "Izuku..?", "“Ochaco”" and "Izuku - " are names people give personas. */
-const personaName = name => norm(String(name ?? '').replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\p{N}' .-]/gu, ' ').replace(/\s+/g, ' ').replace(/^[\s.'-]+|[\s.'-]+$/g, ''));
+/** The player's persona name as a name of the book: "Ochaco!", "“Ochaco”" and "Izuku - " are names people give personas. */
+const personaName = name => norm(plainLetters(name).replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\p{N}' .-]/gu, ' ').replace(/\s+/g, ' ').replace(/^[\s.'-]+|[\s.'-]+$/g, ''));
 const RE_OWN_CHARACTER = /^(?:an? |the player's |their |my )?(?:own|original|non-?canon|not (?:a |from )?canon|oc)\b/i;
 const RE_AS_CANON = /^(?:exactly |just |same )?(?:as (?:he |she |they )?(?:is |are |was )?(?:in )?canon|canon(?: version)?|no differences?|nothing(?: is)? different|unchanged|the same)\b[^a-z]*$/i;
 /**
@@ -1180,7 +1308,7 @@ export function whoIsPlayed(index, answers, persona, setup = '') {
     const mine = (answers ?? []).filter(a => !a.speaker || !persona?.name || a.speaker === persona.name).at(-1);
     if (mine) return { ...answered(mine), said: `${mine.name}|${mine.text}` };
     if (byPersona) return { kind: 'open', text: '', hold: String(persona?.text ?? '').trim().length >= PERSONA_MIN || setup.trim().length >= PERSONA_MIN * 2, ...person(byPersona, label(byPersona)) };
-    for (const source of [persona?.text, setup]) for (const m of String(source ?? '').matchAll(RE_PLAYS)) {
+    for (const source of [persona?.text, setup]) for (const m of plainLetters(source).matchAll(RE_PLAYS)) {
         const words = m[1].trim().split(/\s+/);
         for (let n = words.length; n > 0; n--) {
             const found = known(words.slice(0, n).join(' '));
@@ -1369,11 +1497,14 @@ export function selectCharacters(index, state, settings = {}) {
         }
     }
 
+    // Who is about already: in the Cast line, tracked by a code, or the villain of the film being played.
+    const about = new Set([...(state.cast ?? []), ...(state.assignments ?? []).flatMap(a => a.names)].map(norm));
+    if (state.era === NINES_FILM || NINES_PEOPLE.test(`${state.userText ?? ''}\n${state.botText ?? ''}`)) about.add('nine');
     for (const name of state.cast ?? []) addPerson(name, 'in the Cast line');
-    if (cfg.namedCountsAsPresent) for (const name of findMentions(index, state.userText ?? '')) addPerson(name, 'named in your message');
+    if (cfg.namedCountsAsPresent) for (const name of findMentions(index, state.userText ?? '', about)) addPerson(name, 'named in your message');
     // The bot keeps state codes for people it is tracking. A tracked person who also appears in its latest
     // reply is in the scene even when the Cast line (kept short by the card) leaves them out.
-    const inLatestReply = new Set(findMentions(index, state.botText ?? '').map(norm));
+    const inLatestReply = new Set(findMentions(index, state.botText ?? '', about).map(norm));
     for (const a of state.assignments ?? []) {
         const aliases = new Set(a.names.map(norm));
         for (const e of entriesFor(a.names)) for (const n of namesNow(e)) aliases.add(norm(n));
@@ -1395,7 +1526,7 @@ export function selectCharacters(index, state, settings = {}) {
     // through twenty replies in the Jaku laboratory without once being listed. One named in the latest reply, or
     // in the HUD's Scene line, is in the scene.
     if (cfg.creaturesPresent && index.creatureNames?.size) {
-        for (const name of findMentions(index, state.botText ?? '')) if (index.creatureNames.has(norm(name))) addPerson(name, 'a creature named in the latest reply');
+        for (const name of findMentions(index, state.botText ?? '', about)) if (index.creatureNames.has(norm(name))) addPerson(name, 'a creature named in the latest reply');
         for (const name of findSceneLineMentions(index, state.beat)) if (index.creatureNames.has(norm(name))) addPerson(name, 'a creature named in the Scene line');
     }
 
@@ -1775,7 +1906,7 @@ export function selectCharacters(index, state, settings = {}) {
             if (whole === undefined) return records.named.get(uid) ?? [];
             const key = `${uid}|${sendPeriod}`;
             let names = records.namedAt.get(key);
-            if (!names) records.namedAt.set(key, names = new Set(findMentions(index, hideLaterLines(whole, sendPeriod).text).map(norm)));
+            if (!names) records.namedAt.set(key, names = new Set(findMentions(index, hideLaterLines(whole, sendPeriod).text, true).map(norm)));
             return names;
         };
         const exchange = `${state.userText ?? ''}\n${state.botText ?? ''}`;
@@ -1784,8 +1915,8 @@ export function selectCharacters(index, state, settings = {}) {
         // few before it) have two between them.
         const recent = String(state.recentText ?? '');
         const pastInPlay = !!cfg.backstory && (PAST_CUES.test(exchange) || (recent.match(new RegExp(PAST_CUES.source, 'gi')) ?? []).length >= 2);
-        const inUserMessage = new Set(findMentions(index, state.userText ?? '').map(norm));
-        const inRecent = new Set(findMentions(index, recent).map(norm));
+        const inUserMessage = new Set(findMentions(index, state.userText ?? '', about).map(norm));
+        const inRecent = new Set(findMentions(index, recent, about).map(norm));
         // What has come up in this story: the player's facts, and the messages of the chat (or, failing that,
         // the few being read), each on its own so that two names can be looked for in the same one.
         const word = key => new RegExp(`(?<![a-z0-9])${escapeRegex(key)}(?![a-z0-9])`);
@@ -1924,9 +2055,9 @@ export function selectCharacters(index, state, settings = {}) {
         // Names in the HUD's Scene line first: it says what is happening now, and the bot often names someone
         // there and nowhere else. They are talked about, not placed in the scene: the line also names people who
         // are only heard or thought of ("All For One's voice halts the titan").
-        const sceneLine = findSceneLineMentions(index, state.beat);
+        const sceneLine = findSceneLineMentions(index, state.beat, about);
         const fromLine = name => sceneLine.some(n => norm(n) === norm(name));
-        for (const name of [...sceneLine, ...findMentions(index, state.recentText ?? '')]) {
+        for (const name of [...sceneLine, ...findMentions(index, state.recentText ?? '', about)]) {
             if (cfg.maxMentions > 0 && mentions >= cfg.maxMentions) break;
             if (claimed.has(norm(name))) continue;
             claimed.add(norm(name));

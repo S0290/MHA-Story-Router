@@ -13,7 +13,7 @@
  * Pure logic, no SillyTavern or DOM dependencies.
  */
 
-import { isPastPeriod, tokenize } from './core.js';
+import { isPastPeriod, plainLetters, tokenize } from './core.js';
 
 export const WORLD_DEFAULTS = Object.freeze({
     routeWorld: true,
@@ -43,7 +43,7 @@ const LOCATION_MIN_COVERAGE = 0.5;
 /** Main story, films and the two Vigilantes strands each run on their own clock. */
 const eraFamily = era => /^MHA-(FILM|VIG-FB|VIG)?/.exec(era ?? '')?.[1] ?? 'MAIN';
 
-const norm = term => String(term ?? '').toLowerCase().replace(/[’`]/g, '\'').replace(/\s+/g, ' ').trim();
+const norm = term => plainLetters(term).toLowerCase().replace(/[’`]/g, '\'').replace(/\s+/g, ' ').trim();
 const escapeRegex = s => s.replace(/[/\-\\^$*+?.()|[\]{}]/g, '\\$&');
 const has = (mask, i) => ((mask >> BigInt(i)) & 1n) === 1n;
 
@@ -241,7 +241,7 @@ export function buildWorldIndex(facts) {
     const strict = [];
     const loose = [];
     for (const [key, list] of byTerm) {
-        const sample = list[0].terms.find(t => norm(t) === key) ?? key;
+        const sample = plainLetters(list[0].terms.find(t => norm(t) === key) ?? key);
         if (!/^[\x20-\x7e]+$/.test(sample)) continue;
         if (!/[ '-]/.test(sample) && /^[A-Z]/.test(sample)) strict.push(sample.replace(/’/g, '\''));
         else loose.push(key);

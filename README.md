@@ -24,6 +24,34 @@ and state codes from the bot's HUD and routing comment
 The rest of those books leaves the scan. Other lorebooks are not touched. The lorebook files are never modified;
 the choice is made again on every scan.
 
+**Chats that have nothing to do with MHA** (since 1.31.1). Lorebooks switched on globally are switched on in every
+chat, and until 1.31.0 a chat with any other bot got the three always-on pages of these books and the note that asks
+whom the player plays, about 1,500 tokens with every reply. Now all of it stays out of a chat that shows no sign of My
+Hero Academia.
+
+- **Where it looks:** the character's card with its scenario, example messages, creator's notes, own author's note and
+  lorebook (in a group, anyone's), your persona, the author's note, a scenario or system prompt set for this chat, the main
+  prompt, a lorebook of yours that is linked to the character, the chat or the persona, the first six and the last twelve
+  messages, and the messages between, where one clear sign or three messages with any sign are needed.
+- **What counts:** the title, also as a tag or misspelt; U.A., Shiketsu and Ketsubutsu; Class 1-A or 1-B; "quirk" as a word
+  for a power; names of people here, most of them in small letters too, and the full name of nearly anyone in the characters
+  book. The few that occur in many other stories (Mina, Jin, Rei) do not count alone, unless the card itself is Toga, Twice,
+  Stain, Overhaul or Eri, or bears another such name and speaks of heroes or villains. A heading like "Personality Quirks"
+  on a card does not count.
+- **What also counts:** a period, a pin, a fact or a what-if branch kept with the chat, and one of the three books being
+  linked to the character, the chat or the persona, also when it is switched on for every chat as well.
+- **When in doubt it is MHA.** That goes for whatever cannot be read; for a card, a persona or a player that is not in English,
+  where the names are written in too many ways to say that none is there; and for a chat of which there is too little yet:
+  card and all messages together under 4,000 characters. The panel says so then, the note tells the bot to leave these pages
+  aside if the story is set elsewhere, and the router looks again with every reply. An MHA story without its books would be
+  far worse than two pages too many in another chat.
+
+Tried on 163 chats with other bots, it let five in, three of them because their card does point to MHA. None of them was
+short enough for the last rule.
+Entries of your own stay, even when the MHA entries were merged into the same lorebook. A book whose routing is switched
+off is left to its own keys. The panel says when a chat was taken for another world; entering its era there, or with
+`/mha-era`, brings the books back.
+
 ## What you need
 
 - SillyTavern 1.19.1 or a version close to it. The router relies on the `WORLDINFO_ENTRIES_LOADED` event; on a
@@ -717,7 +745,26 @@ apart correctly. (The characters book answers to "Curious" from 2026-12-05; befo
 
 A few names made of ordinary words count only when they are written with a capital: The Gifted, The Realist, Blackbelt,
 Omochi, Robbery Gang, Looter Villain and Trash Villain, like the High-Ends. "The gifted students" and "a blackbelt in
-judo" bring nobody (since 1.30.2).
+judo" bring nobody (since 1.30.2). The same goes for Lunch Rush, The Fly, Water Hose, Loud Cloud and Earphone Jack: "the
+lunch rush" and "adapted on the fly" bring nobody (since 1.31.1).
+
+The other way round, a one-word name used to be found only as the book writes it. Names no story has as a word (Bakugo,
+Aizawa, Deku, Todoroki and some fifty more) are now also found shouted and in small letters: "BAKUGO! GET DOWN!", "i walk
+up to aizawa". So are the spellings without a dot or an apostrophe and with a long vowel written out: "Mt Lady",
+"Burnin", "Shouto", "Kyouka" (since 1.31.1).
+
+Some names are read as the word when what stands around them says so (since 1.31.1): "Nine lieutenants" and "Number
+Nine", "Thirteen years", "Twice the size", "Wash the grit off", "Snatch it", "Compress those files", "Overhaul the
+system", "Hood up", "Ending of the attack", "Pinky swear", "Midnight blue", "Bomber-Jacket", "the Creature Rejection
+Clan". "Nine raises his hand", "Thirteen steps forward", "I watch Midnight train the
+girls" and "Midnight-sensei" are the people, and in the Cast line a
+name is always a name. A name someone stumbles over ("Sho... to...") is the whole name, not the short one. In the test
+chats all this took wrong cards off 54 of 3,379 turns, most of them Nine's, and no right one, and brought in someone who
+had been missed on 20.
+
+**Long vowels and other marks** (since 1.31.1). "Kyōka Jirō", "Shōto" and "Katsuki Bakugō" are the same people as Kyoka
+Jiro, Shoto and Katsuki Bakugo, in the Cast line, in state codes, in messages and in the wording that finds scenes.
+Before, only names the book itself also writes that way were known. "Pop☆Step" is Pop Step.
 
 **A short name inside a longer one.** Names are found in running text, and a short name used to be found inside
 another person's longer name as well: "Re-Destro" was also Destro, "Enji Todoroki" and "Fuyumi Todoroki" were
@@ -1237,9 +1284,9 @@ Characters book:
   comes one turn late. That last lead looks one era ahead only and needs a scene of the book
   to match: a story that leaves an era by a road the book does not describe gets none. If the bot does not
   change the code by itself, write `Set stage MHA-18.` (with the code you want) in your message.
-- With no limit on people, a full room is expensive. In the books this was tested with, each person in the scene
-  costs about 2,500 tokens per turn (a portrait written in full detail up to 7,000), so Class 1-A and its teacher
-  in one room come to roughly 59,000 tokens where an ordinary turn is about 17,000. Up to 1.25.7 SillyTavern's own
+- With no limit on people, a full room is expensive. With the books of 23 December 2026 each person in the scene
+  costs about 3,500 to 7,500 tokens per turn, so Class 1-A and its teacher in one room come to roughly 80,000 to
+  170,000 tokens depending on the period (most in MHA-18), where a scene of three is about 19,000 to 44,000. Up to 1.25.7 SillyTavern's own
   World Info budget dropped whatever did not fit, without a word. From 1.25.8 what the extension chooses loads
   regardless (the setting "Load what is chosen even past SillyTavern's lorebook budget"), and the room it takes
   comes out of the chat history instead: use a model with a large context, or set "People per turn" to a number.

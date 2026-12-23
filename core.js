@@ -207,6 +207,17 @@ const TOKEN_LABEL_VALUES = new Set([
     ...Object.values(ALIASES).map(name => TOKEN_LABELS[name] ?? name[0].toUpperCase() + name.slice(1)),
 ]);
 const WORD = /[A-Za-z0-9]+/g;
+const MARKED_LETTERS = /[\u00c0-\u024f\u1e00-\u1eff]/g;
+/**
+ * The text with plain letters: "Kyōka Jirō" is Kyoka Jiro, "Café" is Cafe and "Pop☆Step" is Pop Step. The books write
+ * most names plain, players and bots do not always. Used wherever the chat is compared with the books, on both sides;
+ * nothing that is sent goes through it. Every letter stays one letter, so places in the text stay where they are.
+ */
+export function plainLetters(text) {
+    const s = String(text ?? '');
+    if (!/[\u00c0-\u024f\u0300-\u036f\u1e00-\u1eff☆★]/.test(s)) return s;
+    return s.replace(/([A-Za-z])[\u0300-\u036f]+/g, '$1').replace(MARKED_LETTERS, c => c.normalize('NFD')[0]).replace(/[☆★]/g, ' ');
+}
 const SENTENCE_BREAK = /[.!?:;\n[\]()|—]|--/;
 
 /** Names the tokenizer produces itself; these always count as proper nouns. */
@@ -224,7 +235,7 @@ const ALWAYS_PROPER = new Set([
  * lower case; `word`: a readable form for the status panel
  */
 export function analyse(text) {
-    let s = String(text ?? '').replace(/[‘’`]/g, '\'');
+    let s = plainLetters(text).replace(/[‘’`]/g, '\'');
     for (const [re, rep] of PHRASES_ANY_CASE) s = s.replace(re, rep);
     s = s.replace(/'s\b/gi, ' ').replace(/(\w)'(\w)/g, '$1$2');
     const out = [];
@@ -248,6 +259,98 @@ export function analyse(text) {
     }
     return out;
 }
+
+/**
+ * What stands for this world however it is written: the title in its usual spellings and slips ("my-hero-academia" as a
+ * tag, "Hero Academy"), the places, and names no other story is likely to have. The first few are found inside longer
+ * words too ("KatsukiBakugo", "the Todorokis", "Bakugos Schwester").
+ */
+const RE_THIS_WORLD = /hero[\s_-]*ac+ad[aei]m|boku[\s_-]*no[\s_-]*hero|izuku|midoriya|bakugo|todoroki|uraraka|ochac?[ck]o|shigaraki|yaoyorozu|(?<![a-z])(?:(?:mha|bnha)(?:rpg|rp|ocs?|au|verse)?|my hero (?:rpg?|roleplay|ocs?|fic|au)|shiketsu|ketsubutsu|heights alliance|hero licen[sc]e|humarise|otheon|lemillion|suneater|chargebolt|kamui woods|wild wild pussycats|froppy|tentacole|musutafu|naruhata|quirkless|plus ultra|class[ -]?1-?[ab]|u\.a\. (?:high|academy)|ua (?:high|academy|students?|school|campus|teachers?|dorms?|entrance)|yuu?ei|hero(?:ics)? course|pro[- ]heroe?s?|league of villains|(?:paranormal|meta) liberation|hassaikai|nomu|kacchan|aizawa|eraser ?head|present mic|toshinori|tokoyami|kirishima|kaminari|ashido|mineta|jirou? kyouka|kyouka jirou?|kyoka jiro|tsuyu asui|asui tsuyu|tenya iida|iida tenya|mirio|togata|amajiki|nejire|shinsou?|monoma|tetsutetsu|himiko toga|toga himiko|dabi|kurogiri|gigantomachia|re-destro|bubaigawara|kai chisaki|chisaki kai|usagiyama|mirko|jeanist|edgeshot|nighteye|fat ?gum|gang orca|nezu|star and stripe|lady nagant|gran torino|m(?:oun)?t\.? lady|recovery girl|vlad king|cementoss|knuckleduster|haimawari|uravity|dynamight|all-?might)s?(?![a-z])/i;
+/** The title and the best-known names in other scripts and languages. */
+const RE_THIS_WORLD_ABROAD = /ヒーローアカデミア|ヒロアカ|雄英|緑谷|爆豪|轟焦凍|麗日お茶子|死柄木|オールマイト|히어로\s*아카데미아|나히아|미도리야|바쿠고|토도로키|시가라키|올마이트|英雄[学學]院|[绿綠]谷出久|геройск\S+\s+академ|геройськ\S+\s+академ|академи\S+\s+геро[еї]в|мидори[яеию]|мідорі[яї]|бакуго|изуку|ізуку|тодороки|шигараки|урарака|academia de hero[ei]s/i;
+/** Names that do only as they are written here: "all might be lost" is not All Might, hawks circle, and Zelda has a Deku Tree. */
+const RE_THIS_WORLD_AS_WRITTEN = /(?<![A-Za-z]|[A-Za-z]\.)U\.A\b(?!\.?[A-Z]\b)|\bRed Riot\b|\bEarphone Jack\b|\bAll Might\b|\bALL MIGHT\b(?! (?:BE|HAVE|AS)\b)/;
+/** Names that may turn up elsewhere too, but hardly do: in 202 chats with other bots a "UA" stood in none and one of these names in three. */
+const RE_THIS_WORLD_LIKELY = /\bOne [Ff]or All\b|\bAll [Ff]or One\b|\bHawks\b(?! (?:circle|circled|fly|flew|soar|soared|wheel|wheeled|glide|hunt|nest|scream|above|over|and|are|were|have)\b)|\b(?:Deku|DEKU)\b(?! (?:Tree|Shield|Nut|Stick|Baba|Scrub|Link|Leaf|Mask|Palace|Princess|Sprout)s?\b)|\bEndeavor\b(?! (?:to|of)\b)|(?<![A-Za-z'’])[a-z]+ Endeavors\b(?! (?:to|of)\b)|\bEndeavors (?!(?:to|of|and|or|in|with|for|are|were|have|include|such|that|which|as|at|on|like|will|can)\b)[A-Za-z]|\bSymbol of Peace\b|\bIngenium\b|\bCreati\b|\bToga\b[\s\S]{0,200}\b(?:blood|knife|knives|villains?|League)\b|\bkatsuki\b|\bdeku\b(?! (?:tree|shield|nut|stick|baba|scrub|link|leaf|mask|palace|princess|sprout)s?\b)|(?<!\b(?:we|you|they|it|that|this|these|those) )\ball might(?:['’]?s)?\b(?!\s+(?!(?:is|was|has|and|when|who|in|at|on|to|from|with|(?!as\b|always\b|sometimes\b|perhaps\b)[a-z]+[^s\W]s)\b)[a-z])|(?<!, ?)\bUA\b(?![- ]?\d)|\b(?:at|to|into|in|inside|outside|from|for|of|enter|attend) (?:ua|u\.a)\b(?![-@\d]|\.\w)|\b(?:himiko|kyou?ka|iida|hagakure|ojiro|natsuo|fuyumi|tou?ya|hatsume|shou?to|tomura|eijirou?|tsuyu|denki|fumikage|mashirao|keigo)(?:['’]?s)?\b|\b(?:Izuku|Ochac?[ck]o|Himiko|Momo|Kyou?ka|Hanta|Sero|Iida|Hagakure|Ojiro|Shou?ji|Koda|Natsuo|Fuyumi|Tou?ya|Itsuka|Setsuna|Ibara|Tamaki|Hatsume|Hosu|Katsuki|Shou?to|Tomura|Eijirou?|Tsuyu|Denki|Fumikage|Tenya|Mashirao|Keigo)\b/;
+/**
+ * "Quirk": the word for a power here. In those 202 chats the singular stood in none; what is left out is what a face does
+ * ("a quirk of his lips", "her brows quirk up"). "Quirks" heads many a list of habits, so it counts beside heroes or villains,
+ * as a name in the middle of a sentence ("in a world with Quirks") or where it is said to be a power.
+ */
+const RE_QUIRK = /(?<!\b(?:lips?|mouth|brows?|eyebrows?|smile) )\bquirk\b(?! of (?:his|her|their|my|your|the|an?) (?:lips?|mouth|brows?|eyebrows?)\b)(?! (?:up|upwards?|an? (?:eye)?brow)\b)/i;
+const HABITS = '\\b(?:Personality|Character|Behaviou?r(?:al|s)?|Speech|Physical|Habits?|Traits?|Mannerisms?|Flaws?|Likes|Dislikes|Hobb(?:y|ies)|Accent|Tics|Kinks?|Peeves|Facts|Preferences|Appearance|Unique|Little|Weird|Odd|Cute|Funny|Strange|Endearing|Notable|Random|Minor)\\b';
+/** "Quirks" as a name inside a sentence ("Without Quirks, you are nobody"), not in a heading about habits ("Personality Quirks and Habits"). */
+const RE_QUIRKS_NAMED = new RegExp('[a-z,%] ["“]?Quirks\\b(?!["”*]*\\s*(?:[:=([\\n–—-]|$))(?<!' + HABITS + '[^.:\\n]{0,40}Quirks)(?![^.:\\n]{0,40}' + HABITS + ')');
+const HERO_WORLD = String.raw`\b(?:heroes|villains?|pro[- ]?hero|hero (?:agency|school|student|training|society)|(?:number|no\.?) ?(?:one|1) hero|sidekick)\b`;
+const RE_QUIRKS = new RegExp(String.raw`\bquirks\b(?! (?:up|an? |his|her|their)\b)[\s\S]{0,150}${HERO_WORLD}|${HERO_WORLD}[\s\S]{0,150}\bquirks\b|\bborn with (?:\w+ )?quirks\b|\b(?:powers?|abilit(?:y|ies))\b,? (?:\w+ )?(?:called|known as|named) [\"“']?quirks\b`, 'i');
+/** Each of these alone is found in other stories as well; two different ones together are a sign. */
+const WEAK_SIGNS = /\b(?:Toga|Overhaul|Endeavor|Eri|Hero Killer|(?<=[a-z,] )(?:Twice|Stain))\b/g;
+/**
+ * Whether a text shows that a story is set in My Hero Academia. Generous on purpose: taking another chat for one of
+ * this world only leaves things as they were, while the reverse would keep the books out of a story that needs them.
+ * @param {string} text
+ * @param {boolean} [clearOnly] Only the title and names no other story has: for looking through a whole long chat, where
+ *   a single "Hawks" somewhere would otherwise decide
+ */
+export function showsThisWorld(text, clearOnly = false) {
+    const s = plainLetters(String(text ?? '').normalize('NFC'));
+    if (RE_THIS_WORLD.test(s) || RE_THIS_WORLD_ABROAD.test(s) || RE_THIS_WORLD_AS_WRITTEN.test(s)) return true;
+    if (clearOnly) return false;
+    return RE_THIS_WORLD_LIKELY.test(s) || RE_QUIRKS_NAMED.test(s) || RE_QUIRK.test(s) || RE_QUIRKS.test(s) || new Set(s.match(WEAK_SIGNS) ?? []).size > 1;
+}
+
+/** Words hardly any English text of some length does without, and hardly any other language has. */
+const ENGLISH = new Set(('the and of with you your yours his her hers my that these those this are for she it its they them their from have what which who whose when where how why here there not but him our some would could should were being very too much many more never always about because'
+    + ' into onto out down off away around through toward towards behind near then than until while though again soon already almost maybe only please thanks ll didn doesn wasn isn aren couldn wouldn shouldn wanna gonna gotta cant didnt ive idk'
+    + ' does did goes going gone went gets getting got make makes making made takes took saw seen looking looked says said tell tells told asked know knows knew think thinks thought wants wanted need needs keep keeps kept gives finds found feels felt leaves sits sitting standing stood walk walks walking walked runs running turns turned holding opens opened wait waits waiting grabs pulls pushes try tries trying helps hear hears heard nod nods shrug shrugs sigh sighs laughs raise raises reaches watches wake wakes sleeps eats drinks buy buys draw draws throw throws picks talk talks writes'
+    + ' something nothing anything everything someone anyone nobody everyone today tonight tomorrow yesterday morning evening hours weeks two three five seven eight early good').split(' '));
+/** Small English words that other languages have too: two of them say English only where nothing says otherwise ("I go on."). */
+const SMALL = new Set('i a an in on is to at up me no so as or if all go can be do am by us we he just will was has had get let one'.split(' '));
+/** What a mere list is made of, where all of those may be missing: "Tall, dark hair. Quiet." One alone may be part of a hero's name in any language. */
+const TRAITS = new Set(('hair haired eyes eyed year years old young tall short height weight likes loves hates dislikes works lives wears wearing plays carries speaks owns girl boy woman female guy kid kids friend friends brother sister mother father brown quiet shy smart funny lazy brave calm clumsy clothes glasses job he'
+    + ' personality hobbies skills night day room house door money food coffee street town city car big small little cold hot loud dark black white blue green red grey gray tired happy nice great open run start stop play drink hands head face voice').split(' '));
+/**
+ * Little words of other languages, and what a description there is made of ("Haare: braun"), for a text too short to go by
+ * missing English ones: "When I was a child, Manami lived next door", "Pirate. Eyepatch. Parrot named Biscuit. Loud."
+ */
+const ABROAD = new Set(('ich und ist der das ein eine mit nicht sie je suis est les une dans mon mes et soy los una quiero ser es que como con eu sou uma com quero meu minha é io sono il che di mio jestem jest się nie moja chcę moje je být ik een het mijn wil jag är och min vill minun olen ja haluan én lenni ben bir ve aku saya dan yang ingin tôi là muốn și vreau să ako ang sa'
+    + ' jahre haare haar augen eigenart klasse ans nom taille caractère cheveux yeux fille años edad nombre pelo cabello ojos anos idade nome cabelo olhos anni capelli occhi ragazza lat wiek oczy klasa jaar leeftijd naam ogen meisje år namn navn hår ögon klass nimi ikä hiukset haj szem vlasy oči yaş saç göz tahun nama umur usia rambut kelas nume ani ochi godina kosa oči').split(' '));
+/**
+ * Whether a text is plainly not in English. The names of this world are written in many ways then ("Академия героев",
+ * "sa particularité"), and whether they are missing cannot be told.
+ * @param {string} text
+ * @param {boolean} [short] For a few words, or a persona that may be a mere list of them: asks for two of another language
+ */
+export function isNotEnglish(text, short = false) {
+    const s = stripMarkup(String(text ?? '').slice(0, 60000)).normalize('NFC');
+    const written = s.match(/\p{L}+/gu) ?? [], words = written.map(w => w.toLowerCase());
+    const letters = words.join('');
+    if (letters.replace(/\p{Script=Latin}/gu, '').length * 4 > letters.length) return true;
+    if (words.filter(w => ENGLISH.has(w)).length >= words.length * 0.04) return false;
+    // A letter English does not have counts in small letters only: Zoë and Kyōko are names.
+    const abroad = words.filter((w, i) => ABROAD.has(w) || (/[^a-z]/.test(w) && /^\p{Ll}/u.test(written[i])));
+    if (short) return new Set(abroad).size > 1;
+    if (words.length < 8 || (!abroad.length && new Set(words.filter(w => SMALL.has(w))).size > 1)) return false;
+    // An English list of traits, unless there is more of another language in it than of English.
+    const traits = words.filter(w => TRAITS.has(w));
+    return new Set(traits).size < 2 || abroad.length >= traits.length;
+}
+
+/** Whether a player has said too little yet to go by its language: "Hello!" */
+export const isFewWords = text => (stripMarkup(text).match(/\p{L}+/gu) ?? []).length < 8;
+
+/**
+ * Whether so little has been said, on the card and in the chat, that a missing sign means nothing. "i wake up late for my
+ * first day" to a card of two lines may be any world. In 163 chats with other bots there were 7,800 characters or more to go by
+ * at the first message already.
+ * @param {string[]} texts
+ */
+export function isTooLittle(texts) {
+    let said = 0;
+    return !texts.some(x => (said += stripMarkup(x).length) >= 4000);
+}
+/** Goes in front of the note as long as that is so. A model that takes it for granted would write the MHA_CURRENT comment, and the chat would count as one of this world for good. */
+export const NOT_SURE_NOTE = '[Nothing here says yet that this story is set in My Hero Academia. If it is set in another world, or in the ordinary one, leave the pages on My Hero Academia and the rest of this note aside, and write no MHA_CURRENT comment.]';
 
 /** Removes trackers, comments, tags and code so only narration and dialogue are compared. */
 export function stripMarkup(text) {
@@ -477,7 +580,7 @@ function readField(body, field) {
                 // Written with a dash or a colon instead of brackets.
                 const plain = /^[\s;,|]*([^;,|():–—]{2,60}?)\s*(?:\s[-–—]\s|[:=–—])\s*([^;|]{2,300})/.exec(rest);
                 // Or as a sentence: "Gran Torino has a Decay wound over his chest".
-                const sentence = plain ? null : /^[\s;,|]*((?:[A-Z][\w.'’-]*|\/)(?:\s+(?:[A-Z][\w.'’-]*|\/))*)\s+([a-z][^;|]{2,300})/.exec(rest);
+                const sentence = plain ? null : /^[\s;,|]*((?:\p{Lu}[\p{L}\p{M}\p{N}_.'’☆★-]*|\/)(?:\s+(?:\p{Lu}[\p{L}\p{M}\p{N}_.'’☆★-]*|\/))*)\s+([a-z][^;|]{2,300})/u.exec(rest);
                 const found = plain ?? sentence;
                 if (found) out.push({ name: found[1].trim(), text: found[2].trim() });
                 break;
@@ -580,6 +683,9 @@ function splitSceneLine(value) {
 
 const RECENCY = [1.0, 0.9, 0.5, 0.4, 0.3, 0.25, 0.2, 0.2, 0.15, 0.15];
 
+/** How many messages back the latest reply with a HUD or a routing comment is looked for. */
+const HUD_BACK = 40;
+
 /**
  * Works out where the story currently is from the visible chat.
  * @param {{mes: string, is_user?: boolean}[]} messages Visible messages, oldest first
@@ -607,10 +713,13 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         segments: [],
     };
     if (!Array.isArray(messages) || !messages.length) return state;
+    // Nothing below looks further back than this.
+    const readFrom = messages.length - Math.max(HUD_BACK, readDepth);
+    messages = messages.map((m, i) => (m && i >= readFrom ? { ...m, mes: plainLetters(m.mes) } : m));
 
     const newest = messages[messages.length - 1];
     let lastBot = null;
-    for (let i = messages.length - 1; i >= 0 && i >= messages.length - 40; i--) {
+    for (let i = messages.length - 1; i >= 0 && i >= messages.length - HUD_BACK; i--) {
         if (!messages[i].is_user && (RE_HUD_HEAD.test(messages[i].mes ?? '') || /MHA_CURRENT/.test(messages[i].mes ?? ''))) {
             lastBot = messages[i];
             break;
@@ -1989,7 +2098,12 @@ export function afterFlashback(messages) {
 /** The greeting and one reply that only talks about the setup: up to here a chat counts as just beginning. */
 const GUESS_REPLIES = 2;
 
-const saysAny = (text, terms) => (terms ?? []).filter(t => new RegExp(`(?<![\\p{L}\\p{N}])${t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text));
+const saysAny = (text, terms, flags = 'iu') => (terms ?? []).filter(t => new RegExp(`(?<![\\p{L}\\p{N}])${plainLetters(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, flags).test(text));
+/**
+ * Names of those years that are also a word or an everyday name: "I have died twice", "Mina is my sister". One of them
+ * alone does not make a chat with no other sign of this world a story of it.
+ */
+const EVERYDAY_NAMES = new Set(['Twice', 'Stain', 'Overhaul', 'Hawks', 'Toga', 'Bruce', 'Mina', 'Jin', 'Rei', 'Hana', 'Nana', 'Nao', 'Banjo', 'Lariat', 'Kotaro', 'Manami', 'Tensei', 'Natsuo', 'Fuyumi', 'Tamaki']);
 
 /**
  * The periods from long before the story that the moment may belong to. Nothing else tells the bot that All For One's
@@ -2003,7 +2117,8 @@ const saysAny = (text, terms) => (terms ?? []).filter(t => new RegExp(`(?<![\\p{
  * @param {ReturnType<typeof readState>} state
  * @param {number} [replies] How many replies of the bot the whole chat has, the greeting included
  * @param {ReturnType<typeof memoryScene>} [memory] The scene of those years that goes out with this reply as a memory
- * @returns {{periods: {era: string, title: string, when: string}[], guess: string|null, text: string}|null}
+ * @returns {{periods: {era: string, title: string, when: string}[], guess: string|null, sure: boolean, text: string}|null}
+ *   `sure`: the message names someone who can only be of this world, or two people of those years.
  *   `guess`: the one period the player's message describes, for a story that is only beginning and has none yet. A
  *   story under way whose replies carry no HUD may well speak of a childhood; it is not moved there.
  */
@@ -2032,6 +2147,8 @@ export function earlierYears(index, era, state, replies = 0, memory = null) {
     if (!rated.length) return null;
     const best = [...rated].sort((a, b) => b.score - a.score);
     const guess = !era && replies <= GUESS_REPLIES && asked && best[0].score > (best[1]?.score ?? 0) && saysAny(said, [...(best[0].doc.past.who ?? []), ...(best[0].doc.past.then ?? [])]).length ? best[0].doc.era : null;
+    const written = guess ? saysAny(said, [...(best[0].doc.past.who ?? []), ...(best[0].doc.past.then ?? [])], 'u').filter(n => n !== 'Demon Lord') : [];
+    const sure = written.some(n => !EVERYDAY_NAMES.has(n)) || new Set(written).size > 1;
     const periods = rated.map(({ doc }) => ({ era: doc.era, title: doc.title, when: doc.past.when ?? '' }));
     const now = era && index.eras.has(era) ? era : null;
     const text = [
@@ -2040,7 +2157,7 @@ export function earlierYears(index, era, state, replies = 0, memory = null) {
         ...(memory && now ? [`The player's message goes back to ${memory.doc.era} ${memory.doc.code} "${memory.doc.title}". That scene is in the lorebook for this reply, marked as a memory. If it only comes back to someone for a moment, write it as a memory inside the present scene: keep ${now} and everyone's present states, and leave people who are only in the memory out of Cast. If the reply is set there instead, its scene is ${memory.doc.code}.`] : []),
         `When the scene is set in one of these times, whether the story is played there or goes back there for a flashback, write that code${now ? ` in place of ${now}` : ''} in the HUD's Scene line and in the MHA_CURRENT comment in that same reply.${now ? ` Otherwise keep ${now}.` : ''}]`,
     ].join('\n');
-    return { periods, guess, text };
+    return { periods, guess, sure, text };
 }
 
 /**

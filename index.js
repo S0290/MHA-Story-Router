@@ -11,8 +11,8 @@
  *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, readState, readChanges, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
-import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, normalizeName, addRecordInfo, addStartingStates, cutRecord } from './characters.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, readChanges, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
+import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, namesSomeone, normalizeName, addRecordInfo, addStartingStates, cutRecord } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, isWorldBook, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } from './world.js';
 import { FRONTS_DEFAULTS, readTimetables, frontsNow } from './fronts.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
@@ -25,7 +25,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.31.0';
+const VERSION = '1.31.1';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -284,9 +284,105 @@ function wholeChat() {
     return messages;
 }
 
+/** SillyTavern's own lorebook module, for the additional lorebooks of a character, which getContext() does not show. */
+let worldInfo = null;
+import(new URL('../../../world-info.js', import.meta.url).href).then(m => { worldInfo = m; }, () => {});
+
+/** How many messages at the start and at the end of a chat are looked at for any sign of this world. */
+const SIGN_FIRST = 6;
+const SIGN_LAST = 12;
+/** In so many messages of the rest any sign will do: one "Hawks" in a long chat says nothing, a story full of first names does. */
+const SIGN_MIDDLE = 3;
+/** The name SillyTavern files a character under, for its own author's note and its additional lorebooks. */
+const fileOf = card => String(card?.avatar ?? '').replace(/\.[^/.]+$/, '');
+/** The open character's card, or everyone's in the open group; empty in a chat with no character, null when they cannot be found. */
+function openCards() {
+    const c = ctx();
+    const group = c.groupId ? (c.groups ?? []).find(g => String(g.id) === String(c.groupId)) : null;
+    if (c.groupId && !group) return null;
+    if (!group && 'characterId' in c && (c.characterId === undefined || c.characterId === null)) return [];
+    const open = group ? (c.characters ?? []).filter(x => (group.members ?? []).includes(x?.avatar)) : [c.characters?.[c.characterId]];
+    return open.length ? open : null;
+}
+
+/** The text of the open cards; null when one of them cannot be read in full. */
+function cardText() {
+    const open = openCards();
+    if (!open || open.some(card => !card || card.shallow)) return null;
+    const parts = [];
+    for (const card of open) {
+        const d = card.data ?? {};
+        parts.push(card.name, card.description, card.personality, card.scenario, card.first_mes, card.mes_example, ...(Array.isArray(card.tags) ? card.tags : []),
+            d.system_prompt, d.post_history_instructions, d.creator_notes, d.extensions?.depth_prompt?.prompt, ...(d.alternate_greetings ?? []).slice(0, 6));
+    }
+    return parts.filter(x => typeof x === 'string').join('\n');
+}
+
+/**
+ * Whether one of the MHA books is linked to the open character, chat or persona. SillyTavern hands over a book that is
+ * also switched on for all chats as one of those only, so the links themselves are read here.
+ */
+function isLinked(worlds) {
+    const c = ctx();
+    const cards = (openCards() ?? []).filter(Boolean);
+    const more = (worldInfo?.world_info?.charLore ?? []).filter(x => cards.some(card => fileOf(card) === x?.name)).flatMap(x => x.extraBooks ?? []);
+    const links = [...cards.map(card => card.data?.extensions?.world), ...more, c.chatMetadata?.world_info, c.powerUserSettings?.persona_description_lorebook].filter(x => typeof x === 'string' && x);
+    return links.some(name => [...worlds.story, ...worlds.characters, ...worlds.world].includes(name));
+}
+
+/**
+ * Texts that go with the open chat but are long or made for many chats, so only clear signs count in them: the main
+ * prompt, a character's own author's note, and the lorebook inside a card.
+ */
+function standingTexts() {
+    const c = ctx();
+    const out = [c.powerUserSettings?.sysprompt?.enabled ? c.powerUserSettings.sysprompt.content : '', c.chatCompletionSettings?.prompts?.find(p => p?.identifier === 'main')?.content];
+    for (const card of openCards() ?? []) {
+        const book = card?.data?.character_book;
+        out.push(c.extensionSettings?.note?.chara?.find(n => n?.useChara && n.name === fileOf(card))?.prompt, book?.name, ...Object.values(book?.entries ?? {}).map(e => e?.content));
+    }
+    return out.filter(x => typeof x === 'string' && x);
+}
+
+/**
+ * Whether the open chat is a story of this world. The books are usually switched on for all chats at once, and a bot
+ * from somewhere else has no use for them: neither for the pages that are always on, nor for the note asking whom the
+ * player plays. Anything that points to this world is enough, and so is anything that cannot be read or judged: leaving
+ * a story of this world without its books would be far worse than a few pages too many in another.
+ * @returns {boolean|'unsure'} 'unsure' when nothing points here but too little has been said to tell: the books stay in
+ */
+function isThisWorld(worlds, era, prefs, dossiers) {
+    // Attached to the character, the chat or the persona, rather than switched on for everything.
+    if (era || worlds.attached || prefs.facts.length || prefs.pins.length || prefs.branches.length || dossiers.length || isLinked(worlds)) return true;
+    const card = cardText();
+    if (card === null) return true;
+    const p = persona();
+    const meta = ctx().chatMetadata ?? {};
+    const chat = wholeChat();
+    const long = chat.length > SIGN_FIRST + SIGN_LAST;
+    const near = long ? [...chat.slice(0, SIGN_FIRST), ...chat.slice(-SIGN_LAST)] : chat;
+    // The author's note, and what SillyTavern sends for this chat in place of the card's own fields.
+    const texts = [card, p.name, p.text, meta.note_prompt, meta.scenario, meta.system_prompt, meta.mes_example, ...near.map(m => m.mes)].filter(x => typeof x === 'string' && x);
+    if (showsThisWorld(texts.join('\n'))) return true;
+    const said = near.map(m => String(m.mes ?? ''));
+    // The player's language goes by what they write. A persona without English words may be a mere list ("Pirate. Eyepatch. Rum."),
+    // so that alone says something only as long as they have hardly said a word.
+    const own = near.filter(m => m.is_user).map(m => m.mes ?? '').join('\n');
+    if ([card, said.join('\n'), own].some(x => isNotEnglish(x)) || [own, p.text].some(x => isNotEnglish(x, true)) || (isFewWords(own) && isNotEnglish(`${p.text ?? ''}\n${own}`))) return true;
+    let some = 0;
+    if (long && chat.slice(SIGN_FIRST, -SIGN_LAST).some(m => showsThisWorld(m.mes, true) || (showsThisWorld(m.mes) && ++some === SIGN_MIDDLE))) return true;
+    if (standingTexts().some(x => showsThisWorld(x, true))) return true;
+    const rules = bookInfo.get(worlds.characters[0])?.index ?? shipped.characters;
+    // A card that is one of these people: "Toga", or a name of the book on a card that speaks of heroes or villains.
+    const names = (openCards() ?? []).map(x => String(x?.name ?? '').trim());
+    if (names.some(x => /^(?:Toga|Twice|Stain|Overhaul|Eri)\b/.test(x) || (!x.includes(' ') && rules?.byName?.has(normalizeName(x)) && /\b(?:hero(?:es)?|villains?)\b/i.test(card)))) return true;
+    if (texts.some(x => namesSomeone(rules, x)) || worlds.ownLore?.()) return true;
+    return isTooLittle([card, ...chat.map(m => String(m.mes ?? ''))]) ? 'unsure' : false;
+}
+
 /**
  * Decides what fits the current moment in each MHA book.
- * @param {{story: string[], characters: string[], world: string[]}} worlds Names of the active books of each kind
+ * @param {{story: string[], characters: string[], world: string[], attached?: boolean}} worlds Names of the active books of each kind
  */
 function decide(worlds) {
     const cfg = settings();
@@ -306,11 +402,25 @@ function decide(worlds) {
     const before = messages.slice(0, -1).filter(m => m.is_user).pop()?.mes ?? '';
     const memory = storyBook ? memoryScene(storyBook, era, state, before) : null;
     let earlier = storyBook ? earlierYears(storyBook, era, state, wholeChat().filter(m => m && !m.is_user).length, memory) : null;
+    // A period guessed from "I was a child" and an everyday name says nothing about the world the chat is set in.
+    const settled = era ?? (earlier?.sure ? earlier.guess : null);
+    const here = isThisWorld(worlds, settled, prefs, dossierAsk);
+    // Nor does it as long as nothing at all has pointed to this one.
+    if (here !== true) earlier = null;
     if (!era && earlier?.guess) {
         era = state.era = earlier.guess;
         state.eraSource = 'your message';
         earlier = earlierYears(storyBook, era, state);
     }
+    // A chat from another world, with the books switched on for every chat: nothing of them goes along.
+    if (!here) return {
+        at: Date.now(), ms: performance.now() - started, otherWorld: true, worlds, sources: {},
+        storyOn: !!cfg.enabled, charactersOn: !!cfg.routeCharacters, worldOn: !!cfg.routeWorld,
+        books: [], characters: [], atlas: [], present: [],
+        fronts: null, earlier: null, backTo: null, tracker: null, removed: null, changed: null, player: null,
+        state: { era: null, eraSource: state.eraSource, sceneTitle: '', beat: '', location: '', cast: [] },
+        duplicateBooks: false,
+    };
     // A scene tracker in the bot's replies, when the chat has one, says who else is physically there.
     // Whether they also get entries is a setting; who is physically there is read either way.
     const tracker = readTracker(backNow ?? wholeChat());
@@ -394,6 +504,7 @@ function decide(worlds) {
     const fronts = timetables?.size ? frontsNow(timetables, sceneTrail(wholeChat()), era, new Set(cast?.physical ?? []), cfg) : null;
 
     return {
+        unsure: here === 'unsure',
         at: Date.now(),
         ms: performance.now() - started,
         fronts,
@@ -426,6 +537,8 @@ function persona() {
 
 /** Recomputes the status panel from what is already loaded, without touching SillyTavern's lorebook loading. */
 function preview() {
+    // Another chat has been opened since: it can have other books, so it needs a real rescan too.
+    if (lastDecision?.stale) return false;
     const worlds = lastDecision?.worlds;
     if (!worlds || !(worlds.story.length + worlds.characters.length + worlds.world.length)) return false;
     // A book that was just switched on but has not been indexed yet needs a real rescan.
@@ -454,6 +567,34 @@ function switchOn(entry, pastBudget = true) {
     if (pastBudget) entry.ignoreBudget = true;
 }
 
+/** An entry with no mark of its own, such as the characters book's always-on page, says in its title that it is one of these ("MHA — ...", or a period's code). */
+const SAYS_MHA = /^\s*MHA(?: Story)?\s*[—–-]|\bMHA-(?:FILM-|VIG-(?:FB-)?)?\d\d(?!\d)/;
+
+/**
+ * Takes the MHA entries out of a scan for a chat from another world. A lorebook that holds other things as well (several
+ * books merged into one) keeps those. Only books whose routing is switched on are touched.
+ * @returns {{story: number, characters: number, world: number}} How many were taken out
+ */
+function takeOut(allLists, worlds, cfg) {
+    const removed = { story: 0, characters: 0, world: 0 };
+    const kinds = [...(cfg.enabled ? ['story'] : []), ...(cfg.routeCharacters ? ['characters'] : []), ...(cfg.routeWorld ? ['world'] : [])];
+    const out = new Map();
+    for (const kind of kinds) for (const world of worlds[kind]) {
+        const rules = bookInfo.get(world)?.index;
+        out.set(world, { kind, ours: e => isStoryEntry(e) || !!e.extensions?.mha_router || !!e.extensions?.mha_atlas || (!!rules && rules.byUid.get(e.uid)?.comment === e.comment) || SAYS_MHA.test(e.comment ?? '') });
+    }
+    for (const list of allLists) {
+        let write = 0;
+        for (const e of [...list]) {
+            const from = out.get(e?.world);
+            if (from?.ours(e)) removed[from.kind]++;
+            else list[write++] = e;
+        }
+        list.length = write;
+    }
+    return removed;
+}
+
 /** Name of the scene menu among SillyTavern's extension prompts. */
 const MENU_KEY = 'mha_story_router_menu';
 
@@ -474,7 +615,9 @@ function applyMenu(decision) {
     const changed = cfg.enabled && cfg.storyChanges ? decision?.changed?.text : '';
     // Whom the player plays: the question, or their own version of a canon person.
     const played = cfg.enabled && cfg.playerCharacter ? decision?.player?.note : '';
-    const text = [facts, played, changed, fronts, earlier, back, menu?.text, states].filter(Boolean).join('\n');
+    const parts = [facts, played, changed, fronts, earlier, back, menu?.text, states].filter(Boolean);
+    if (decision?.unsure && parts.length) parts.unshift(NOT_SURE_NOTE);
+    const text = parts.join('\n');
     try {
         const c = ctx();
         if (text && typeof c.setExtensionPrompt === 'function') {
@@ -501,11 +644,16 @@ function onEntriesLoaded(lists) {
             byWorld.get(e.world).push(e);
         }
     }
-    const worlds = { story: [], characters: [], world: [] };
+    const worlds = { story: [], characters: [], world: [], attached: false };
     for (const [world, entries] of byWorld) {
         const { kind } = classify(world, entries);
-        if (worlds[kind]) worlds[kind].push(world);
+        if (Array.isArray(worlds[kind])) worlds[kind].push(world);
     }
+    // A book linked to the character, the chat or the persona is meant for this chat, whatever the chat shows.
+    const linked = new Set([lists?.characterLore, lists?.chatLore, lists?.personaLore].filter(Array.isArray).flat().map(e => e?.world));
+    worlds.attached = [...worlds.story, ...worlds.characters, ...worlds.world].some(w => linked.has(w));
+    // A lorebook of the player's own that is linked to the character, the chat or the persona may say it. Read only when nothing else has.
+    worlds.ownLore = () => [lists?.characterLore, lists?.chatLore, lists?.personaLore].filter(Array.isArray).flat().some(e => !e?.disable && showsThisWorld(`${e?.world}\n${e?.comment}\n${e?.content}`, true));
 
     if (cfg.enabled) for (const world of worlds.story) getIndex(world, byWorld.get(world).filter(isStoryEntry));
     if (cfg.routeWorld) {
@@ -519,6 +667,13 @@ function onEntriesLoaded(lists) {
         datedText.set(world, new Map(byWorld.get(world).filter(e => e.extensions?.mha_router?.dated === true).map(e => [e.uid, String(e.content ?? '')])));
     }
     const decision = decide(worlds);
+    if (decision.otherWorld) {
+        lastDecision = { ...decision, removed: takeOut(allLists, worlds, cfg), later: countLater(decision, cfg) };
+        applyMenu(lastDecision);
+        renderStatus();
+        renderChatControls();
+        return;
+    }
 
     // Who each chosen scene is about, so that scenes about other people somewhere else can be marked as such.
     const castRules = bookInfo.get(worlds.characters[0])?.index ?? shipped.characters;
@@ -527,7 +682,7 @@ function onEntriesLoaded(lists) {
             const wanted = new Set(result.picks.filter(p => p.era).map(p => p.uid));
             for (const e of byWorld.get(world) ?? []) {
                 const key = `${world}.${e.uid}`;
-                if (wanted.has(e.uid) && !scenePeople.has(key)) scenePeople.set(key, [...new Set(findMentions(castRules, String(e.content ?? '')).map(normalizeName))]);
+                if (wanted.has(e.uid) && !scenePeople.has(key)) scenePeople.set(key, [...new Set(findMentions(castRules, String(e.content ?? ''), true).map(normalizeName))]);
             }
         }
     }
@@ -1081,6 +1236,21 @@ function frontsHead(f) {
     return `Other fronts: ${f.title}, step ${f.step + 1} of ${f.steps}${by}: ${f.label}`;
 }
 
+/** Said in the panel and by /mha-story in a chat that shows no sign of this world. */
+const OTHER_WORLD = 'Nothing here points to My Hero Academia (not the bot, not your persona, not the chat), so the MHA lorebooks stay out of this chat. If it is an MHA story after all, enter its era above, under "This chat", or with /mha-era.';
+const UNSURE = 'Nothing here points to My Hero Academia yet, but too little has been said to tell, so the MHA lorebooks stay in for now.';
+const OTHER_WORLD_ALL_OFF = 'Nothing here points to My Hero Academia (not the bot, not your persona, not the chat).';
+/** Said between opening a chat and its next reply: what was decided last belongs to the chat before. */
+const NOT_YET = 'Nothing has been picked for this chat yet. That happens with the next reply, or at once with "Check now".';
+/** The books a chat from another world still gets, because their routing is switched off, by what they hold. */
+const leftAlone = d => [['Story', d.worlds.story, d.storyOn], ['Character', d.worlds.characters, d.charactersOn], ['World', d.worlds.world, d.worldOn]].filter(([, names, on]) => names.length && !on);
+/** What to say in such a chat: the books stay out, but for those whose routing is off. */
+function otherWorldLines(d) {
+    const off = leftAlone(d);
+    const kinds = [d.worlds.story, d.worlds.characters, d.worlds.world].filter(names => names.length).length;
+    return [off.length < kinds ? OTHER_WORLD : OTHER_WORLD_ALL_OFF, ...off.map(([what, names]) => `${names.join(', ')}: ${what.toLowerCase()} routing is off, so this book is using its own keys here too.`)];
+}
+
 function renderStatus() {
     const box = $('#mha_router_status');
     if (!box.length) return;
@@ -1100,7 +1270,16 @@ function renderStatus() {
         say('No MHA story, characters or world lorebook is active here, so there is nothing to route.');
         return;
     }
+    if (d.stale) {
+        say(NOT_YET);
+        return;
+    }
+    if (d.otherWorld) {
+        box.html(`${notice}${otherWorldLines(d).map(line => `<div>${escapeHtml(line)}</div>`).join('')}`);
+        return;
+    }
     const lines = notice ? [notice] : [];
+    if (d.unsure) lines.push(`<div class="mha-router-dim">${UNSURE}</div>`);
     if (d.player && d.storyOn) lines.push(`<div class="mha-router-menu">${escapeHtml(playedLine(d.player))}</div>${['custom', 'canon', 'own'].includes(d.player.kind) ? '<div class="mha-router-dim">Said by the bot once. Not right? /mha-changed remove me has it say it again.</div>' : ''}`);
     if (d.changed?.list.length) lines.push(`<details open><summary>Changed in this story (${d.changed.list.length})</summary><div class="mha-router-menu">${escapeHtml(changesList(d.changed.list))}</div><div class="mha-router-dim">Noted by the bot. /mha-changed remove 1 strikes one out; a line in the facts box outranks it.</div></details>`);
     const off = (names, what) => `<div class="mha-router-book">${escapeHtml(names.join(', '))}</div><div class="mha-router-dim">${what} routing is off. The book is using its own keys.</div>`;
@@ -1340,7 +1519,9 @@ function statusBody() {
     const d = lastDecision;
     if (!supported) return 'MHA - Helper Bot Extension: this SillyTavern version is too old (no WORLDINFO_ENTRIES_LOADED event).';
     if (!d || !(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length)) return 'MHA - Helper Bot Extension: no MHA story, characters or world lorebook is active in this chat.';
-    const parts = [];
+    if (d.stale) return `MHA - Helper Bot Extension: ${NOT_YET}`;
+    if (d.otherWorld) return `MHA - Helper Bot Extension: ${otherWorldLines(d).join('\n')}`;
+    const parts = d.unsure ? [UNSURE] : [];
     if (d.worlds.story.length && !d.storyOn) parts.push('Story routing is switched off.');
     for (const book of d.books) {
         const r = book.result;
@@ -1483,6 +1664,7 @@ function registerCommands() {
         name: 'mha-changed',
         callback: async (_args, value) => {
             const raw = String(value ?? '').trim();
+            if (lastDecision?.stale) await rescan();
             const list = () => lastDecision?.changed?.list ?? [];
             const player = () => lastDecision?.player;
             const listing = () => [playedLine(player()), list().length ? changesList(list()) : 'The bot has noted no changes in this story so far.'].filter(Boolean).join('\n');
@@ -1561,7 +1743,15 @@ jQuery(() => {
         });
         eventSource.on(eventTypes.WORLDINFO_UPDATED, name => { indexCache.delete(name); situationCache.delete(name); placeCache.delete(name); bookInfo.delete(name); datedText.delete(name); });
         // A menu built for one chat must not reach another: it is rebuilt by the next scan of an MHA chat.
-        eventSource.on(eventTypes.CHAT_CHANGED, () => { generation = null; dossierAsk = []; applyMenu(null); setTimeout(renderChatControls, 0); checkVersion(); });
+        eventSource.on(eventTypes.CHAT_CHANGED, () => {
+            generation = null;
+            dossierAsk = [];
+            applyMenu(null);
+            // What was picked belongs to the chat before; which books are on is still known, their link to that chat is not.
+            if (lastDecision) lastDecision = { ...lastDecision, stale: true, worlds: { ...lastDecision.worlds, attached: false } };
+            setTimeout(() => { renderChatControls(); renderStatus(); }, 0);
+            checkVersion();
+        });
 
         const host = document.getElementById('extensions_settings2') ?? document.getElementById('extensions_settings');
         if (host) {
