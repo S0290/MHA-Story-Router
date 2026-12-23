@@ -648,6 +648,9 @@ Which name changes:
   like the given name, it is that: `Hawks = Keiko` is Keiko Takami.
 - A hero name of several words is written out: `Mr. Compress = Lady Compress`.
 - A new family name is hers alone. With `Shoto Todoroki = Yuki Himura`, Enji and the house stay Todoroki.
+- A minor character may have that name already: Shoko is Koichi's mother in Vigilantes, too. The one you named so is meant
+  then, and a whole name stays with its owner (`Kota Izumi` next to an Izuku called `Izumi`). A name out of the main cast
+  (`= Mina`) counts for her only together with the family name.
 
 What else to know:
 

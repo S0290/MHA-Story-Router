@@ -73,13 +73,16 @@ export function peopleTable(index) {
         c.sex ||= e.sex;
         count.get(n).set(id, c);
     }
+    // How many entries somebody has: a main character has dozens, somebody's mother a handful.
+    const pages = new Map();
+    for (const e of entries) { const id = root(idOf.get(e)); pages.set(id, (pages.get(id) ?? 0) + 1); }
     const table = new Map();
     for (const [n, by] of count) {
         const list = [...by].sort((a, b) => b[1].n - a[1].n);
         const all = list.reduce((sum, [, c]) => sum + c.n, 0);
         const [id, first] = list[0];
         const many = first.n < all * MOSTLY;
-        table.set(n, { id, sex: first.sex || (many ? '' : list.find(([, c]) => c.sex)?.[1].sex ?? ''), many, ids: new Set(many ? list.map(x => x[0]) : [id]) });
+        table.set(n, { id, sex: first.sex || (many ? '' : list.find(([, c]) => c.sex)?.[1].sex ?? ''), many, ids: new Set(many ? list.map(x => x[0]) : [id]), pages: many ? 0 : pages.get(id) ?? 0 });
     }
     index.peopleTable = table;
     return table;
@@ -328,11 +331,11 @@ const bornName = person => fullNames(person)[0] ?? null;
 const same = (a, b) => spellings(a).includes(norm(b)) || spellings(b).includes(norm(a));
 const OF_A_FAMILY = ['family', 'house', 'household', 'home', 'estate', 'residence', 'siblings', 'children', 'brothers', 'sisters', 'kids', 'parents', 'clan', 'name', 'line', 'bloodline', 'blood'];
 /** Words beside which a name of theirs is somebody else's: "Enji" and "Todoroki", "Ishiyama" and "Ken"; "Fa Jin" is a Quirk. */
-function besides(index, person, word) {
+function besides(table, id, word) {
     const out = new Set(norm(word) === 'jin' ? ['fa'] : []);
-    for (const [name, x] of peopleTable(index)) {
+    for (const [name, x] of table) {
         const w = name.split(' ');
-        if (w.length === 2 && !x.ids.has(person.id) && w.includes(norm(word)) && !w.some(y => NO_NAME.test(cap(y)))) out.add(w[0] === norm(word) ? w[1] : w[0]);
+        if (w.length === 2 && !x.ids.has(id) && w.includes(norm(word)) && !w.some(y => NO_NAME.test(cap(y)))) out.add(w[0] === norm(word) ? w[1] : w[0]);
     }
     return [...out];
 }
@@ -355,7 +358,7 @@ export function renames(index, person, left, newName) {
     const pairs = [];
     const put = (a, b, more = []) => {
         if (!a || !b || norm(a) === norm(b) || pairs.some(([x]) => norm(x) === norm(a))) return;
-        const not = wordsOf(a).length === 1 ? [...besides(index, person, a), ...more] : [];
+        const not = wordsOf(a).length === 1 ? [...besides(peopleTable(index), person.id, a), ...more] : [];
         pairs.push(not.length ? [a, b, not] : [a, b]);
     };
     if (to.length === 1) {
@@ -469,7 +472,7 @@ export function swapsSaid(index, text, called = '') {
         if (w.some((x, k) => k !== i && !plain(x))) return false;
         const front = [before, ...w.slice(0, i)].join(i ? ' ' : '');
         const title = /\b(Mr|Mister|Mrs|Ms|Miss|Madame?)\.?\s*$/i.exec(front)?.[1];
-        if (title && (besides(index, person, w[i]).length || /^(?:mr|mister)$/i.test(title) !== (person.sex === 'm'))) return false;
+        if (title && (besides(peopleTable(index), person.id, w[i]).length || /^(?:mr|mister)$/i.test(title) !== (person.sex === 'm'))) return false;
         const nicknamed = /(\p{Lu}[\p{L}'’-]*)\s+["“”'‘’([][^"“”()[\]\n]{1,30}["“”'’)\]]\s*$/u.exec(front)?.[1];
         return !nicknamed || personOf(index, `${nicknamed} ${w[i]}`)?.id === person.id;
     };
@@ -686,16 +689,26 @@ export function recastText(text, swaps, table, page = {}, stored = {}) {
     }).join('\n');
 }
 
+/** Whoever has no more entries than this is hardly ever meant by a first name alone (Tomoko Shiretoko is Ragdoll). */
+const FEW_PAGES = 22;
+
 /**
- * What was said in the chat under a new name, with the name the books know: "Shoko" → "Shoto".
+ * What was said in the chat under a new name, with the name the books know: "Shoko" → "Shoto". Somebody else may go by
+ * that name: next to a person with a few entries (Shoko Haimawari, a mother in Vigilantes) it is the one the player has
+ * named so, and next to one of the cast (Mina Ashido) only together with the family name. A whole name of somebody else
+ * stays ("Kota Izumi" with an Izuku called Izumi).
  * @returns {((text: string) => string)|null} null when nobody goes by another name
  */
 export function canonNames(swaps, table) {
     const pairs = (swaps ?? []).flatMap(s => {
-        const back = s.rename.map(([from, to]) => [to, from]);
-        // A new name that somebody else of the books goes by is left alone, except together with the family name.
-        const free = back.filter(([to]) => { const t = table.get(norm(to)); return !t || (!t.many && t.id === s.id); });
-        if (free.length === back.length) return back;
+        const mine = Math.max(0, ...s.names.map(n => table.get(norm(n))).filter(t => t?.id === s.id).map(t => t.pages));
+        const free = [];
+        for (const [from, to] of s.rename) {
+            const t = table.get(norm(to));
+            const own = !t || (!t.many && t.id === s.id);
+            if (own || (!t.many && t.pages <= FEW_PAGES && t.pages * 3 <= mine)) free.push([to, from, besides(table, s.id, to)]);
+        }
+        if (free.length === s.rename.length) return free;
         const full = s.names.find(n => wordsOf(n).length === 2 && s.rename.some(([from]) => wordsOf(n).includes(from)));
         return full ? [[renameIn(full, s.rename), full], ...free] : free;
     });
