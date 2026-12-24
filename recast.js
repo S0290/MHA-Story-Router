@@ -395,25 +395,40 @@ const SAYS_F = String.raw`(?:female|girl|woman|lady|she\/her|fem)`;
 const SAYS_M = String.raw`(?:male|boy|man|guy|he\/him|masc)`;
 const readSex = s => (new RegExp(`^${SAYS_F}$|^f$`, 'i').test(s) ? 'f' : new RegExp(`^${SAYS_M}$|^m$`, 'i').test(s) ? 'm' : '');
 
+/** The longest description of one person that is sent, in characters: some 700 words. */
+export const LOOKS_MAX = 4000;
+/** What a description starts with. After a new name a comma, a bracket or a dash will do as well: no name has one in it. */
+const DESCRIBED = /[:;：；]/, AFTER_NAME = /[,，(（]|\s[-–—]\s/;
+
 /**
- * Reads the lines of the "Gender swap" field: "Shoto Todoroki", "Shoto Todoroki = Shoko", "Shoto = Shoko: short hair".
+ * Reads the lines of the "Gender swap" field: "Shoto Todoroki", "Shoto Todoroki = Shoko", "Shoto = Shoko; short hair".
  * @param {string[]} lines
- * @returns {{name: string, newName: string, looks: string, to: string}[]}
+ * @returns {{name: string, newName: string, looks: string, to: string, cut: boolean}[]} `cut`: the description was too long
  */
 export function parseSwaps(lines) {
     const out = [];
     for (const raw of lines ?? []) {
         const line = String(raw ?? '').replace(/^\s*[-•*]\s*/, '').trim();
         if (!line) continue;
-        const colon = line.indexOf(':');
-        const looks = colon < 0 ? '' : line.slice(colon + 1).trim();
-        let head = (colon < 0 ? line : line.slice(0, colon)).trim(), to = '';
+        const at = line.search(DESCRIBED);
+        let looks = at < 0 ? '' : line.slice(at + 1).trim();
+        let head = (at < 0 ? line : line.slice(0, at)).trim(), to = '';
         head = head.replace(/\(([^)]*)\)/g, (all, x) => { const s = readSex(x.trim()); if (s) { to = s; return ' '; } return all; });
         // (Not "Lady": that is Lady Nagant's name.)
         head = head.replace(new RegExp(`^(${SAYS_F.slice(3, -1).replace('|lady', '')}|${SAYS_M.slice(3, -1)})(?:\\s+|!)`, 'i'), (all, x) => { to = readSex(x); return ''; });
-        const [left, right = ''] = head.split(/\s*(?:=|→|->|=>)\s*/);
-        const name = left.replace(/\s+/g, ' ').trim();
-        if (name) out.push({ name, newName: right.replace(/\s+/g, ' ').trim().slice(0, 60), looks: looks.slice(0, 600), to });
+        let [left, right = ''] = head.split(/\s*(?:=>|->|→|=)\s*/);
+        const more = AFTER_NAME.exec(right);
+        if (more) {
+            const rest = right.slice(more.index + more[0].length) + (at < 0 ? '' : `${line[at]} ${looks}`);
+            looks = (/[(（]/.test(more[0]) ? rest.replace(/[)）]/, '') : rest).trim();
+            right = right.slice(0, more.index);
+        }
+        const name = left.replace(/\s+/g, ' ').trim(), cut = looks.length > LOOKS_MAX;
+        if (cut) looks = `${looks.slice(0, LOOKS_MAX).replace(/\s+\S*$/, '')} …`;
+        let newName = right.replace(/\s+/g, ' ').trim().slice(0, 60);
+        // "shoko": a name all the same, and it is going to stand on every page.
+        if (newName === newName.toLowerCase()) newName = newName.replace(/(?<![\p{L}'’])\p{Ll}/gu, c => c.toUpperCase());
+        if (name) out.push({ name, newName, looks, to, cut });
     }
     return out.slice(0, 20);
 }
@@ -723,6 +738,12 @@ const SHEETS = {
         is: grown => (grown ? 'a woman' : 'a girl'),
         text: grown => (grown ? 'She is the youngest child of Enji and Rei Todoroki and the younger sister of Toya, Fuyumi and Natsuo. Hair long and straight, white on her right and crimson on her left; right eye dark grey, left eye turquoise in a large burn scar.' : 'She is the youngest child of Enji and Rei Todoroki and the younger sister of Toya, Fuyumi and Natsuo. Hair long and straight to the middle of her back, split down the middle, white on her right and crimson on her left; right eye dark grey, left eye turquoise in a large burn scar; tall for a girl. At U.A. she wears the girls\' uniform and lives on the girls\' side of Heights Alliance, on the fifth floor with Momo Yaoyorozu and Tsuyu Asui, so Class 1-A has thirteen boys and seven girls.'),
         short: grown => `Youngest child of Enji and Rei Todoroki, younger sister of Toya, Fuyumi and Natsuo.${grown ? '' : ' At U.A. she wears the girls\' uniform and lives on the girls\' side of Heights Alliance.'}`,
+        // Feature by feature, with the words that show that the player's own description has it already.
+        looks: [
+            [/\b(?:hair\w*|haired|bald|braid\w*|ponytail|pigtails?|twintails?|bob|bun)\b/i, 'hair long and straight, split down the middle, white on her right and crimson on her left'],
+            [/\b(?:eye[sd]?|eyed|heterochrom\w*)\b/i, 'right eye dark grey, left eye turquoise'],
+            [/\b(?:scar\w*|burn(?:s|t|ed)?)\b/i, 'a large burn scar round her left eye'],
+        ],
     },
 };
 
@@ -746,10 +767,14 @@ export function formatSwaps(swaps, isHere = () => true, era = null) {
         if (turned) { ways.add(s.to); parts.push(`${name} is ${sheet?.is(grown) ?? (s.to === 'f' ? 'female' : 'male')} (${she}/${s.to === 'f' ? 'her' : 'him'}) and always has been.`); }
         if (s.rename.length) parts.push(`${cap(turned ? she : 'they')} ${turned ? 'goes' : 'go'} by ${s.rename.map(([from, to]) => `${to} where canon has ${from}`).join(', ')}.`);
         if (isHere(s)) {
-            if (s.looks) parts.push(`${turned ? cap(her) : 'Their'} looks: ${s.looks.replace(/[.\s]+$/, '')}.`);
+            if (s.looks) parts.push(`As the player describes ${turned ? (s.to === 'f' ? 'her' : 'him') : 'them'}: ${s.looks.replace(/[.\s]+$/, '').replace(/([^!?…])$/, '$1.')}`);
             else if (s.player) parts.push(`${turned ? cap(her) : 'Their'} looks are as the player's persona has them.`);
             if (sheet) parts.push(!s.looks && !s.player ? sheet.text(grown) : sheet.short(grown));
-            else if (turned && !s.looks && !s.player) parts.push(`${cap(her)} face, colouring, marks and everything ${her} Quirk does to ${s.to === 'f' ? 'her' : 'his'} body are the ones canon gives, on ${s.to === 'f' ? 'a girl or a woman' : 'a boy or a man'} of the same age; uniform, clothes and costume are of the same design in the ${s.to === 'f' ? 'girls\' or women\'s' : 'boys\' or men\'s'} cut.`);
+            // What the description says nothing of stays canon's.
+            const open = sheet && s.looks && !s.player ? sheet.looks.filter(([has]) => !has.test(s.looks)).map(([, is]) => is) : [];
+            if (open.length) parts.push(`The rest of her looks: ${open.join('; ')}.`);
+            if (!sheet && turned && s.looks && !s.player) parts.push(`Whatever that leaves out of ${her} looks and ways is as canon has it, on ${s.to === 'f' ? 'a girl or a woman' : 'a boy or a man'} of the same age.`);
+            if (!sheet && turned && !s.looks && !s.player) parts.push(`${cap(her)} face, colouring, marks and everything ${her} Quirk does to ${s.to === 'f' ? 'her' : 'his'} body are the ones canon gives, on ${s.to === 'f' ? 'a girl or a woman' : 'a boy or a man'} of the same age; uniform, clothes and costume are of the same design in the ${s.to === 'f' ? 'girls\' or women\'s' : 'boys\' or men\'s'} cut.`);
         }
         lines.push(`- ${parts.join(' ')}`);
     }

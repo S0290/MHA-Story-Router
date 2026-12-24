@@ -635,11 +635,14 @@ line, or use `/mha-swap`.
 ```
 Shoto Todoroki
 Shoto Todoroki = Shoko
-Katsuki Bakugo = Katsumi: ash-blond hair to the shoulders, her mother's face
+Katsuki Bakugo = Katsumi; ash-blond hair to the shoulders, her mother's face, a loud laugh
 ```
 
-The name alone is enough. A name after `=` is what she is called here, and what follows a colon is how she looks. With "In
-every chat" ticked the lines count in every MHA chat that has none of its own.
+The name alone is enough. A name after `=` is what she is called here. What follows a `;` or a `:` describes her: looks, manner,
+clothes, whatever should stay the same from reply to reply. Since 1.32.4 that can be up to 4,000 characters (some 700 words)
+instead of 600, all on one line. It is sent with every reply in which she is there or spoken of, so a long one costs tokens each
+time. What it leaves out is as canon has it. With "In every chat" ticked the lines count in every MHA chat that has none of its
+own.
 
 Which name changes:
 

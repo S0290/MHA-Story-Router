@@ -17,7 +17,7 @@ import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldVie
 import { FRONTS_DEFAULTS, readTimetables, frontsNow } from './fronts.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 import { WHATIF_DEFAULTS, WHAT_IFS, BY_ID, BRANCHES, allowed, applyEdits } from './whatif.js';
-import { canonNames, formatSwaps, pageOwners, parseSwaps, peopleTable, personOf, recastText, renameIn, swapsNow } from './recast.js';
+import { LOOKS_MAX, canonNames, formatSwaps, pageOwners, parseSwaps, peopleTable, personOf, recastText, renameIn, swapsNow } from './recast.js';
 
 const MODULE = 'mha_story_router';
 const LOG = '[MHA - Helper Bot Extension]';
@@ -27,7 +27,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.32.2';
+const VERSION = '1.32.4';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -1243,8 +1243,8 @@ const PANEL_HTML = `
       <label for="mha_router_facts" title="Where this story differs from canon, one fact per line: who is alive, who knows what, what your character is. The lorebooks tell canon and load every turn; these lines are sent with every reply as your continuity decisions, which the card ranks above any lorebook entry. They are kept with this chat only.">Facts of this story (one per line)</label>
       <textarea id="mha_router_facts" class="text_pole" rows="4" placeholder="Twice is alive.&#10;Bethoven is a lieutenant of the Black Regiment."></textarea>
       <small id="mha_router_facts_note" class="mha-router-hint"></small>
-      <label for="mha_router_swaps" title="One person per line, by the name canon has. &quot;Shoto Todoroki&quot; alone makes him a girl, &quot;Shoto Todoroki = Shoko&quot; gives her another name as well, and what stands after a colon is how she looks. Works for everybody in the books, both ways. The pages are read in the right words before they go to the bot; the lorebooks themselves stay as they are. What your persona, your facts or your first messages say about somebody counts without a line here.">Gender swap (one person per line)</label>
-      <textarea id="mha_router_swaps" class="text_pole" rows="2" placeholder="Shoto Todoroki = Shoko"></textarea>
+      <label for="mha_router_swaps" title="One person per line, by the name canon has. &quot;Shoto Todoroki&quot; alone makes him a girl, &quot;Shoto Todoroki = Shoko&quot; gives her another name as well, and what stands after a semicolon or a colon tells the bot how she looks and is, in as many words as you like (up to 4,000 characters, all on one line). Works for everybody in the books, both ways. The pages are read in the right words before they go to the bot; the lorebooks themselves stay as they are. What your persona, your facts or your first messages say about somebody counts without a line here.">Gender swap (one person per line)</label>
+      <textarea id="mha_router_swaps" class="text_pole" rows="2" placeholder="Shoto Todoroki = Shoko; short hair, quiet, blunt"></textarea>
       <label class="checkbox_label" for="mha_router_swaps_all" title="On: these lines count in every MHA chat that has none of its own. Off: in this chat only."><input id="mha_router_swaps_all" type="checkbox"><span>In every chat</span></label>
       <div id="mha_router_swaps_list" class="mha-router-list"></div>
       <details id="mha_router_branches_box">
@@ -1322,7 +1322,7 @@ const changePrefs = async change => {
 /** The characters book in use, or the rules that ship with the extension. */
 const peopleBook = () => bookInfo.get(lastDecision?.worlds?.characters?.[0])?.index ?? shipped.characters;
 const comesFrom = from => (from === 'you' ? '' : ` (from ${from})`);
-const swapText = s => `${s.shown ?? s.label}${s.to !== s.sex ? ` is ${s.to === 'f' ? 'female' : 'male'}` : ''}${s.rename.length ? `${s.to !== s.sex ? ',' : ' is'} called ${s.rename.map(([, to]) => to).join(' ')}` : ''}${comesFrom(s.from)}`;
+const swapText = s => `${s.shown ?? s.label}${s.to !== s.sex ? ` is ${s.to === 'f' ? 'female' : 'male'}` : ''}${s.rename.length ? `${s.to !== s.sex ? ',' : ' is'} called ${s.rename.map(([, to]) => to).join(' ')}` : ''}${s.looks ? ', with your description' : ''}${comesFrom(s.from)}`;
 /** A canon name as somebody may type it, for the lines of the "Gender swap" field. */
 const swapPerson = line => { const p = peopleBook(), s = parseSwaps([line])[0]; return p?.byName && s ? personOf(p, s.name) : null; };
 
@@ -1340,6 +1340,7 @@ function renderSwaps(prefs) {
     const people = peopleBook();
     if (!people?.byName) return;
     for (const line of lines) if (line.trim() && !swapPerson(line)) list.append(listRow(`Not in the books: ${parseSwaps([line])[0]?.name ?? line}. Use the name canon has.`));
+    for (const s of parseSwaps(lines)) if (s.cut) list.append(listRow(`${s.newName || s.name}: the description is longer than ${LOOKS_MAX.toLocaleString('en')} characters. The rest is left out.`));
     for (const id of prefs.swapsOff) list.append(listRow(`As in canon here: ${personOf(people, id)?.label ?? id}`, 'Undo', () => changePrefs(next => { next.swapsOff = next.swapsOff.filter(x => x !== id); })));
 }
 
@@ -1963,9 +1964,9 @@ function registerCommands() {
             renderChatControls();
             return listing();
         },
-        unnamedArgumentList: text('a canon name, "name = new name", "off name", "list" or "clear"'),
+        unnamedArgumentList: text('a canon name, "name = new name", "name = new name; description", "off name", "list" or "clear"'),
         returns: 'who is of the other sex in this chat',
-        helpString: 'Makes somebody from canon a girl or a boy in this chat, with another name if you like: "/mha-swap Shoto Todoroki = Shoko". The pages about them are read in the right words before they go to the bot. "/mha-swap off Shoto" takes it back, "/mha-swap" alone lists who is swapped.',
+        helpString: 'Makes somebody from canon a girl or a boy in this chat, with another name if you like: "/mha-swap Shoto Todoroki = Shoko". A description can follow: "/mha-swap Shoto Todoroki = Shoko; short hair, quiet, blunt". The pages about them are read in the right words before they go to the bot. "/mha-swap off Shoto" takes it back, "/mha-swap" alone lists who is swapped.',
     });
     add({
         name: 'mha-whatif',
