@@ -85,6 +85,11 @@ export function createNotebook(api) {
         const why = api.problem();
         if (!why) return null;
         if (busy) return [box('One moment', h('p', {}, 'Looking at your chat and the books…'))];
+        if (api.otherWorld()) {
+            const pick = h('select', { id: 'mha_nb_start', 'data-key': 'start' }, Object.entries(PERIODS).map(([era, name]) => h('option', { value: era }, `${era} · ${name}`)));
+            return [box('Not an MHA story?', h('p', {}, why), h('label', { for: 'mha_nb_start' }, 'If it is one after all, choose the period it plays in:'), pick,
+                button('It is an MHA story', () => api.setEra(pick.value), { on: true, key: 'start-go' }))];
+        }
         return [box('Nothing to show yet', h('p', {}, why), button('Check now', () => api.rescan(), { on: true, key: 'check', glyph: 'fa-rotate' }))];
     }
 
@@ -148,6 +153,7 @@ export function createNotebook(api) {
         if (scenes.length) out.push(fold('scenes', `Scenes loaded (${scenes.length})`, false, h('ul', {}, scenes.map(p => h('li', {}, say(p.title), ' ', h('small', {}, plainReason(p.reason)))))));
         const world = (d.atlas ?? []).flatMap(a => a.result.active ? a.result.picks : []);
         if (world.length) out.push(fold('world', `Places, Quirks and groups loaded (${world.length})`, false, h('ul', {}, world.map(p => h('li', {}, say(p.title), ' ', h('small', {}, p.term ? `${p.reason}: ${p.term}` : p.reason))))));
+        out.push(fold('last', 'Everything about the last reply', false, h('div', { class: 'mha-router mha-nb-last' }, api.lastScan())));
         out.push(h('div', { class: 'mha-nb-end' }, button('Check now', () => api.rescan(), { small: true, key: 'check', glyph: 'fa-rotate' })));
         return out;
     }
@@ -212,7 +218,9 @@ export function createNotebook(api) {
 
     function drawChanges(d) {
         const list = d?.stale ? [] : d?.changed?.list ?? [];
-        return list.length ? [h('h4', {}, 'Noted by the bot'), list.map((c, i) => row(h('p', {}, h('b', {}, `${c.name}: `), c.text, c.era ? h('small', {}, ` since ${c.era}`) : null), button('Strike out', () => api.strike(c), { small: true, key: `strike-${i}`, label: `Strike out: ${c.name}: ${c.text}` })))] : [];
+        const out = list.length ? [h('h4', {}, 'Noted by the bot'), list.map((c, i) => row(h('p', {}, h('b', {}, `${c.name}: `), c.text, c.era ? h('small', {}, ` since ${c.era}`) : null), button('Strike out', () => api.strike(c), { small: true, key: `strike-${i}`, label: `Strike out: ${c.name}: ${c.text}` })))] : [];
+        const struck = api.prefs().struck.length;
+        return struck ? [...out, row(dim(`${count(struck, 'note')} struck out.`), button('Bring back', () => api.restoreChanges(), { small: true, key: 'strike-back' }))] : out;
     }
 
     function buildStory() {
@@ -266,12 +274,22 @@ export function createNotebook(api) {
         };
         parts.swaps = h('div');
         parts.whatIfs = h('div');
+        parts.sent = h('div');
+        f.files = h('datalist', { id: 'mha_nb_files' });
+        f.file = h('input', { type: 'text', id: 'mha_nb_file', list: 'mha_nb_files', placeholder: 'Mirko', autocomplete: 'off', oninput: () => { f.fileSaid.textContent = ''; } });
+        f.fileSaid = h('p', { class: 'mha-nb-wrong', role: 'status' });
+        parts.dossiers = box('Send a dossier', f.files, h('label', { for: 'mha_nb_file' }, 'One person\'s whole history goes out with your next message, later events included.'), f.file,
+            h('div', { class: 'mha-nb-row' }, h('div', { class: 'mha-nb-grow' }, f.fileSaid), button('Send', () => {
+                const found = f.file.value.trim() ? api.dossierOf(f.file.value.trim()) : null;
+                f.fileSaid.textContent = found ? '' : f.file.value.trim() ? 'There is no dossier for that name. Side characters have one, the main cast do not.' : 'Say first who it is.';
+                if (found) { f.file.value = ''; api.askDossier(found.person, true); }
+            }, { on: true, key: 'file-send' })), parts.sent);
         return h('div', { class: 'mha-nb-page mha-nb-two' },
-            box('Gender swap', f.names,
+            h('div', {}, box('Gender swap', f.names,
                 h('label', { for: 'mha_nb_who' }, 'Who, by the name in canon'), f.who,
                 h('label', { for: 'mha_nb_new' }, 'New name (may stay empty)'), f.name,
                 h('label', { for: 'mha_nb_looks' }, 'Looks, manner, anything (may stay empty)'), f.looks, f.count,
-                h('div', { class: 'mha-nb-row' }, h('div', { class: 'mha-nb-grow' }, f.say), button('Swap', add, { on: true, key: 'swap-add' })), f.everywhere, parts.swaps),
+                h('div', { class: 'mha-nb-row' }, h('div', { class: 'mha-nb-grow' }, f.say), button('Swap', add, { on: true, key: 'swap-add' })), f.everywhere, parts.swaps), parts.dossiers),
             parts.whatIfs);
     }
 
@@ -279,7 +297,7 @@ export function createNotebook(api) {
         const prefs = api.prefs(), out = [];
         for (const [i, line] of api.swaps().entries()) {
             out.push(row([h('p', {}, h('b', {}, line.label), line.newName ? ` → ${line.newName}` : ' → the other sex'), line.looks ? h('p', { class: 'mha-nb-dim mha-nb-short' }, line.looks) : null, line.known ? null : h('p', { class: 'mha-nb-wrong' }, 'Not in the books. Use the name canon has.'), line.cut ? h('p', { class: 'mha-nb-wrong' }, 'The description is too long. The rest is left out.') : null],
-                button('Edit', () => parts.form.edit(line), { small: true, key: `swap-edit-${i}`, label: `Edit ${line.label}` }), button('Undo', () => api.removeSwap(line.raw), { small: true, key: `swap-undo-${i}`, label: `Undo ${line.label}` })));
+                button('Edit', () => parts.form.edit(line), { small: true, key: `swap-edit-${i}`, label: `Edit ${line.label}` }), button('Undo', () => { quiet(); api.removeSwap(line.raw); }, { small: true, key: `swap-undo-${i}`, label: `Undo ${line.label}` })));
         }
         if (!d?.stale) for (const s of d?.swaps ?? []) if (s.from !== 'you') out.push(row(h('p', {}, api.swapText(s)), button('Undo', () => api.stopSwap(s.id, true), { small: true, key: `swap-stop-${s.id}` })));
         for (const id of prefs.swapsOff) out.push(row(h('p', {}, `As in canon here: ${api.personLabel(id)}`), button('Take back', () => api.stopSwap(id, false), { small: true, key: `swap-back-${id}` })));
@@ -302,6 +320,10 @@ export function createNotebook(api) {
         const all = api.swapsEverywhere();
         put(parts.form.everywhere, row(h('p', {}, 'These swaps count in every chat'), toggle(all, () => api.setSwapsEverywhere(!all), 'These swaps count in every chat', 'swap-all')));
         put(parts.swaps, drawSwaps(d));
+        const files = api.dossierNames();
+        parts.dossiers.hidden = !files.length;
+        if (parts.form.files.childElementCount !== files.length) parts.form.files.replaceChildren(...files.map(n => h('option', { value: n })));
+        put(parts.sent, api.dossiersAsked().map(p => row(h('p', {}, `${p}: goes out next`), button('Take back', () => api.askDossier(p, false), { small: true, key: `file-back-${p}` }))));
         put(parts.whatIfs, drawWhatIfs(d));
     }
 
@@ -372,8 +394,12 @@ export function createNotebook(api) {
         document.body.append(dialog);
     }
 
+    /** What the forms said last does not belong to the next visit. */
+    const quiet = () => { parts.form.say.textContent = parts.form.fileSaid.textContent = ''; };
+
     function show(id) {
         page = id;
+        quiet();
         body.scrollTop = 0;
         refreshNow();
     }
@@ -415,6 +441,7 @@ export function createNotebook(api) {
         if (PAGES.some(([x]) => x === id)) page = id;
         shownEra = null;
         delete parts.facts.dataset.typed;
+        quiet();
         if (!dialog.open) dialog.showModal();
         body.scrollTop = 0;
         busy = true;

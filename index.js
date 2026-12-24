@@ -29,7 +29,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.33.0';
+const VERSION = '1.34.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -1034,6 +1034,10 @@ const PANEL_HTML = `
     </div>
     <div class="inline-drawer-content">
       <div class="mha-router-row"><div id="mha_router_notebook" class="menu_button menu_button_icon"><i class="fa-solid fa-book-open"></i><span>Open the Hero notebook</span></div></div>
+      <small class="mha-router-hint">Everything is in there: the scene, the story map, the characters and all settings. The book button beside the message box opens it too.</small>
+      <details id="mha_router_old">
+      <summary>The plain settings panel</summary>
+      <div id="mha_router_plain">
       <label class="checkbox_label" for="mha_router_enabled">
         <input id="mha_router_enabled" type="checkbox">
         <span>Route the story lorebook</span>
@@ -1264,6 +1268,8 @@ const PANEL_HTML = `
         <div id="mha_router_refresh" class="menu_button">Check now</div>
       </div>
       <div id="mha_router_status" class="mha-router-status">Open an MHA chat to see what the router picks.</div>
+      </div>
+      </details>
     </div>
   </div>
 </div>`;
@@ -1649,7 +1655,7 @@ function nothingToShow() {
     if (!d) return 'Open an MHA chat to see what the bot is given.';
     if (!(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length)) return 'None of the MHA lorebooks is switched on here.';
     if (d.stale) return NOT_YET;
-    return d.otherWorld ? 'This chat does not look like an MHA story, so the MHA lorebooks stay out of it. If it is one after all, set the field "Era" under "This chat" in the extension\'s settings panel (Extensions).' : '';
+    return d.otherWorld ? 'This chat does not look like an MHA story, so the MHA lorebooks stay out of it.' : '';
 }
 
 /** Whether the open chat is one for the notebook: as the last scan saw it, or by its card and messages before the first scan. */
@@ -1682,9 +1688,11 @@ const notebook = createNotebook({
     factsNote: () => $('#mha_router_facts_note').text(),
     strike: change => changePrefs(next => { next.struck = [...new Set([...next.struck, changeKey(change)])]; }),
     playedLine, whatIfLine, swapText, frontsHead,
+    restoreChanges: () => changePrefs(next => { next.struck = []; }),
     askPlayerAgain: () => { const said = lastDecision?.player?.said; if (said) changePrefs(next => { next.struck = [...new Set([...next.struck, said])]; }); },
     dossierOf: name => { const people = peopleBook(); return settings().dossiers !== 'off' && people?.dossiers ? findDossier(people, name) : null; },
     dossiersAsked: () => dossierAsk,
+    dossierNames: () => (settings().dossiers === 'off' ? [] : [...new Set([...(peopleBook()?.dossiers?.values() ?? [])].map(d => d.person))].sort((a, b) => a.localeCompare(b))),
     askDossier: (person, on) => { dossierAsk = on ? [...new Set([...dossierAsk, person])] : dossierAsk.filter(x => x !== person); rescan(); },
     names: portraitNames,
     swaps: () => swapLines(chatPrefs()).filter(l => l.trim()).map(raw => {
@@ -1718,7 +1726,10 @@ const notebook = createNotebook({
     }),
     autoWhatIfs: () => settings().autoWhatIfs !== false,
     setAutoWhatIfs: on => { settings().autoWhatIfs = on; ctx().saveSettingsDebounced(); rescan().then(renderChatControls); },
-    panel: () => document.querySelector('#mha_router_panel .inline-drawer-content'),
+    panel: () => document.getElementById('mha_router_plain'),
+    /** The lines of "Last scan" as the plain panel shows them. */
+    lastScan: () => [...(document.getElementById('mha_router_status')?.childNodes ?? [])].map(x => x.cloneNode(true)),
+    otherWorld: () => !!lastDecision?.otherWorld && !lastDecision.stale,
     /** Sets a field of the settings panel as if by hand, so that its own rules (limits, saving) apply. */
     setInput: (input, value) => $(input).prop(input.type === 'checkbox' ? 'checked' : 'value', value).trigger('change'),
     look: () => settings().notebookLook,

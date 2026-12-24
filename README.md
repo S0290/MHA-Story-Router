@@ -57,18 +57,22 @@ off is left to its own keys. The panel says when a chat was taken for another wo
 The book button beside the message box opens the extension's own window, drawn like a hero comic. The same window opens from
 the wand menu ("MHA Hero notebook"), from the button at the top of the settings panel and with `/mha-notebook`.
 
-- **Now:** the period and the scene, who is in it with the state they are in, a dossier to send, how a battle stands elsewhere,
-  and what was loaded.
+- **Now:** the period and the scene, who is in it with the state they are in, how a battle stands elsewhere, and everything
+  that was loaded for the last reply and why.
 - **Story:** a map of every period with its scenes. Pin a scene, fix the chat to a period, search all scenes, and write down
   what is different in your story.
-- **Characters:** the gender swap as a form with a field for the description, and the what-ifs as switches.
+- **Characters:** the gender swap as a form with a field for the description, a dossier to send, and the what-ifs as switches.
 - **Settings:** every setting of the panel, with what it does, and the look.
 
 **Looks.** Hero day and Night patrol follow the clock of your story while you are on the heroes' side. Play a villain and it turns
 into the Villain hideout, play a vigilante and it is the Vigilante rooftop. It goes by the Affiliation line of the HUD, then by
 whom you play, then by your persona. You can also choose one look for good.
 
-The window sends nothing to the bot and costs no tokens. The settings panel is still there and shows the same settings.
+The window sends nothing to the bot and costs no tokens. The plain settings panel is still there under Extensions, folded away
+below the button; both show the same settings. Where this README says "panel", the notebook has it too.
+
+The headings are set in Bangers by the Bangers Project Authors (SIL Open Font License, see `Bangers-OFL.txt`). It comes with the
+extension; nothing is loaded from elsewhere.
 
 ## What you need
 
