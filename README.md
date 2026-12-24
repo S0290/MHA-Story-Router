@@ -52,6 +52,24 @@ Entries of your own stay, even when the MHA entries were merged into the same lo
 off is left to its own keys. The panel says when a chat was taken for another world; entering its era there, or with
 `/mha-era`, brings the books back.
 
+## The Hero notebook
+
+The book button beside the message box opens the extension's own window, drawn like a hero comic. The same window opens from
+the wand menu ("MHA Hero notebook"), from the button at the top of the settings panel and with `/mha-notebook`.
+
+- **Now:** the period and the scene, who is in it with the state they are in, a dossier to send, how a battle stands elsewhere,
+  and what was loaded.
+- **Story:** a map of every period with its scenes. Pin a scene, fix the chat to a period, search all scenes, and write down
+  what is different in your story.
+- **Characters:** the gender swap as a form with a field for the description, and the what-ifs as switches.
+- **Settings:** every setting of the panel, with what it does, and the look.
+
+**Looks.** Hero day and Night patrol follow the clock of your story while you are on the heroes' side. Play a villain and it turns
+into the Villain hideout, play a vigilante and it is the Vigilante rooftop. It goes by the Affiliation line of the HUD, then by
+whom you play, then by your persona. You can also choose one look for good.
+
+The window sends nothing to the bot and costs no tokens. The settings panel is still there and shows the same settings.
+
 ## What you need
 
 - SillyTavern 1.19.1 or a version close to it (1.20.1 works too). The router relies on the `WORLDINFO_ENTRIES_LOADED` event; on a
@@ -105,6 +123,7 @@ Type them into the message box like a message and press Enter. The answer appear
 
 | Command | What it does |
 |---|---|
+| `/mha-notebook` | Opens the Hero notebook, the window with everything below as buttons. |
 | `/mha-story` | Tells what is active right now: the period, the scenes, the people with their states, the places and Quirks. |
 | `/mha-fact Twice is alive.` | Adds a fact of your story that differs from canon. The bot gets your facts with every reply. |
 | `/mha-fact` | Lists your facts. `/mha-fact remove 2` takes the second one out, `/mha-fact clear` all of them. |

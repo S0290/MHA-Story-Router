@@ -1059,7 +1059,7 @@ function spanText(days) {
  * follows the usual calendar of the series. It is a guide for a time skip and nothing more: a campaign keeps its
  * own clock, and the bot is told to go by where its story stands.
  */
-const ERA_CALENDAR = Object.freeze({
+export const ERA_CALENDAR = Object.freeze({
     'MHA-00': 'the months up to late February', 'MHA-01': 'late February', 'MHA-02': 'early April', 'MHA-03': 'April',
     'MHA-04': 'April', 'MHA-05': 'early May', 'MHA-06': 'May to early June', 'MHA-07': 'late June to July',
     'MHA-08': 'late July to August', 'MHA-09': 'August', 'MHA-10': 'late August to September',

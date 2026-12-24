@@ -11,12 +11,14 @@
  *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, readChanges, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, readChanges, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, namesSomeone, normalizeName, addRecordInfo, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, isWorldBook, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } from './world.js';
 import { FRONTS_DEFAULTS, readTimetables, frontsNow } from './fronts.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 import { WHATIF_DEFAULTS, WHAT_IFS, BY_ID, BRANCHES, allowed, applyEdits } from './whatif.js';
+import { NOTEBOOK_DEFAULTS } from './looks.js';
+import { createNotebook } from './notebook.js';
 import { LOOKS_MAX, canonNames, formatSwaps, pageOwners, parseSwaps, peopleTable, personOf, recastText, renameIn, swapsNow } from './recast.js';
 
 const MODULE = 'mha_story_router';
@@ -27,7 +29,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.32.4';
+const VERSION = '1.33.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -129,7 +131,7 @@ function settings() {
     const store = ctx().extensionSettings;
     store[MODULE] ??= { version: SETTINGS_VERSION };
     const saved = store[MODULE];
-    for (const [key, value] of Object.entries({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS, ...FRONTS_DEFAULTS, ...WHATIF_DEFAULTS })) {
+    for (const [key, value] of Object.entries({ ...DEFAULT_SETTINGS, ...CHARACTER_DEFAULTS, ...WORLD_DEFAULTS, ...FRONTS_DEFAULTS, ...WHATIF_DEFAULTS, ...NOTEBOOK_DEFAULTS })) {
         if (saved[key] === undefined) saved[key] = value;
     }
     if ((saved.version ?? 1) < 2) {
@@ -577,7 +579,7 @@ function decide(worlds) {
         swaps: recast.swaps,
         swapNote: formatSwaps(recast.swaps, isHere, era),
         player: cast?.player ? { ...cast.player, note: cast.playerText } : null,
-        state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast },
+        state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast, time: state.time, affiliation: state.affiliation },
         duplicateBooks: worlds.story.length > 1 || worlds.characters.length > 1 || worlds.world.length > 1,
     };
 }
@@ -1031,6 +1033,7 @@ const PANEL_HTML = `
       <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
     </div>
     <div class="inline-drawer-content">
+      <div class="mha-router-row"><div id="mha_router_notebook" class="menu_button menu_button_icon"><i class="fa-solid fa-book-open"></i><span>Open the Hero notebook</span></div></div>
       <label class="checkbox_label" for="mha_router_enabled">
         <input id="mha_router_enabled" type="checkbox">
         <span>Route the story lorebook</span>
@@ -1302,6 +1305,7 @@ function renderChatControls() {
 
     renderSwaps(prefs);
     renderWhatIfs(prefs);
+    notebook.refresh();
 }
 
 /** A line of a list in "This chat", with a button at its end. */
@@ -1466,6 +1470,8 @@ function otherWorldLines(d) {
 }
 
 function renderStatus() {
+    showNotebookButton();
+    notebook.refresh();
     const box = $('#mha_router_status');
     if (!box.length) return;
     const d = lastDecision;
@@ -1616,6 +1622,133 @@ async function rescan() {
     renderChatControls();
 }
 
+/** The lines of the "Gender swap" field belong to this chat, or to every chat that has none of its own while the box is ticked. */
+function setSwaps(lines, everywhere) {
+    const cfg = settings(), next = chatPrefs();
+    const mine = lines.map(l => l.trim()).filter(Boolean);
+    if (everywhere) cfg.swapsEverywhere = mine;
+    else if (next.swaps === null) cfg.swapsEverywhere = [];
+    next.swaps = everywhere ? null : mine;
+    // Somebody written into the field again is meant.
+    const meant = new Set(mine.map(l => swapPerson(l)?.id));
+    next.swapsOff = next.swapsOff.filter(id => !meant.has(id));
+    saveChatPrefs(next);
+    ctx().saveSettingsDebounced();
+    renderChatControls();
+    rescan();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The Hero notebook (notebook.js): what it may see and do
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Why there is nothing to show, or '' when there is. */
+function nothingToShow() {
+    const d = lastDecision;
+    if (!supported) return 'This SillyTavern version is too old for the extension. Update SillyTavern to use it.';
+    if (!d) return 'Open an MHA chat to see what the bot is given.';
+    if (!(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length)) return 'None of the MHA lorebooks is switched on here.';
+    if (d.stale) return NOT_YET;
+    return d.otherWorld ? 'This chat does not look like an MHA story, so the MHA lorebooks stay out of it. If it is one after all, set the field "Era" under "This chat" in the extension\'s settings panel (Extensions).' : '';
+}
+
+/** Whether the open chat is one for the notebook: as the last scan saw it, or by its card and messages before the first scan. */
+function isMhaChat() {
+    const d = lastDecision;
+    if (d && !d.stale) return !d.otherWorld && !!(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length);
+    if (!ctx().chat?.length) return false;
+    const says = /My Hero Academia|\bMHA[-_](?:\d\d|FILM|VIG|CURRENT)/i;
+    return says.test(cardText() ?? '') || (ctx().chat ?? []).slice(-10).some(m => says.test(String(m?.mes ?? '')));
+}
+
+const notebook = createNotebook({
+    version: VERSION,
+    looksMax: LOOKS_MAX,
+    unsureText: UNSURE,
+    decision: () => lastDecision,
+    problem: nothingToShow,
+    notice: () => (installedVersion ? staleText() : ''),
+    prefs: chatPrefs,
+    persona: () => persona().text,
+    index: firstIndex,
+    calendar: era => ERA_CALENDAR[era] ?? '',
+    rescan: () => rescan(),
+    /** Texts of the books as this story tells them: another name, "she" for "he". */
+    sayer: () => whoIsRecast(peopleBook(), chatPrefs()).say,
+    find: text => searchTitles(firstIndex(), text),
+    pin: (uid, on) => changePrefs(next => { const rest = next.pins.map(Number).filter(x => x !== Number(uid)); next.pins = on ? [...rest, Number(uid)] : rest; }),
+    setEra: era => changePrefs(next => { next.eraOverride = era; }),
+    setFacts: text => changePrefs(next => { next.facts = cleanFacts(text); }),
+    factsNote: () => $('#mha_router_facts_note').text(),
+    strike: change => changePrefs(next => { next.struck = [...new Set([...next.struck, changeKey(change)])]; }),
+    playedLine, whatIfLine, swapText, frontsHead,
+    askPlayerAgain: () => { const said = lastDecision?.player?.said; if (said) changePrefs(next => { next.struck = [...new Set([...next.struck, said])]; }); },
+    dossierOf: name => { const people = peopleBook(); return settings().dossiers !== 'off' && people?.dossiers ? findDossier(people, name) : null; },
+    dossiersAsked: () => dossierAsk,
+    askDossier: (person, on) => { dossierAsk = on ? [...new Set([...dossierAsk, person])] : dossierAsk.filter(x => x !== person); rescan(); },
+    names: portraitNames,
+    swaps: () => swapLines(chatPrefs()).filter(l => l.trim()).map(raw => {
+        const s = parseSwaps([raw])[0], who = swapPerson(raw);
+        return { raw, name: s?.name ?? raw, label: who?.label ?? s?.name ?? raw, newName: s?.newName ?? '', looks: s?.looks ?? '', cut: !!s?.cut, known: !!who || !peopleBook()?.byName };
+    }),
+    swapsEverywhere: () => { const p = chatPrefs(); return p.swaps === null && swapLines(p).length > 0; },
+    setSwapsEverywhere: on => setSwaps(swapLines(chatPrefs()), on),
+    addSwap({ name, newName, looks }) {
+        const clean = text => String(text ?? '').replace(/\s+/g, ' ').trim();
+        const who = clean(name).replace(/[=:;,]+/g, ' ').trim(), called = clean(newName).replace(/[=:;,()]+/g, ' ').trim(), told = clean(looks);
+        if (!who) return { ok: false, text: 'Say first who it is.' };
+        const people = peopleBook(), person = people?.byName ? personOf(people, who) : null;
+        if (people?.byName && !person) return { ok: false, text: `"${who}" is not in the books. Use the name canon has.` };
+        const p = chatPrefs(), id = person?.id, line = `${person?.label ?? who}${called ? ` = ${called}` : ''}${told ? `; ${told}` : ''}`;
+        const rest = swapLines(p).filter(l => l.trim() && !(id && swapPerson(l)?.id === id));
+        setSwaps([...rest, line], p.swaps === null && swapLines(p).some(l => l.trim()));
+        return { ok: true, text: `${person?.label ?? who} is ${called || 'of the other sex'} now, on every page.` };
+    },
+    removeSwap: raw => { const p = chatPrefs(); setSwaps(swapLines(p).filter(l => l !== raw), p.swaps === null); },
+    stopSwap: (id, stop) => changePrefs(next => { next.swapsOff = stop ? [...new Set([...next.swapsOff, id])] : next.swapsOff.filter(x => x !== id); }),
+    personLabel: id => { const people = peopleBook(); return (people?.byName && personOf(people, id)?.label) || id; },
+    whatIfs() {
+        const p = chatPrefs(), now = new Map((lastDecision?.stale ? [] : lastDecision?.whatIfs ?? []).filter(([id]) => !p.off.includes(id)));
+        for (const id of p.branches) if (!now.has(id)) now.set(id, 'you');
+        return [...whatIfsHere()].map(([id, w]) => ({ id, title: w.title, era: w.era, on: now.has(id), from: now.get(id) ?? null, off: p.off.includes(id) }));
+    },
+    setWhatIf: (id, on, from) => changePrefs(next => {
+        next.branches = on ? [...new Set([...next.branches, id])] : next.branches.filter(x => x !== id);
+        next.off = on ? next.off.filter(x => x !== id) : from && from !== 'you' ? [...new Set([...next.off, id])] : next.off;
+    }),
+    autoWhatIfs: () => settings().autoWhatIfs !== false,
+    setAutoWhatIfs: on => { settings().autoWhatIfs = on; ctx().saveSettingsDebounced(); rescan().then(renderChatControls); },
+    panel: () => document.querySelector('#mha_router_panel .inline-drawer-content'),
+    /** Sets a field of the settings panel as if by hand, so that its own rules (limits, saving) apply. */
+    setInput: (input, value) => $(input).prop(input.type === 'checkbox' ? 'checked' : 'value', value).trigger('change'),
+    look: () => settings().notebookLook,
+    setLook: look => { settings().notebookLook = look; ctx().saveSettingsDebounced(); notebook.refresh(); },
+    buttonOn: () => settings().notebookButton !== false,
+    setButton: on => { settings().notebookButton = on; ctx().saveSettingsDebounced(); showNotebookButton(); notebook.refresh(); },
+});
+
+/** Everybody with a portrait, by the first of their names, for the name field of the gender swap. */
+let portraitList = { people: null, names: [] };
+function portraitNames() {
+    const people = peopleBook();
+    if (!people?.byUid) return [];
+    if (portraitList.people !== people) portraitList = { people, names: [...new Set([...people.byUid.values()].filter(e => e.kind === 'p' && e.names?.length).map(e => e.names[0]))].sort((a, b) => a.localeCompare(b)) };
+    return portraitList.names;
+}
+
+/** The two ways to the notebook from the chat: a button beside the message box (MHA chats only) and a line in the wand menu. */
+function addNotebookButtons() {
+    const openIt = () => notebook.open();
+    $('#mha_router_notebook').on('click', openIt);
+    if (!document.getElementById('mha_nb_button')) $('#leftSendForm').append($('<div id="mha_nb_button" class="fa-solid fa-book-open interactable" title="Hero notebook" role="button" tabindex="0" aria-label="Open the Hero notebook"></div>').on('click', openIt));
+    if (!document.getElementById('mha_nb_menu')) $('#extensionsMenu').append($('<div id="mha_nb_menu" class="list-group-item flex-container flexGap5 interactable" role="button" tabindex="0"><div class="fa-solid fa-book-open extensionsMenuExtensionButton"></div><span>MHA Hero notebook</span></div>').on('click', openIt));
+    showNotebookButton();
+}
+function showNotebookButton() {
+    const button = document.getElementById('mha_nb_button');
+    if (button) button.style.display = settings().notebookButton !== false && isMhaChat() ? '' : 'none';
+}
+
 function bindPanel() {
     const cfg = settings();
     const save = () => ctx().saveSettingsDebounced();
@@ -1681,21 +1814,6 @@ function bindPanel() {
         renderChatControls();
         rescan();
     });
-    // The lines of the field belong to this chat, or to every chat that has none of its own while the box is ticked.
-    const setSwaps = (lines, everywhere) => {
-        const next = chatPrefs();
-        const mine = lines.map(l => l.trim()).filter(Boolean);
-        if (everywhere) cfg.swapsEverywhere = mine;
-        else if (next.swaps === null) cfg.swapsEverywhere = [];
-        next.swaps = everywhere ? null : mine;
-        // Somebody written into the field again is meant.
-        const meant = new Set(mine.map(l => swapPerson(l)?.id));
-        next.swapsOff = next.swapsOff.filter(id => !meant.has(id));
-        saveChatPrefs(next);
-        save();
-        renderChatControls();
-        rescan();
-    };
     const swapField = () => String($('#mha_router_swaps').val() ?? '').split('\n');
     $('#mha_router_swaps').on('change', () => setSwaps(swapField(), $('#mha_router_swaps_all').prop('checked')));
     $('#mha_router_swaps_all').on('change', function () { setSwaps(swapField(), this.checked); });
@@ -1827,6 +1945,12 @@ function registerCommands() {
     if (!SlashCommandParser || !SlashCommand) return;
     const text = description => [SlashCommandArgument.fromProps({ description, typeList: [ARGUMENT_TYPE.STRING], isRequired: false })];
     const add = props => SlashCommandParser.addCommandObject(SlashCommand.fromProps({ ...props, callback: async (args, value) => showAnswer(await props.callback(args, value)) }));
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'mha-notebook',
+        callback: () => { notebook.open(); return ''; },
+        returns: 'nothing',
+        helpString: 'Opens the Hero notebook: the scene, the story map, the characters and the settings of the MHA extension in one window.',
+    }));
 
     add({
         name: 'mha-story',
@@ -2041,7 +2165,7 @@ jQuery(() => {
 
         eventSource.on(eventTypes.GENERATION_STARTED, (type, _options, dryRun) => { generation = { type, dryRun: !!dryRun, at: Date.now(), core: null }; checkVersion(); });
         // A dossier asked for with /mha-dossier goes out with one real reply. Dry runs (previews) do not use it up.
-        eventSource.on(eventTypes.GENERATION_ENDED, () => { if (generation && !generation.dryRun && generation.type !== 'quiet') dossierAsk = []; generation = null; });
+        eventSource.on(eventTypes.GENERATION_ENDED, () => { if (generation && !generation.dryRun && generation.type !== 'quiet') dossierAsk = []; generation = null; if (notebook.isOpen()) setTimeout(rescan, 300); });
         eventSource.on(eventTypes.GENERATION_STOPPED, () => { generation = null; });
         if (supported) eventSource.on(eventTypes.WORLDINFO_ENTRIES_LOADED, lists => {
             try {
@@ -2071,6 +2195,7 @@ jQuery(() => {
             renderChatControls();
             renderStatus();
         }
+        addNotebookButtons();
         registerCommands();
         loadFacts();
         // Write upgraded settings back once SillyTavern has finished starting (it ignores saves before that).
