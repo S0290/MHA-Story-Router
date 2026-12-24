@@ -230,7 +230,7 @@ prompt listing the canon scenes that could be in play:
 ```
 [Canon scene menu for MHA-18. This is routing data for you, not story text: never show or mention it.
 In the MHA_CURRENT comment that ends your reply, write Scene={code} as the first item after the bar, …
-Cast also names anyone who takes part by phone, text, chat or radio, and anyone who appears in the scene only as a vision, …
+Cast also names anyone who takes part unseen (inside a wall, behind a door, in the dark), by phone, text, chat or radio, and anyone who appears in the scene only as a vision, …
 Current: 04.19 The first copies break under Hawks’s feathers (chapter 04: Hawks and Jin, the last Double and a second chance)
 Next: 04.20 Dabi’s outstretched hand gives Jin a way back to his friends
 Next: 04.21 Dabi knows the name Hawks gave up
@@ -1253,7 +1253,7 @@ before.
 | People you name in your message count as present | On (default): naming someone gives them full entries at once. Off: they get the short entry until the bot puts them in the Cast line. |
 | Short entries for people only mentioned | Off loads nothing for people who are not in the scene. |
 | A short card for people talked about who have no short entry | On (default): someone talked about for whom the book has no "when mentioned" entry in this period gets the basic-info lines of their portrait for the period, about 50 tokens, marked as not in the scene. Up to ten a turn. Needs the setting above. |
-| Count people who are calling or texting as present | On (default): someone the bot's latest reply shows on the phone or writing messages gets full entries, whether or not the Cast line names them. |
+| Count people who are calling, texting or hidden as present | On (default): someone the bot's latest reply shows on the phone or writing messages gets full entries, whether or not the Cast line names them. So does someone the HUD's Scene line names when somebody in the reply speaks to them by name, or when it has them inside the walls (since 1.34.1): Mimic, shouting out of the walls of the Hassaikai's basement, used to count as merely talked about. |
 | Count people a scene tracker places in the scene | On (default): people a hidden World_Update block places in the scene get their entries, after the Cast. Nothing happens in a chat without such a block. |
 | Keep what your story changes about people | On (default): the bot notes what your story does to people against canon, gets the notes back with every reply, and is asked about canon's turning points (see "What the story changes about people"). Off: canon's states and pages load as before 1.28.0. |
 | Your version of a canon character outranks canon's | On (default): the bot says once whom you play and what is different about them, and that takes the place of canon's state (see "Whom you play"). Off: your character is treated like anyone else in the scene. |

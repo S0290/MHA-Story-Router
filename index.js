@@ -29,7 +29,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.34.0';
+const VERSION = '1.34.1';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -1158,9 +1158,9 @@ const PANEL_HTML = `
         <input id="mha_router_creatures" type="checkbox">
         <span>Count creatures the bot's reply names (Nomu, High-Ends)</span>
       </label>
-      <label class="checkbox_label" for="mha_router_contacts" title="The bot often leaves whoever is on the phone or writing messages out of the Cast line, and they then count as merely talked about. With this on, someone the bot's latest reply shows speaking over a phone, a radio or an earpiece, or writing in a chat, gets their portrait and state like everyone else in the scene. Up to four people a turn.">
+      <label class="checkbox_label" for="mha_router_contacts" title="The bot often leaves whoever is on the phone or writing messages out of the Cast line, and they then count as merely talked about. With this on, someone the bot's latest reply shows speaking over a phone, a radio or an earpiece, or writing in a chat, gets their portrait and state like everyone else in the scene. Up to four people a turn. The same goes for someone hidden: inside a wall, in the dark or behind a door, when the HUD's Scene line names them and somebody in the reply speaks to them by name.">
         <input id="mha_router_contacts" type="checkbox">
-        <span>Count people who are calling or texting as present</span>
+        <span>Count people who are calling, texting or hidden as present</span>
       </label>
       <label class="checkbox_label" for="mha_router_backstory" title="Most people have a long record in the book that never loads: 5,000 to 15,000 tokens telling their whole life. When your message or the bot's last reply turns to the past (remember, years ago, as a child, came back…), or the last few messages do so twice, each person in the scene whom they name gets the Backstory section of that record, for up to three people per turn, about 200 to 800 tokens each. It stops before the period being played, and before anything that would give away who someone really is or a tie to All For One, unless this period's entries or your facts for the story (/mha-fact) have already brought that up.">
         <input id="mha_router_backstory" type="checkbox">

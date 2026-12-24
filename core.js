@@ -1925,7 +1925,7 @@ export function formatMenu(menu) {
         // Someone at the other end of a phone, or who appears only as a vision, hallucination or echo, is left out of
         // Cast, and then counts as merely talked about: a few lines of basic information instead of the portrait
         // that says how they speak.
-        'Cast also names anyone who takes part by phone, text, chat or radio, and anyone who appears in the scene only as a vision, hallucination, dream or echo; a short note in brackets after the name may say so, for example Cast: {names}, {name} (on the phone), {name} (hallucination).',
+        'Cast also names anyone who takes part unseen (inside a wall, behind a door, in the dark), by phone, text, chat or radio, and anyone who appears in the scene only as a vision, hallucination, dream or echo; a short note in brackets after the name may say so, for example Cast: {names}, {name} (on the phone), {name} (hallucination).',
         'Use the code of the scene below that your reply plays out. When the reply moves on to another listed scene, use that one. When it is an original scene that none of them describes, write Scene=none.',
     ];
     if (menu.current) lines.push(`Current: ${menuLine(menu.current)}`);
