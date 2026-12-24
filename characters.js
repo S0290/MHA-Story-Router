@@ -220,7 +220,7 @@ const NINES_FILM = 'MHA-FILM-02';
 const NINES_PEOPLE = /\b(?:Nabu Island|Chimera|Mahoro|Katsuma)\b/;
 
 /** Where a film sits in the main story, as in the world book. */
-const FILM_PERIOD = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 15, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
+const FILM_PERIOD = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 16, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
 /** The letters and number of a state code: "EN06" for EN06, EN06A and EN06H. */
 const codeFamily = code => /^([A-Z]{1,4}\d{2})/.exec(String(code ?? ''))?.[1] ?? null;
 
@@ -332,6 +332,21 @@ export function buildCharacterIndex(facts, options = {}) {
         });
         return mask;
     };
+    // Such a state is a moment. Once a later period has a state of that person's own, the moment is over: at MHA-20 the
+    // dead Twice was still offered "Finding Himiko breathing in the shed" from Deika, whose code has the higher number.
+    // (That someone is dead stays so: "Remembered after his death" has no end.)
+    const dated = new Map();
+    for (const e of entries) {
+        if (e.kind !== 's' || undated(e)) continue;
+        for (const n of e.names) dated.set(norm(n), (dated.get(norm(n)) ?? 0n) | e.def | (e.expl === everyEra ? 0n : e.expl));
+    }
+    const laterThan = (names, period) => {
+        let own = 0n;
+        for (const n of names) own |= dated.get(n) ?? 0n;
+        const at = era => (/^MHA-(\d\d)$/.test(era) ? Number(era.slice(4)) : FILM_PERIOD[era]);
+        const first = Math.min(...facts.eras.map((era, i) => (at(era) > period && (own >> BigInt(i)) & 1n ? at(era) : Infinity)));
+        return first === Infinity ? 0n : fromPeriod(first);
+    };
     const datedFamilies = new Map();
     for (const e of entries) {
         e.placed = null;
@@ -348,7 +363,7 @@ export function buildCharacterIndex(facts, options = {}) {
             for (const other of datedFamilies.get(codeFamily(e.code)) ?? []) {
                 if (other.names.some(n => names.has(norm(n)))) mask |= other.def | other.expl | (other.prim === everyEra ? 0n : other.prim);
             }
-            if (mask === 0n && STATE_FROM[e.code] !== undefined) mask = fromPeriod(STATE_FROM[e.code]);
+            if (mask === 0n && STATE_FROM[e.code] !== undefined) mask = fromPeriod(STATE_FROM[e.code]) & (GONE_STATE.test(stateTitle(e)) ? -1n : ~laterThan(names, STATE_FROM[e.code] + 1));
             e.placed = mask;
         }
     }
@@ -973,8 +988,8 @@ const LATER_MARKS = Object.freeze([
     [12, /\b[Rr]emedial (?:[Cc]ourse|[Cc]lass(?:es)?|[Ll]essons?|[Tt]raining|[Ee]xercises?)\b/g],
     [13, /\b(?:School Festival|[Cc]ultur(?:e|al) [Ff]estival|[Ff]estival preparations|(?:[Bb]eauty )?[Pp]ageant|Gentle Criminal|La Brava)\b/g],
     [14, /\b(?:Billboard|High-End|Hood|Kyushu|Fukuoka|(?:becomes?|became|as|new|now|the role of|position of|title of|inherits?) (?:the )?No\. ?1|No\. ?1 (?:[Hh]ero )?(?:position|rank(?:ing)?|title|role|seat))\b/g],
-    [15, /\b(?:Joint Training|Blackwhip|Nabu Island)\b/g],
-    [16, /\b(?:Deika|Meta Liberation|MLA|Re-Destro|Gigantomachia|Machia|Paranormal Liberation|PLF|Liberation Front)\b/g],
+    [15, /\b(?:Joint Training|Blackwhip)\b/g],
+    [16, /\b(?:Deika|Meta Liberation|MLA|Re-Destro|Gigantomachia|Machia|Paranormal Liberation|PLF|Liberation Front|Nabu Island)\b/g],
     [17, /\b(?:Ending incident|Ending's|family dinner|[Tt]he dinner|[Ww]inter (?:break|work stud\w+)|Humarise|Flect Turn|Rody)\b/g],
     [18, /\b(?:Jaku|Gunga|[Hh]ospital raid|[Vv]illa raid|kills the familiar leader|attack on her own organization|(?:[Pp]re|[Pp]ost)?-?[Ww]ar(?:time|s)?|broadcast\w*|Dabi'?s (?:revelation|confession|dance|video)|[Dd]ecay wave|(?:Tartarus|prison) (?:break\w*|escape\w*|assault|attack|breach)|(?:assault|attack) on Tartarus|jailbreak|escap\w+ (?:from )?Tartarus|(?:death|loss) of (?:Twice|Midnight|Crust)|(?:Twice|Midnight|Crust)'?s death)\b/g],
     // Heroes step down after the war. All Might's own retirement is the phrase at MHA-09 above.

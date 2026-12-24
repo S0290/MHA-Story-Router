@@ -77,9 +77,9 @@ const HAS_PERIOD = /MHA-(?:VIG-(?:FB-)?)?\d\d/;
 const periodsIn = text => [...String(text).matchAll(PERIOD_CODE)].map(m => (m[1] ? beforeStory(m[1] === 'VIG-FB-', Number(m[2])) : Number(m[2]) || -9));
 /** Whether a text dates anything with a period code. */
 export const hasPeriod = text => HAS_PERIOD.test(String(text ?? ''));
-/** Where a film sits in the main story: before the forest camp, around the Joint Training, in the winter work
+/** Where a film sits in the main story: before the forest camp, in the December after Deika, in the winter work
  *  studies, before the final war. */
-const FILM_AT = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 15, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
+const FILM_AT = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 16, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
 
 /**
  * The main-story period an era stands at, as a number ("MHA-16" → 16), for comparing with the period codes written

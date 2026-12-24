@@ -396,6 +396,19 @@ function isThisWorld(worlds, era, prefs, dossiers) {
     return isTooLittle([card, ...chat.map(m => String(m.mes ?? ''))]) ? 'unsure' : false;
 }
 
+/** "I ask Aizawa if there is a Team-Up Mission for us": the one who is asked is not the one who is to go along. */
+const RE_ASKED_OF = /\b(?:ask(?:s|ed|ing)?|tell(?:s|ing)?|told|(?:say|says|said|turn|turns|turned|walk|walks|walked|go|goes|went|talk|talks) (?:up )?to|(?:look|looks|looked|nod|nods|nodded) (?:at|to))\s+(?:Mr\.?\s+|Ms\.?\s+)?[A-Z][\w'’-]*(?:[ -](?:sensei|san|kun|[A-Z][\w'’-]*))*/g;
+/**
+ * Who is to be in the side story the player asks for: those named in that sentence, and the character the player plays.
+ * @returns {{names: string[], weight: number}[]} Each with all of their names
+ */
+function sideCompany(people, text, kin, played) {
+    if (!people?.byName) return [];
+    const withNames = (name, weight) => ({ names: [...new Set([name, ...(people.byName.get(normalizeName(name)) ?? []).flatMap(e => e.names)])], weight });
+    const asked = String(text ?? '').split(/(?<=[.!?])\s+|\n+/).filter(s => kin.some(k => s.toLowerCase().includes(k))).join('\n').replace(RE_ASKED_OF, ' ');
+    return [...findMentions(people, asked).map(n => withNames(n, 2)), ...(played?.name ? [withNames(played.name, 1)] : [])];
+}
+
 /**
  * Decides what fits the current moment in each MHA book.
  * @param {{story: string[], characters: string[], world: string[], attached?: boolean}} worlds Names of the active books of each kind
@@ -470,7 +483,8 @@ function decide(worlds) {
             // How far the bot has taken the story in this era, so that scenes from well past it stay out (when
             // that setting is on) and the menu can tell when the era is ending.
             const progress = cfg.sceneMenu ? readProgress(chat(), era) : null;
-            const result = select(storyView(cached.index, on), state, cfg, { ...prefs, active: [...on], progress });
+            const companyFor = kin => sideCompany(people, state.userText, kin, cfg.playerCharacter ? whoIsPlayed(people, changes?.players, me, routed.setup) : null);
+            const result = select(storyView(cached.index, on), state, cfg, { ...prefs, active: [...on], progress, companyFor });
             if (result.menu?.text) result.menu.text = recast.say(result.menu.text);
             if (memory && cached.index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
                 const { uid, id, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;

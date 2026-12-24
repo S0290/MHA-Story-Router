@@ -406,7 +406,8 @@ book, and its first scene names a home period and the others it fits in:
 - At home it is offered at its place, like any side story. In its other periods it comes up only when the player names
   it ("Gantetsu", "Takoba Aquarium").
 - "Is there a Team-Up Mission for us?" brings up to three that have not been played: those at home in the period first,
-  and since 1.31.2 of these the nearest to where the story stands.
+  and since 1.31.2 of these the nearest to where the story stands. Since 1.32.3 those with the people you ask for come
+  before the rest ("a Team-Up Mission with Bakugo"), then those with the character you play.
 - One that has been begun is not offered again, in whatever period the story is by then. After its last scene the
   next one can be asked for at once.
 
@@ -734,7 +735,8 @@ before the arm was lost, and Fuyumi two states of the winter in MHA-05. Each suc
   does (138 states);
 - failing that, by a table of first periods in `characters.js` (`STATE_FROM`, 87 states under 81 codes), read
   from each entry's own text. Where a state could begin in more than one period the earlier one is given: a
-  state offered a little early can be passed over, one held back cannot be reached from the menu.
+  state offered a little early can be passed over, one held back cannot be reached from the menu. Since 1.32.3
+  such a state ends where the next period has a state of that person's own; only being dead has no end.
 
 A state with a period of its own is offered there, and in its fallback range unless that range is "every era",
 which is the book saying nothing rather than saying everywhere. The menu therefore lists fewer people and fewer

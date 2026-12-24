@@ -1129,7 +1129,7 @@ const DISCLOSURE_UNLISTED = 23;
 /** A section goes out only when it has at least this many sentences to show for the period. */
 const DISCLOSURE_MIN_SENTENCES = 2;
 /** Where a film sits in the main story, as in the world book. */
-const FILM_PERIOD = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 15, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
+const FILM_PERIOD = Object.freeze({ 'MHA-FILM-01': 7, 'MHA-FILM-02': 16, 'MHA-FILM-03': 17, 'MHA-FILM-04': 21 });
 
 /** The main-story period an era stands at, as a number, or null for Vigilantes. */
 function storyPeriod(era) {
@@ -1369,6 +1369,8 @@ export function buildIndex(entries) {
             then: meta.then ?? null,
             // Other words for what happens in such a scene, for finding the one somebody remembers (see memoryScene).
             cues: Array.isArray(meta.cues) ? new Set(tokenize(meta.cues.join(' '))) : null,
+            // Its own words. The title of the chapter is the same for every scene in it and tells none of them apart.
+            own: isPastPeriod(meta.era) ? new Set(tokenize(`${title}\n${e.content ?? ''}`)) : null,
             applicableEras: Array.isArray(dossier.applicable_eras) ? dossier.applicable_eras : null,
             chapter: Number(dossier.chapter ?? 0),
             position: Number(dossier.position ?? 0),
@@ -1821,19 +1823,32 @@ function sideStand(eraIndex, doc, progress) {
 const SIDE_NEAR = 2;
 /** How many are offered to a player who asks for a kind of them ("Is there a Team-Up Mission for us?"). */
 const SIDE_KIN = 3;
+/** In what share of a side story's scenes somebody has to be named to be one of those who go on it. */
+const SIDE_PART = 0.5;
+/**
+ * How well a side story fits those who are to be in it: "a Team-Up Mission with Bakugo" is one he goes on.
+ * @param {object[]} scenes All scenes of the side story
+ * @param {{names: string[], weight: number}[]} company Everyone asked for, and the character the player plays
+ */
+function companyIn(scenes, company) {
+    const isIn = (doc, name) => { const words = tokenize(name); return words.length > 0 && words.every(w => doc.tf.has(w)); };
+    return company.reduce((sum, who) => sum + (scenes.filter(doc => who.names.some(n => isIn(doc, n))).length >= scenes.length * SIDE_PART ? who.weight : 0), 0);
+}
 /**
  * The side stories to offer: those the player's message asks for, and those whose place in the period the story has
  * just reached. One that has been begun in this chat is not offered again. While one is being played no other is
  * offered; after its last scene one can be asked for.
  * @param {object|null} from The scene the story stands at, none in a story that has named none
+ * @param {(kin: string[]) => {names: string[], weight: number}[]} [companyFor] Who is to go along (see companyIn)
  * @returns {{doc: object, asked: boolean, byName: boolean}[]}
  */
-function sidesOnOffer(eraIndex, from, progress, text) {
+function sidesOnOffer(eraIndex, from, progress, text, companyFor = () => []) {
     if (from && isSide(from) && eraIndex.sides.some(d => d.chapter === from.chapter && d.position > from.position)) return [];
     const begun = new Set([...(progress?.played ?? []).map(code => Number(code.split('.')[0])), ...(progress?.shared ?? [])]);
     const at = from ? eraIndex.ordered.indexOf(from) : -1;
     const stand = sideStand(eraIndex, from, progress)?.at ?? at;
     const offer = [], kin = [];
+    let company = null;
     for (const doc of eraIndex.sides) {
         if (doc.position !== 1 || begun.has(doc.chapter)) continue;
         const byName = saysAny(text, doc.asks).length > 0;
@@ -1841,12 +1856,14 @@ function sidesOnOffer(eraIndex, from, progress, text) {
         const place = doc.visiting ? -1 : doc.after ? eraIndex.ordered.indexOf(eraIndex.byCode.get(doc.after)) : 0;
         const near = at >= 0 && place >= 0 && at >= place && at - place < (doc.until ? 1 : SIDE_NEAR);
         const anyOfThem = saysAny(text, doc.kin).length > 0;
-        if (asked || near) offer.push({ doc, asked: asked || anyOfThem, meant: asked, byName });
-        else if (anyOfThem) kin.push({ doc, asked: true, meant: false, byName, far: Math.abs(place - stand) });
+        if (asked || (near && !anyOfThem)) offer.push({ doc, asked, meant: asked, byName });
+        else if (anyOfThem) kin.push({ doc, asked: true, meant: false, byName, near, far: Math.abs(place - stand), fits: companyIn(eraIndex.sides.filter(d => d.chapter === doc.chapter), company ??= companyFor(doc.kin)) });
     }
-    // Those at home in this period first, and of these the nearest to where the story stands: one winter holds a dozen
-    // stories, from Christmas to March. Who names one mission means that one, whatever else is on offer.
-    if (!offer.some(x => x.meant)) offer.push(...kin.sort((a, b) => !!a.doc.visiting - !!b.doc.visiting || a.far - b.far).slice(0, Math.max(0, SIDE_KIN - offer.filter(x => x.asked).length)));
+    // Those with the people asked for first, then the one whose place the story has reached, those at home in this period,
+    // and of these the nearest to where the story stands: one winter holds a dozen stories, from Christmas to March. Who
+    // names one mission means that one, whatever else is on offer.
+    const meant = offer.some(x => x.meant);
+    offer.push(...kin.filter(x => !meant || x.near).sort((a, b) => b.fits - a.fits || b.near - a.near || !!a.doc.visiting - !!b.doc.visiting || a.far - b.far).slice(0, SIDE_KIN));
     return offer.sort((a, b) => b.asked - a.asked);
 }
 
@@ -1889,8 +1906,7 @@ function stalledAt(eraIndex, era, scored, progress) {
  * @returns {string} Empty when there is nothing to offer
  */
 export function formatMenu(menu) {
-    const first = menu.current ?? menu.next[0] ?? menu.opening[0] ?? menu.others[0];
-    if (!first) return '';
+    if (!(menu.current ?? menu.next[0] ?? menu.opening[0] ?? menu.others[0])) return '';
     // (A menu with nothing on offer is not written, whatever has been played.)
     // A chapter's title is given once, on the first of its scenes.
     let named = new Set();
@@ -1902,7 +1918,9 @@ export function formatMenu(menu) {
     };
     const lines = [
         `[Canon scene menu for ${menu.era}. This is routing data for you, not story text: never show or mention it.`,
-        `In the MHA_CURRENT comment that ends your reply, write Scene={code} as the first item after the bar, for example: <!-- MHA_CURRENT ${menu.era} | Scene=${first.code}; {assignments}; Cast: {names} -->`,
+        // The example has a real code only when it is that of the current scene. A small model copies what it is shown: with
+        // the best match in it, a chat that stood an hour before the raid went on at "The students find Midnight".
+        `In the MHA_CURRENT comment that ends your reply, write Scene={code} as the first item after the bar, for example: <!-- MHA_CURRENT ${menu.era} | Scene=${menu.current?.code ?? '{code}'}; {assignments}; Cast: {names} -->`,
         'The code belongs in that comment only: keep it out of the HUD\'s Scene line and out of the story.',
         // Someone at the other end of a phone, or who appears only as a vision, hallucination or echo, is left out of
         // Cast, and then counts as merely talked about: a few lines of basic information instead of the portrait
@@ -2117,9 +2135,10 @@ export function memoryScene(index, era, state, before = '') {
         for (const doc of eraIndex.docs) {
             if (doc.kind === 'overview' || (theirs && !theirs.has(doc.chapter))) continue;
             // The form of each word that the scene has, its own text first; two words for one thing count once.
-            const formOf = w => { const forms = SAME_WORD.get(w) ?? [w]; return forms.find(f => doc.tf.has(f)) ?? forms.find(f => doc.cues?.has(f)); };
+            const own = doc.own ?? doc.tf;
+            const formOf = w => { const forms = SAME_WORD.get(w) ?? [w]; return forms.find(f => own.has(f)) ?? forms.find(f => doc.cues?.has(f)); };
             const shared = [...new Set([...words].filter(w => !names.has(w)).map(formOf).filter(Boolean))];
-            const rarity = w => (doc.tf.has(w) ? eraIndex.rarity(w) : Math.min(CUE_WEIGHT, eraIndex.rarity(w)));
+            const rarity = w => (own.has(w) ? eraIndex.rarity(w) : Math.min(CUE_WEIGHT, eraIndex.rarity(w)));
             const weigh = list => list.reduce((sum, w) => sum + rarity(w) + (doc.cues?.has(w) ? CUE_BONUS : 0), 0);
             // Every shared word helps to choose between the scenes; whether it is a memory at all is up to the telling ones.
             const all = weigh(shared);
@@ -2259,7 +2278,7 @@ export function select(index, state, settings = {}, prefs = {}) {
     const lastDoc = choice.status === 'chosen' ? choice.doc : eraIndex?.byCode.get(prefs.progress?.latest) ?? null;
     const side = cfg.sceneMenu && eraIndex ? sideStand(eraIndex, lastDoc, prefs.progress) : null;
     cfg.side = side?.chapter ?? 0;
-    const sides = cfg.sceneMenu && eraIndex ? sidesOnOffer(eraIndex, lastDoc, prefs.progress, String(state.userText ?? '')) : [];
+    const sides = cfg.sceneMenu && eraIndex ? sidesOnOffer(eraIndex, lastDoc, prefs.progress, String(state.userText ?? ''), prefs.companyFor) : [];
     cfg.sidesOpen = sides.map(x => x.doc);
     const calledOriginal = choice.status === 'none' && choice.age === 0;
     const mayStall = cfg.sceneMenu && cfg.moveOnStall && !!eraIndex && !!prefs.progress?.named && (prefs.progress.streak ?? 0) >= STALL_AFTER;
