@@ -50,7 +50,7 @@ export const ERAS = [
     'MHA-VIG-FB-01', 'MHA-VIG-FB-02',
 ];
 const BOT = 'My Hero Academia RPG - The Living World';
-const USER = 'Bethoven';
+const USER = 'Ren Aoki';
 const GLOBALS = { depth: 10, caseSensitive: false, matchWholeWords: true };
 
 function botMessage(era, { cast = [], assign = [], prose = 'The street is quiet for the moment.' } = {}) {

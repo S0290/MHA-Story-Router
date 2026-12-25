@@ -1248,7 +1248,7 @@ const PANEL_HTML = `
       <div id="mha_router_find_results" class="mha-router-list"></div>
       <div id="mha_router_pins" class="mha-router-list"></div>
       <label for="mha_router_facts" title="Where this story differs from canon, one fact per line: who is alive, who knows what, what your character is. The lorebooks tell canon and load every turn; these lines are sent with every reply as your continuity decisions, which the card ranks above any lorebook entry. They are kept with this chat only.">Facts of this story (one per line)</label>
-      <textarea id="mha_router_facts" class="text_pole" rows="4" placeholder="Twice is alive.&#10;Bethoven is a lieutenant of the Black Regiment."></textarea>
+      <textarea id="mha_router_facts" class="text_pole" rows="4" placeholder="Twice is alive.&#10;Ren Aoki is a lieutenant of the Black Regiment."></textarea>
       <small id="mha_router_facts_note" class="mha-router-hint"></small>
       <label for="mha_router_swaps" title="One person per line, by the name canon has. &quot;Shoto Todoroki&quot; alone makes him a girl, &quot;Shoto Todoroki = Shoko&quot; gives her another name as well, and what stands after a semicolon or a colon tells the bot how she looks and is, in as many words as you like (up to 4,000 characters, all on one line). Works for everybody in the books, both ways. The pages are read in the right words before they go to the bot; the lorebooks themselves stay as they are. What your persona, your facts or your first messages say about somebody counts without a line here.">Gender swap (one person per line)</label>
       <textarea id="mha_router_swaps" class="text_pole" rows="2" placeholder="Shoto Todoroki = Shoko; short hair, quiet, blunt"></textarea>

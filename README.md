@@ -511,7 +511,7 @@ command:
 
 ```
 /mha-fact Twice is alive.
-/mha-fact Bethoven is a lieutenant of the Black Regiment.
+/mha-fact Ren Aoki is a lieutenant of the Black Regiment.
 /mha-fact              lists them
 /mha-fact remove 2     takes one out
 /mha-fact clear        empties the list
@@ -522,7 +522,7 @@ They are sent with every reply, in front of the scene menu and just before your 
 ```
 [Facts of this story, set by the player. Each is a continuity decision: it is what happened or what is true in this story, and it outranks any lorebook entry or canon event that says otherwise. Keep to them. Never show or mention this note.
 - Twice is alive.
-- Bethoven is a lieutenant of the Black Regiment.]
+- Ren Aoki is a lieutenant of the Black Regiment.]
 ```
 
 The card ranks "the user's explicit current continuity decision" above the ledger, the lorebooks and canon, and
