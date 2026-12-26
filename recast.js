@@ -275,6 +275,36 @@ const spellings = name => {
     return [...new Set(out)];
 };
 
+/** Only who a name stands for, without gathering their names: quick enough for hundreds of them at once. */
+export function idOf(index, name) {
+    if (!index?.byName) return null;
+    const table = peopleTable(index);
+    return spellings(name).map(n => table.get(n)).find(x => x && !x.many)?.id ?? null;
+}
+
+/** What the entries call everybody, gathered in one walk through the book: id -> {names, own}. */
+function everybodysNames(index, table) {
+    if (index.peopleCalled) return index.peopleCalled;
+    const all = index.peopleCalled = new Map();
+    for (const e of index.byUid.values()) {
+        if (e.kind === 'r' || !e.names?.length) continue;
+        const here = new Set();
+        for (const n of e.names) {
+            const plain = norm(n), t = table.get(plain);
+            if (!t || t.many) continue;
+            if (!all.has(t.id)) all.set(t.id, { names: new Map(), own: new Map() });
+            const { names } = all.get(t.id);
+            if (!names.has(plain)) names.set(plain, n);
+            here.add(t.id);
+        }
+        if (e.kind !== 'p' || !here.size) continue;
+        // The name in front of the title is what the book calls them: "Shoto Todoroki — internship field portrait".
+        const lead = String(e.comment ?? '').split(/\s+[—–]\s+/)[0].split(/\s+\/\s+/)[0].trim(), plain = norm(lead);
+        for (const id of here) { const { names, own } = all.get(id); if (names.has(plain)) own.set(lead, (own.get(lead) ?? 0) + 1); }
+    }
+    return all;
+}
+
 /**
  * The person of the characters book that a name stands for.
  * @returns {{id: string, label: string, names: string[], sex: string}|null}
@@ -286,18 +316,7 @@ export function personOf(index, name) {
     if (!hit) return null;
     index.peopleNames ??= new Map();
     if (!index.peopleNames.has(hit.id)) {
-        const names = [], own = new Map();
-        for (const e of index.byUid.values()) {
-            if (e.kind === 'r' || !e.names?.length) continue;
-            if (!e.names.some(n => { const t = table.get(norm(n)); return t && !t.many && t.id === hit.id; })) continue;
-            for (const n of e.names) {
-                const t = table.get(norm(n));
-                if (t && !t.many && t.id === hit.id && !names.some(x => norm(x) === norm(n))) names.push(n);
-            }
-            // The name in front of the title is what the book calls them: "Shoto Todoroki — internship field portrait".
-            const lead = String(e.comment ?? '').split(/\s+[—–]\s+/)[0].split(/\s+\/\s+/)[0].trim();
-            if (e.kind === 'p' && names.some(n => norm(n) === norm(lead))) own.set(lead, (own.get(lead) ?? 0) + 1);
-        }
+        const called = everybodysNames(index, table).get(hit.id), names = [...called?.names.values() ?? []], own = called?.own ?? new Map();
         const full = names.filter(n => /^[^\s]+ [^\s]+$/.test(n));
         const label = [...own].sort((a, b) => b[1] - a[1])[0]?.[0] ?? full[0] ?? names[0] ?? name;
         index.peopleNames.set(hit.id, { id: hit.id, label: full.find(n => norm(n).split(' ').includes(norm(label))) ?? label, names, sex: hit.sex });

@@ -3,9 +3,11 @@
  * offers what the settings panel, the "This chat" fields and the slash commands offer, as cards and buttons.
  * Nothing here is sent to the bot. Everything it knows or changes goes through `api`, which index.js hands over.
  */
-import { lookNow } from './looks.js';
+import { lookNow, sideOf } from './looks.js';
+import { TO_NEWS, LICENSE_FIELDS } from './license.js';
+import { STANDINGS, articleOn, caseNow, edition, editions, paperOf } from './news.js';
 
-const PAGES = [['now', 'Now', 'fa-bolt'], ['story', 'Story', 'fa-map'], ['people', 'Characters', 'fa-users'], ['settings', 'Settings', 'fa-gear']];
+const PAGES = [['now', 'Now', 'fa-bolt'], ['story', 'Story', 'fa-map'], ['people', 'Characters', 'fa-users'], ['diary', 'Diary', 'fa-book-open'], ['news', 'News', 'fa-newspaper'], ['settings', 'Settings', 'fa-gear']];
 const LOOK_NAMES = [['auto', 'Automatic', 'fa-wand-magic-sparkles'], ['day', 'Hero day', 'fa-sun'], ['night', 'Night patrol', 'fa-moon'], ['vigilante', 'Vigilante rooftop', 'fa-person-running'], ['villain', 'Villain hideout', 'fa-skull']];
 
 /** What the periods are called on the map; a period that is not here goes by the title the book gives it. */
@@ -54,8 +56,20 @@ function plainReason(reason) {
 export function createNotebook(api) {
     let dialog = null, page = 'now', shownEra = null, query = '', waiting = false, busy = false, title = null, body = null;
     const parts = {};
+    let framing = null, framed = '', wide = false;
+    /** What came of adding pictures, for the people, the places and the episodes. */
+    const added = { pictures: '', places: '', episodes: '', pack: '' };
+    let packing = false;
     /** Which folding parts are open; what is not in here is as it is drawn. */
     const folds = new Map();
+    /** The edition that is leafed to; null: the one of today. */
+    let shownPaper = null;
+    /** Whether the diary starts with the latest or with the beginning. */
+    let latestFirst = true;
+    /** What the diary shows: 'story', 'people', 'stars' or 'numbers'; the person whose history is open; what is looked for. */
+    let view = 'story', shownPerson = null, sought = '';
+    /** The button that is to have the keyboard after the next drawing. */
+    let focusNext = '';
 
     const button = (text, act, { on = false, pop = false, small = false, key, label, glyph, pressed } = {}) => h('button', {
         type: 'button', class: ['mha-nb-button', on && 'mha-nb-on', pop && 'mha-nb-pop', small && 'mha-nb-small'].filter(Boolean).join(' '),
@@ -69,6 +83,13 @@ export function createNotebook(api) {
     const fold = (id, summary, open, ...children) => {
         const el = h('details', { class: 'mha-nb-fold', open: folds.has(id) ? folds.get(id) : open }, h('summary', { 'data-key': `fold-${id}` }, summary), ...children);
         el.addEventListener('toggle', () => folds.set(id, el.open));
+        return el;
+    };
+    /** A folding part that is only filled when it is opened: a long story has hundreds of moments. */
+    const lateFold = (id, summary, open, fill) => {
+        const el = fold(id, summary, open), add = () => { if (el.open && el.children.length === 1) el.append(...[fill()].flat(3).filter(Boolean)); };
+        add();
+        el.addEventListener('toggle', add);
         return el;
     };
     const periodName = era => PERIODS[era] ?? api.index()?.eras.get(era)?.overview?.title ?? era ?? '';
@@ -91,6 +112,17 @@ export function createNotebook(api) {
                 button('It is an MHA story', () => api.setEra(pick.value), { on: true, key: 'start-go' }))];
         }
         return [box('Nothing to show yet', h('p', {}, why), button('Check now', () => api.rescan(), { on: true, key: 'check', glyph: 'fa-rotate' }))];
+    }
+
+    /** The episode the story is in, or else where the scene is, across the page. Pressing it shows the whole picture. */
+    function placeBanner(say) {
+        const episode = api.episodes.now(), pic = episode ?? api.places.now();
+        if (!pic) return null;
+        const figure = h('figure', { class: episode ? 'mha-nb-place mha-nb-episode' : 'mha-nb-place' },
+            h('button', { type: 'button', 'data-key': 'place', 'aria-expanded': String(wide), 'aria-label': `${pic.label}: ${wide ? 'show less of' : 'show all of'} the picture`, onclick: () => { wide = !wide; refreshNow(); } },
+                picture(pic, {}, () => figure.remove())),
+            h('figcaption', {}, say(pic.label)));
+        return figure;
     }
 
     function sceneCard(d, say) {
@@ -117,12 +149,166 @@ export function createNotebook(api) {
         const dossier = api.dossierOf(person.label);
         const sent = dossier && asked.includes(dossier.person);
         return h('article', { class: 'mha-nb-box mha-nb-person' },
-            h('div', { class: 'mha-nb-face', 'aria-hidden': 'true' }, initials(name)),
+            face(person, name, state),
             h('div', { class: 'mha-nb-grow' },
                 h('h4', {}, name),
                 state ? h('p', {}, say(stateTitle(state.title), person.label)) : dim(person.skipped ? person.skipped : 'No state for this period'),
                 dim(picks.length ? `${count(picks.length, 'page')} loaded` : 'nothing loaded', person.source ? `, ${person.source}` : ''),
-                dossier ? button(sent ? 'Dossier goes out next' : 'Send dossier', () => api.askDossier(dossier.person, !sent), { small: true, on: sent, pressed: sent, key: `dossier-${dossier.person}`, glyph: 'fa-folder-open', label: `${sent ? 'Do not send' : 'Send'} the dossier of ${name}` }) : null));
+                dossier ? button(sent ? 'Dossier goes out next' : 'Send dossier', () => api.askDossier(dossier.person, !sent), { small: true, on: sent, pressed: sent, key: `dossier-${dossier.person}`, glyph: 'fa-folder-open', label: `${sent ? 'Do not send' : 'Send'} the dossier of ${name}` }) : null),
+            framing === person.label ? frameForm(person, name, state) : null);
+    }
+
+    /** A picture that asks for its file a second time before it gives up: one lost request is no missing picture. */
+    function picture(pic, attrs, gone) {
+        const image = h('img', { src: pic.url, alt: '', decoding: 'async', ...attrs, onerror: () => {
+            const url = pic.again?.();
+            if (url) setTimeout(() => { image.src = url; }, 400);
+            else gone(image);
+        } });
+        return image;
+    }
+
+    /** The picture of somebody, or the outline that keeps its place. Pressing it is how to change it. */
+    function face(person, name, state) {
+        const pic = api.pictures.of(person.label, name, state?.title, state?.wears), blank = h('span', { class: 'mha-nb-blank', 'aria-hidden': 'true' }, h('span', {}, initials(name)));
+        const image = pic && picture(pic, { loading: 'lazy' }, lost => lost.replaceWith(blank));
+        return h('button', { type: 'button', class: 'mha-nb-face', 'data-key': `face-${person.label}`, 'aria-expanded': String(framing === person.label), title: pic ? 'Change this picture' : 'Add a picture', 'aria-label': `${pic ? 'Change the' : 'Add a'} picture of ${name}`,
+            onclick: () => { framing = framing === person.label ? null : person.label; framed = ''; refreshNow(); } }, image ?? blank);
+    }
+
+    /** Whose picture is being changed, and what came of it. */
+    function frameForm(person, name, state) {
+        const era = eraNow(api.decision()), code = api.pictures.stateCode(state?.title), scene = api.pictures.sceneMark(), pic = api.pictures.of(person.label, name, state?.title, state?.wears);
+        const when = h('select', { id: 'mha_nb_when', 'data-key': 'when' }, h('option', { value: '' }, 'Always'), era && h('option', { value: era }, `From ${periodName(era)} on`), code && h('option', { value: code }, 'In this state only'), scene && h('option', { value: pic?.scenes ? pic.mark : scene }, 'In this scene only'), Object.entries(api.pictures.looks).map(([id, title]) => h('option', { value: id }, `Look: ${title.toLowerCase()}`)));
+        // What the card shows now is what a new picture most likely replaces.
+        when.value = pic?.scenes ? pic.mark : pic?.look ?? (pic?.code && pic.code === code ? code : pic?.era && era ? era : '');
+        const done = async work => { framed = 'One moment…'; refreshNow(); framed = await work; if (!framed) framing = null; refreshNow(); };
+        const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) done(api.pictures.set(api.pictures.nameFor(person.label, name), when.value, file.files[0])); } });
+        return h('div', { class: 'mha-nb-frame' }, h('label', { for: 'mha_nb_when' }, 'When to show the picture'), when, file,
+            h('div', { class: 'mha-nb-chips' }, button('Choose a picture', () => file.click(), { small: true, on: true, key: 'frame-file' }), pic && button('Remove this one', () => done(api.pictures.remove(pic.file)), { small: true, key: 'frame-remove' })),
+            h('p', { class: 'mha-nb-dim', role: 'status' }, framed));
+    }
+
+    // The quick start: what the first page shows while the chat has not begun.
+    const START_ERA = 'MHA-02';
+    const options = (list, group) => {
+        const out = [], groups = new Map();
+        for (const x of list) { const o = h('option', { value: x.value }, x.text), g = group && x.group; if (!g) out.push(o); else { if (!groups.has(g)) { groups.set(g, h('optgroup', { label: g })); out.push(groups.get(g)); } groups.get(g).append(o); } }
+        return out;
+    };
+    const oneOf = list => list[Math.floor(Math.random() * list.length)];
+    const labelled = (id, text, el) => [h('label', { for: id }, text), Object.assign(el, { id })];
+
+    function buildStart() {
+        const s = parts.s = { who: 'own', index: null };
+        s.auto = {};
+        const pick = onchange => h('select', { onchange }), write = (rows, placeholder, props = {}) => h('textarea', { rows, placeholder, oninput: () => writeStart(), ...props });
+        s.era = pick(() => { fillStart(); writeStart(); });
+        s.moment = pick(() => writeStart());
+        s.role = pick(() => writeStart());
+        s.otherRole = h('input', { type: 'text', maxlength: 200, placeholder: 'a retired hero who runs a ramen shop', autocomplete: 'off', oninput: () => writeStart() });
+        s.name = h('input', { type: 'text', maxlength: 80, autocomplete: 'off', oninput: () => writeStart() });
+        s.person = h('input', { type: 'text', list: 'mha_nb_names', placeholder: 'Himiko Toga', autocomplete: 'off', oninput: () => writeStart() });
+        s.quirk = pick(() => writeStart());
+        s.quirkText = write(3, 'What it does, what sets it off, what it costs you.');
+        s.about = write(2, 'Looks, manner, what you want. Leave out what your persona says already.');
+        s.unlike = write(2, 'She left the League. Leave it empty to play them as in canon.');
+        s.freedom = h('select', { onchange: () => writeStart() }, options(api.start.freedoms.map(([value, text]) => ({ value, text }))));
+        s.changes = write(2, 'Twice is alive.\nAll For One was never caught.');
+        s.message = h('textarea', { rows: 9, id: 'mha_nb_first', oninput: () => { s.typed = true; s.anew.hidden = false; } });
+        s.anew = button('Write it from the form again', () => { s.typed = false; writeStart(); }, { small: true, key: 'start-anew' });
+        s.strip = h('figure', { class: 'mha-nb-start-strip' });
+        s.face = h('div', { class: 'mha-nb-start-face' });
+        s.said = h('p', { class: 'mha-nb-said', role: 'status' });
+        s.own = button('A character of my own', () => { s.who = 'own'; s.chosen = true; writeStart(); }, { key: 'start-own' });
+        s.canon = button('Somebody from canon', () => { s.who = 'canon'; s.chosen = true; writeStart(); s.person.focus(); }, { key: 'start-canon' });
+        const begin = async send => { s.said.textContent = 'One moment…'; s.said.textContent = await api.start.begin({ message: s.message.value.trim(), changes: s.changes.value, send }); };
+        s.ownPart = h('div', { class: 'mha-nb-fields' }, labelled('mha_nb_s_role', 'Who that is', s.role), s.otherPart = h('div', {}, labelled('mha_nb_s_other', 'In your words', s.otherRole)), labelled('mha_nb_s_name', 'Name', s.name),
+            labelled('mha_nb_s_quirk', 'Quirk', s.quirk), s.quirkPart = h('div', {}, labelled('mha_nb_s_quirktext', 'What your Quirk does', s.quirkText)), labelled('mha_nb_s_about', 'More about you (optional)', s.about));
+        s.canonPart = h('div', { class: 'mha-nb-fields' }, labelled('mha_nb_s_person', 'Who', s.person), s.face, labelled('mha_nb_s_unlike', 'What is different about them (optional)', s.unlike));
+        return h('div', { class: 'mha-nb-page mha-nb-start' },
+            h('section', { class: 'mha-nb-box' }, row(h('div', {}, h('h3', {}, 'Quick start'), h('p', {}, 'Three questions, and your story begins. Everything has a sensible answer already, so change only what you like.')),
+                button('Surprise me', surprise, { pop: true, key: 'start-surprise', glyph: 'fa-dice' }))),
+            h('div', { class: 'mha-nb-two' },
+                box([h('span', { class: 'mha-nb-number' }, '1'), 'When does it begin?'], labelled('mha_nb_s_era', 'Period', s.era), labelled('mha_nb_s_moment', 'Moment', s.moment), s.strip),
+                box([h('span', { class: 'mha-nb-number' }, '2'), 'Who are you?'], h('div', { class: 'mha-nb-looks' }, s.own, s.canon), s.ownPart, s.canonPart)),
+            box([h('span', { class: 'mha-nb-number' }, '3'), 'How does it go on?'], labelled('mha_nb_s_free', 'The story', s.freedom), labelled('mha_nb_s_changes', 'What went another way than in canon (optional, one per line; it is kept under "What is different in your story")', s.changes)),
+            box('Your first message', h('label', { for: 'mha_nb_first' }, 'This is what the bot gets. You can still change it.'), s.message,
+                h('div', { class: 'mha-nb-chips' }, button('Start the story', () => begin(true), { on: true, key: 'start-send', glyph: 'fa-paper-plane' }), button('Only put it into the message box', () => begin(false), { key: 'start-put' }), s.anew), s.said));
+    }
+
+    /** What the lists offer in the chosen period. */
+    function fillStart() {
+        const s = parts.s, index = api.index(), era = index.eras.get(s.era.value), keep = s.role.value, chapters = new Map();
+        for (const doc of era.ordered.length ? era.ordered : era.docs) if (doc.kind !== 'overview' && !doc.branch && doc.code && !chapters.has(doc.chapter)) chapters.set(doc.chapter, doc);
+        s.first = [...chapters.values()];
+        s.moment.replaceChildren(...options([...s.first.map((doc, i) => ({ value: doc.code, text: `${i + 1}. ${doc.chapterTitle || doc.title}` })), { value: '', text: 'Let the bot choose the day' }]));
+        const roles = api.start.roles(s.era.value);
+        s.role.replaceChildren(...options([...roles.map(r => ({ value: r.text, text: r.name, group: r.group })), { value: 'other', text: 'Somebody else…' }], true));
+        s.role.value = roles.some(r => r.text === keep) || keep === 'other' ? keep : roles[0]?.text ?? 'other';
+    }
+
+    function surprise() {
+        const s = parts.s, eras = [...s.era.options].map(o => o.value);
+        s.era.value = oneOf(eras.filter(e => GROUPS[0][1].test(e)).concat(eras.filter(e => GROUPS[2][1].test(e))));
+        fillStart();
+        s.moment.value = oneOf(s.first)?.code ?? '';
+        if (!s.person.value.trim()) s.who = 'own';
+        s.role.value = oneOf([...s.role.options].map(o => o.value).filter(v => v !== 'other'));
+        s.typed = false;
+        writeStart();
+    }
+
+    /** The message as the form has it, and what of the form there is to see. */
+    function writeStart() {
+        const s = parts.s, own = s.who === 'own', era = s.era.value, doc = s.first.find(x => x.code === s.moment.value), other = s.role.value === 'other';
+        for (const [el, on] of [[s.own, own], [s.canon, !own]]) { el.classList.toggle('mha-nb-on', on); el.setAttribute('aria-pressed', String(on)); }
+        s.ownPart.hidden = !own;
+        s.canonPart.hidden = own;
+        s.otherPart.hidden = !other;
+        s.quirkPart.hidden = s.quirk.value !== 'told';
+        const typed = s.person.value.trim(), person = own || !typed ? undefined : api.start.known(typed), pic = api.start.episode(era, s.moment.value), face = person && api.start.face(person, era);
+        const note = person === undefined ? '' : person ? `${person}. The bot gets their pages. Not born yet in this period, or dead by then? Say below how they come to be here.`
+            : 'The book has nobody by this name. Pick somebody from the list that opens while you type.';
+        if (s.shown !== `${pic?.url}`) { s.shown = `${pic?.url}`; put(s.strip, pic ? [picture(pic, {}, () => { s.strip.hidden = true; }), h('figcaption', {}, doc?.chapterTitle || pic.label)] : []); s.strip.hidden = !pic; }
+        if (s.faced !== `${note}|${face?.url}`) { s.faced = `${note}|${face?.url}`; put(s.face, note ? h('div', { class: 'mha-nb-row' }, face && h('div', { class: 'mha-nb-start-portrait' }, picture(face, {}, lost => lost.remove())), h('p', {}, note)) : []); }
+        if (s.typed) return;
+        s.anew.hidden = true;
+        s.message.value = api.start.message({
+            era, period: periodName(era), moment: doc?.chapterTitle || doc?.title, who: s.who, name: own ? s.name.value : person ?? s.person.value, role: other ? s.otherRole.value : s.role.value,
+            quirk: s.quirk.value, quirkText: s.quirkText.value, about: own ? s.about.value : s.unlike.value, freedom: s.freedom.value, changes: s.changes.value,
+        });
+    }
+
+    function updateStart() {
+        const s = parts.s, index = api.index(), name = api.start.playerName(), chat = api.diary.chat(), persona = String(api.persona() ?? '').trim();
+        if (s.chat !== chat) {
+            Object.assign(s, { chat, typed: false, index: null, chosen: false, auto: {} });
+            for (const el of [s.quirkText, s.about, s.unlike, s.changes, s.otherRole, s.person]) el.value = '';
+            s.said.textContent = '';
+            s.name.value = '';
+            s.quirk.replaceChildren();
+        }
+        // The persona gives the first answers, also one put on while the form was closed. What the player has answered stays.
+        const known = api.start.personaIs(), about = [name, known, persona].join('\n');
+        if (s.auto.about !== about) {
+            const kept = s.quirk.value !== (s.auto.quirk ?? '') ? s.quirk.value : null;
+            if (s.name.value === (s.auto.name ?? '')) s.name.value = name;
+            if (!s.chosen && s.person.value === (s.auto.person ?? '')) { s.person.value = known; s.who = known ? 'canon' : 'own'; }
+            s.quirk.replaceChildren(...options([{ value: 'choose', text: 'Let the bot choose one' }, { value: 'told', text: 'I describe it' }, persona ? { value: 'persona', text: 'It is in my persona' } : null, { value: 'none', text: 'I am Quirkless' }].filter(Boolean)));
+            const quirk = /quirk/i.test(persona) ? 'persona' : 'choose';
+            s.quirk.value = kept && [...s.quirk.options].some(o => o.value === kept) ? kept : quirk;
+            s.auto = { about, name, person: known, quirk };
+        }
+        if (s.index !== index) {
+            const keep = s.era.value;
+            s.index = index;
+            s.era.replaceChildren(...options(GROUPS.flatMap(([group, test]) => index.eraOrder.filter(e => test.test(e)).map(era => ({ value: era, text: `${periodNumber(era)} · ${periodName(era)}`, group }))), true));
+            s.era.value = index.eras.has(keep) ? keep : index.eras.has(START_ERA) ? START_ERA : index.eraOrder[0];
+            fillStart();
+        }
+        if (parts.form.names.childElementCount !== api.names().length) parts.form.names.replaceChildren(...api.names().map(n => h('option', { value: n })));
+        writeStart();
     }
 
     function drawNow(d, say) {
@@ -131,13 +317,14 @@ export function createNotebook(api) {
         const out = [];
         if (api.notice()) out.push(box('Refresh the page', h('p', {}, api.notice())));
         if (d.unsure) out.push(dim(api.unsureText));
+        out.push(placeBanner(say));
         if (d.worlds.story.length) out.push(sceneCard(d, say));
         const lines = [];
         if (d.player && d.storyOn) lines.push(row(h('p', {}, api.playedLine(d.player)), ['custom', 'canon', 'own'].includes(d.player.kind) ? button('Not right?', () => api.askPlayerAgain(), { small: true, key: 'player', label: 'Have the bot say again whom you play' }) : null));
         for (const s of d.swaps ?? []) lines.push(h('p', {}, api.swapText(s)));
         if (d.whatIfs?.length) lines.push(h('p', {}, api.whatIfLine(d)));
         if (lines.length) out.push(box('Your story', lines));
-        if (d.fronts) out.push(box('Elsewhere in the battle', h('p', {}, api.frontsHead(d.fronts)), h('div', { class: 'mha-nb-bar', role: 'img', 'aria-label': `Step ${d.fronts.step + 1} of ${d.fronts.steps}` }, h('span', { style: `width:${Math.round(100 * (d.fronts.step + 1) / Math.max(1, d.fronts.steps))}%` })), d.fronts.text ? fold('fronts', 'What the bot is told', false, h('pre', {}, d.fronts.text)) : null));
+        if (d.fronts) out.push(box('Elsewhere in the battle', h('p', {}, api.frontsHead(d.fronts)), d.fronts.over ? null : h('div', { class: 'mha-nb-bar', role: 'img', 'aria-label': `Step ${d.fronts.step + 1} of ${d.fronts.steps}` }, h('span', { style: `width:${Math.round(100 * (d.fronts.step + 1) / Math.max(1, d.fronts.steps))}%` })), d.fronts.text ? fold('fronts', 'What the bot is told', false, h('pre', {}, d.fronts.text)) : null));
 
         const asked = api.dossiersAsked();
         for (const { result } of d.characters ?? []) {
@@ -284,13 +471,64 @@ export function createNotebook(api) {
                 f.fileSaid.textContent = found ? '' : f.file.value.trim() ? 'There is no dossier for that name. Side characters have one, the main cast do not.' : 'Say first who it is.';
                 if (found) { f.file.value = ''; api.askDossier(found.person, true); }
             }, { on: true, key: 'file-send' })), parts.sent);
-        return h('div', { class: 'mha-nb-page mha-nb-two' },
+        return h('div', { class: 'mha-nb-page' }, buildLicense(), h('div', { class: 'mha-nb-two' },
             h('div', {}, box('Gender swap', f.names,
                 h('label', { for: 'mha_nb_who' }, 'Who, by the name in canon'), f.who,
                 h('label', { for: 'mha_nb_new' }, 'New name (may stay empty)'), f.name,
                 h('label', { for: 'mha_nb_looks' }, 'Looks, manner, anything (may stay empty)'), f.looks, f.count,
                 h('div', { class: 'mha-nb-row' }, h('div', { class: 'mha-nb-grow' }, f.say), button('Swap', add, { on: true, key: 'swap-add' })), f.everywhere, parts.swaps), parts.dossiers),
-            parts.whatIfs);
+            parts.whatIfs));
+    }
+
+    // The hero license
+    const FIELD_NAMES = { name: 'Name', alias: 'Hero or villain name', quirk: 'Quirk', group: 'School, agency or group', since: 'Since' };
+    function buildLicense() {
+        const l = parts.license = { photo: null };
+        const tell = change => { l.said.textContent = ''; api.license.set(change); };
+        l.canvas = h('canvas', { class: 'mha-nb-card', role: 'img' });
+        l.state = h('select', { id: 'mha_nb_lic_state', 'data-key': 'lic-state', onchange: () => tell({ state: l.state.value }) }, h('option', { value: '' }, 'What the story shows by itself'), api.license.states.map(([id, name]) => h('option', { value: id }, name)));
+        l.fields = LICENSE_FIELDS.map(id => { const el = h('input', { type: 'text', id: `mha_nb_lic_${id}`, maxlength: 60, autocomplete: 'off', 'data-key': `lic-${id}`, onchange: () => tell({ [id]: el.value }) }); return [id, el, h('div', {}, h('label', { for: el.id }, FIELD_NAMES[id]), el)]; });
+        l.said = h('p', { class: 'mha-nb-said', role: 'status' });
+        l.file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
+            const file = l.file.files[0], { name } = api.license.now();
+            l.file.value = '';
+            if (!file) return;
+            if (!name) { l.said.textContent = 'Write your name on the license first: the photo is kept under it.'; return; }
+            l.said.textContent = await api.license.setPhoto(name, file);
+            l.photo = null;
+            refreshNow();
+        } });
+        l.back = button('Take this photo off', async () => { const pic = api.license.photo(api.license.now().name); if (pic?.file) l.said.textContent = await api.license.removePhoto(pic.file); l.photo = null; refreshNow(); }, { small: true, key: 'lic-photo-off' });
+        l.early = dim('The bot has not written a HUD yet. Its first reply will tell the card more.');
+        l.box = box('Your hero license', l.canvas, h('label', { for: 'mha_nb_lic_state' }, 'What you have'), l.state, l.early,
+            h('div', { class: 'mha-nb-chips' }, button('Save as a picture', async () => {
+                l.said.textContent = '';
+                // On a phone the last word typed is not on the card yet, and the photo may still be on its way.
+                updateLicense();
+                await l.photo?.ready;
+                if (!await api.license.save(l.canvas, l.card)) l.said.textContent = 'Your browser could not make a picture of it.';
+            }, { on: true, small: true, key: 'lic-save', glyph: 'fa-download' }),
+                button('Put it in my message', () => api.license.quote(api.license.now()), { small: true, key: 'lic-quote' }), button('Another photo', () => l.file.click(), { small: true, key: 'lic-photo' }), l.back), l.file, l.said,
+            fold('lic-fields', 'Change what it says', false, h('div', { class: 'mha-nb-two' }, l.fields.map(x => x[2])), dim('An empty field goes by the story: your HUD, your persona and the period. The bot does not see the license, unless you put it into your message.')));
+        return l.box;
+    }
+
+    function updateLicense() {
+        const l = parts.license, own = api.license.prefs(), card = api.license.now(), { what, parts: told } = api.license.text(card);
+        l.state.value = own.state;
+        for (const [id, el] of l.fields) { if (document.activeElement !== el) el.value = own[id]; el.placeholder = own[id] ? '' : card[id] || 'unknown'; }
+        l.canvas.setAttribute('aria-label', [what, ...told].join(', '));
+        l.box.querySelector('h3').textContent = card.state === 'wanted' ? 'Your wanted poster' : 'Your hero license';
+        const pic = api.license.photo(card.name);
+        l.back.hidden = !pic?.file;
+        l.card = card;
+        l.early.hidden = !(card.early && !own.state);
+        if (!pic) l.photo = null;
+        const draw = () => api.license.draw(l.canvas, l.card, l.photo?.image);
+        if (pic && l.photo?.url !== pic.url) { const now = l.photo = { url: pic.url, image: null }; now.ready = api.license.load(pic).then(image => { now.image = image; if (l.photo === now) draw(); }, () => {}); }
+        draw();
+        // The letters and the photo may still be on their way.
+        if (!l.lettered) document.fonts?.load?.('40px "MHA Bangers"').then(() => { l.lettered = true; draw(); }, () => {});
     }
 
     function drawSwaps(d) {
@@ -306,7 +544,7 @@ export function createNotebook(api) {
 
     function drawWhatIfs(d) {
         const all = api.whatIfs();
-        if (!all.length) return [box('What if', h('p', {}, 'The MHA lorebooks in use have no what-if pages, or no MHA chat is open.'))];
+        if (!all.length) return [box('What if', h('p', {}, api.problem() || 'The MHA lorebooks in use have no what-if pages.'))];
         const groups = new Map();
         for (const w of all) groups.set(w.era, [...(groups.get(w.era) ?? []), w]);
         const auto = api.autoWhatIfs();
@@ -317,6 +555,7 @@ export function createNotebook(api) {
 
     function updatePeople(d) {
         if (parts.form.names.childElementCount !== api.names().length) parts.form.names.replaceChildren(...api.names().map(n => h('option', { value: n })));
+        updateLicense();
         const all = api.swapsEverywhere();
         put(parts.form.everywhere, row(h('p', {}, 'These swaps count in every chat'), toggle(all, () => api.setSwapsEverywhere(!all), 'These swaps count in every chat', 'swap-all')));
         put(parts.swaps, drawSwaps(d));
@@ -357,13 +596,345 @@ export function createNotebook(api) {
         return h('div', { class: 'mha-nb-setting' }, row(name, control), help ? fold(`help-${input.id}`, 'What it does', false, h('p', { class: 'mha-nb-dim' }, help)) : null);
     }
 
+    /** Counting, adding and naming the pictures of one folder: the people's or the places'. */
+    function pictureSet(id, what, unknown, ...naming) {
+        const set = api[id], strangers = set.strangers(), wait = ` of ${what}`;
+        const file = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async () => {
+            if (!file.files.length) return;
+            added[id] = `Adding ${count(file.files.length, 'picture')}…`;
+            refreshNow();
+            const { done, wrong } = await set.add([...file.files]);
+            added[id] = `${count(done, 'picture')} added.${wrong.length ? ` Not taken: ${wrong.slice(0, 5).join(', ')}${wrong.length > 5 ? ` and ${wrong.length - 5} more` : ''}.` : ''}`;
+            refreshNow();
+        } });
+        return [h('div', { class: 'mha-nb-chips' }, file, button('Add pictures', () => file.click(), { small: true, on: true, key: `${id}-add`, glyph: 'fa-image', label: `Add pictures${wait}` }), button('Look again', async () => { await set.load(); added[id] = 'Looked again.'; refreshNow(); }, { small: true, key: `${id}-read`, glyph: 'fa-rotate', label: `Look again for pictures${wait}` })),
+            h('p', { class: 'mha-nb-dim', role: 'status' }, added[id]),
+            strangers.length ? fold(`${id}-strangers`, `Names that are not in the books (${strangers.length})`, false, h('p', { class: 'mha-nb-dim' }, unknown, strangers.join(', '))) : null,
+            fold(`${id}-names`, 'How to name the files', false, naming.map(([name, shown]) => h('p', {}, h('b', {}, name), shown)), dim(`You can also put files straight into SillyTavern's folder data/default-user/user/images/${set.folder}. Pictures cost no tokens: the bot never sees them.`))];
+    }
+
+    /** The ZIP with all the pictures, chosen once and added by itself. */
+    function packBox() {
+        const file = h('input', { type: 'file', accept: '.zip,application/zip,application/x-zip-compressed', hidden: true, onchange: async () => {
+            const zip = file.files[0];
+            if (!zip || packing) return;
+            packing = true;
+            added.pack = 'Reading the ZIP…';
+            refreshNow();
+            let last = Date.now();
+            const { done, there, wrong, left, fault } = await api.pack.add(zip, (at, all) => {
+                if (Date.now() - last < 700) return;
+                last = Date.now();
+                added.pack = `${at.toLocaleString('en-US')} of ${count(all, 'picture')}… You can go on reading, but leave SillyTavern open.`;
+                refreshNow();
+            });
+            packing = false;
+            added.pack = fault || [`${count(done, 'picture')} added.`, there ? `${there.toLocaleString('en-US')} were there already.` : '', left ? `It broke off with ${left.toLocaleString('en-US')} to go. Choose the ZIP again to go on.` : '', wrong.length && !left ? `Not taken: ${wrong.slice(0, 5).join(', ')}${wrong.length > 5 ? ` and ${wrong.length - 5} more` : ''}.` : ''].filter(Boolean).join(' ');
+            refreshNow();
+        } });
+        return box('Picture pack', h('p', {}, 'All the pictures in one go: people, places and episodes. The pack is a ZIP of its own that is shared beside the extension. Download it and choose it here as it is, without unpacking.'),
+            h('div', { class: 'mha-nb-chips' }, file, button('Add picture pack', () => { if (!packing) file.click(); }, { small: true, on: true, key: 'pack-add', glyph: 'fa-file-zipper' })),
+            h('p', { class: 'mha-nb-dim', role: 'status' }, added.pack));
+    }
+
+    function pictureBox() {
+        const n = api.pictures.count(), m = api.places.count(), e = api.episodes.count();
+        return [packBox(), box('Pictures of people', h('p', {}, n === null ? 'The picture folder has not been read yet.' : n ? `${count(n, 'picture')} in the folder.` : 'No pictures yet. The cards show an outline until you add some.'),
+            pictureSet('pictures', 'people', '', ['Himiko Toga.png', ' is shown whenever nothing better fits.'], ['Himiko Toga [MHA-16].png', ' is shown from that period on.'], ['Himiko Toga [TG05].png', ' is shown in that one state.'], ['Himiko Toga - Costume.png', ' is shown when that is what she wears (also Uniform, Gym clothes, Everyday clothes, Hospital, No mask).'])),
+        box('Pictures of places', h('p', {}, m === null ? 'The picture folder has not been read yet.' : m ? `${count(m, 'picture')} in the folder.` : 'No pictures yet. With one, the place of the scene stands at the top of the first page.'),
+            row(h('p', {}, 'Show the place on the first page'), toggle(api.places.on(), () => api.places.setOn(!api.places.on()), 'Show the place on the first page', 'places-on')),
+            pictureSet('places', 'places', 'They are shown when the location line of the HUD says the same words: ', ['Heights Alliance.png', ' is shown whenever nothing better fits.'], ['Heights Alliance - Common room.png', ' is a spot inside it.'], ['Jaku City [MHA-18 to MHA-22].png', ' is shown in these periods only, one with [MHA-18] from that period on.'], ['Any - Rooftop.png', ' is shown for a rooftop that has no picture of its own.'], ['My own agency.png', ' is shown when the location line names it.'])),
+        box('Pictures of episodes', h('p', {}, e === null ? 'The picture folder has not been read yet.' : e ? `${count(e, 'picture')} in the folder.` : 'No pictures yet. With one, the episode you are in stands at the top of the first page instead of the place.'),
+            row(h('p', {}, 'Show the episode while the story follows canon'), toggle(api.episodes.on(), () => api.episodes.setOn(!api.episodes.on()), 'Show the episode while the story follows canon', 'episodes-on')),
+            pictureSet('episodes', 'episodes', 'Their names do not start with the code of an episode: ', ['MHA-05.03 - The obstacle course.jpg', ' is shown during episode 3 of MHA-05; the words after the code are up to you.'], ['MHA-05.03.09 - Mine field.jpg', ' is shown from the ninth scene of that episode on.']))];
+    }
+
     function drawSettings() {
         const look = api.look(), sections = panelSettings();
         return [box('Look', h('div', { class: 'mha-nb-looks' }, LOOK_NAMES.map(([id, name, glyph]) => button(name, () => api.setLook(id), { on: look === id, pressed: look === id, key: `look-${id}`, glyph }))),
             dim('Automatic: day or night by the clock of your story when you are on the heroes\' side, the hideout when you play a villain, the rooftops when you play a vigilante.'),
-            row(h('p', {}, 'Button beside the message box'), toggle(api.buttonOn(), () => api.setButton(!api.buttonOn()), 'Button beside the message box', 'nb-button'))),
+            row(h('p', {}, 'Button beside the message box'), toggle(api.buttonOn(), () => api.setButton(!api.buttonOn()), 'Button beside the message box', 'nb-button')),
+            row(h('p', {}, 'Bar above the chat with the place and who is there'), toggle(api.bar.on(), () => api.bar.setOn(!api.bar.on()), 'Bar above the chat with the place and who is there', 'nb-bar'))),
+        pictureBox(),
         sections.map((list, i) => h('section', { class: 'mha-nb-box' }, fold(`section-${i}`, h('span', { class: 'mha-nb-h3' }, SECTIONS[i] ?? 'More'), false, list.map(settingRow)))),
         dim(`Version ${api.version}`)];
+    }
+
+    // -----------------------------------------------------------------------------------------------------------
+    // Diary
+    // -----------------------------------------------------------------------------------------------------------
+
+    const VIEWS = [['story', 'Chapters', 'fa-book-open'], ['people', 'People', 'fa-users'], ['stars', 'Starred', 'fa-star'], ['numbers', 'Numbers', 'fa-chart-simple']];
+    const RECAP_NAMES = { '': 'Do not send it', short: 'Short', normal: 'Normal', long: 'Long' };
+    const sizeOf = text => (text ? `about ${Math.max(10, Math.round(api.diary.tokens(text) / 10) * 10).toLocaleString('en-US')} tokens` : 'nothing yet');
+    const recapChoice = (id, onchange) => h('select', { id, 'data-key': id, onchange }, ['', ...api.diary.sizes].map(size => h('option', { value: size }, RECAP_NAMES[size] ?? size)));
+
+    function buildDiary() {
+        const r = parts.recap = {}, c = parts.carry = {};
+        r.size = recapChoice('mha_nb_recap', () => { api.diary.set({ recap: r.size.value }); });
+        r.text = h('textarea', { id: 'mha_nb_recap_text', 'data-key': 'recap-text', rows: 9, maxlength: api.diary.most, oninput: () => { r.typed = true; } });
+        r.note = h('p', { class: 'mha-nb-dim', 'aria-live': 'polite' });
+        r.back = button('Make it from the diary again', () => { r.typed = false; api.diary.set({ text: '' }); }, { small: true, key: 'recap-back' });
+        r.words = h('div', {}, h('label', { for: 'mha_nb_recap_text' }, 'What the bot gets. Change it as you like: your wording stays, and only what happens later is added.'), r.text,
+            h('div', { class: 'mha-nb-chips' }, button('Save my wording', () => { r.typed = false; api.diary.set({ text: r.text.value.trim() === r.made.trim() ? '' : r.text.value }); }, { small: true, on: true, key: 'recap-save' }), r.back));
+        c.keep = h('input', { type: 'number', id: 'mha_nb_keep', 'data-key': 'mha_nb_keep', min: 2, max: 400, step: 1, inputmode: 'numeric', oninput: () => { c.typed = true; } });
+        c.recap = recapChoice('mha_nb_carry', () => { c.typed = true; });
+        c.why = h('p', { class: 'mha-nb-dim' });
+        c.said = h('p', { class: 'mha-nb-said', role: 'status' });
+        c.go = button('Continue in a new chat', async () => {
+            c.go.disabled = true;
+            c.said.textContent = 'One moment…';
+            const answer = await api.diary.start({ keep: Math.min(400, Math.max(2, Math.round(Number(c.keep.value)) || 20)), recap: c.recap.value });
+            c.go.disabled = false;
+            if (answer.ok) { c.typed = r.typed = false; body.scrollTop = 0; }
+            refreshNow();
+            c.said.textContent = answer.text;
+        }, { on: true, key: 'carry-go', glyph: 'fa-forward' });
+        parts.diaryTop = h('div');
+        parts.diaryPages = h('div');
+        let wait = null;
+        r.find = h('input', { type: 'search', id: 'mha_nb_seek', placeholder: 'Dabi, Kamino, "final exam" …', autocomplete: 'off', oninput: () => { clearTimeout(wait); wait = setTimeout(() => { sought = r.find.value.trim(); refreshNow(); }, 200); } });
+        r.views = VIEWS.map(([id, name, glyph]) => [id, button(name, () => { view = id; shownPerson = null; sought = r.find.value = ''; refreshNow(); }, { key: `view-${id}`, glyph })]);
+        r.tools = h('section', { class: 'mha-nb-box' }, h('div', { class: 'mha-nb-looks' }, r.views.map(x => x[1])), h('label', { for: 'mha_nb_seek' }, 'Search the diary'), r.find);
+        const f = parts.file = {};
+        f.whole = h('input', { type: 'checkbox', id: 'mha_nb_file_whole', checked: true });
+        f.pics = h('input', { type: 'checkbox', id: 'mha_nb_file_pics', checked: true });
+        f.said = h('p', { class: 'mha-nb-said', role: 'status' });
+        f.go = button('Save as a file', async () => {
+            if (f.busy) return;
+            // Not "disabled": that would throw the keyboard out of the notebook.
+            f.busy = true;
+            f.go.setAttribute('aria-disabled', 'true');
+            f.said.textContent = 'One moment…';
+            try { f.said.textContent = await api.diary.book({ whole: f.whole.checked, pictures: f.pics.checked, step: (n, of) => { f.said.textContent = `Packing the pictures (${n} of ${of})…`; } }); } catch (error) {
+                console.error('[MHA - Helper Bot Extension]', 'the diary could not be saved as a file', error);
+                f.said.textContent = 'That did not work. The browser console (F12) says why.';
+            }
+            f.busy = false;
+            f.go.removeAttribute('aria-disabled');
+        }, { on: true, key: 'file-go', glyph: 'fa-book' });
+        f.box = box('Keep the story', h('p', {}, 'Your whole diary as one file that opens in any browser, also without SillyTavern. It can be printed as well.'),
+            h('label', { class: 'mha-nb-check', for: 'mha_nb_file_whole' }, f.whole, 'Every moment (otherwise the first and last of each chapter, and those with a star)'), h('label', { class: 'mha-nb-check', for: 'mha_nb_file_pics' }, f.pics, 'With pictures'), f.go, f.said);
+        c.box = h('section', { class: 'mha-nb-box' }, h('h3', {}, 'Continue in a new chat'),
+            h('p', {}, 'For a chat that has become long and slow. The new chat picks up right where this one stands and takes along the diary, the scenes already played, what you changed and your facts. This chat stays as it is.'),
+            fold('carry', 'Start the next part…', false, h('label', { for: 'mha_nb_keep' }, 'How many of the last messages the bot still gets word for word'), c.keep,
+                h('label', { for: 'mha_nb_carry' }, 'The story so far, for everything before them'), c.recap, c.why, c.go), c.said);
+        r.box = box('The story so far', h('p', {}, 'A recap made from the diary, for a bot that has lost sight of how the story began. It goes out with every reply.'), h('label', { for: 'mha_nb_recap' }, 'How long'), r.size, r.note, r.words);
+        return h('div', { class: 'mha-nb-page' }, parts.diaryTop, r.tools, parts.diaryPages, f.box, r.box, c.box);
+    }
+
+    function updateDiary() {
+        const { moments, chapters } = api.diary.read(), own = api.diary.prefs(), offer = api.diary.offer(), r = parts.recap, c = parts.carry;
+        // What was typed belongs to the chat it was typed in.
+        if (parts.diaryChat !== api.diary.chat()) { parts.diaryChat = api.diary.chat(); r.typed = c.typed = false; c.said.textContent = parts.file.said.textContent = r.find.value = sought = ''; view = 'story'; shownPerson = null; }
+        r.tools.hidden = parts.file.box.hidden = !moments.length;
+        for (const [id, el] of r.views) { const on = !sought && id === view; el.classList.toggle('mha-nb-on', on); el.setAttribute('aria-pressed', String(on)); }
+        const stars = api.diary.stars();
+        put(parts.diaryPages, !moments.length ? [] : sought ? drawFound(stars) : view === 'people' ? drawPeople(stars) : view === 'stars' ? drawStarred(moments, stars) : view === 'numbers' ? drawNumbers() : drawChapters(chapters, moments, stars));
+        r.size.value = own.recap;
+        r.made = own.recap ? api.diary.recap(own.recap) : '';
+        const goes = own.recap ? api.diary.recap() : '';
+        r.note.textContent = !own.recap ? 'Nothing is sent now. If another extension already sums up your chat, leave it at that.' : `${sizeOf(goes)} with every reply${own.text.trim() ? ', in your own words; what happens after that is added by itself' : goes ? ', and it grows with the story' : ': the story is still short enough without it'}.`;
+        r.words.hidden = !own.recap;
+        r.back.hidden = !own.text.trim();
+        if (!r.typed) r.text.value = goes;
+        r.box.hidden = !moments.length;
+        c.box.hidden = offer.group || !moments.length;
+        put(parts.diaryTop, drawDiaryTop(moments, chapters, own));
+        if (!c.typed) { c.keep.value = Math.min(offer.keep, Math.max(2, offer.messages - 1)); c.recap.value = own.recap || (offer.summarized ? '' : 'normal'); }
+        c.why.textContent = offer.summarized ? 'Another extension has summed up this chat, and its summary comes along. The two together would tell the bot everything twice.' : 'You can change both later on this page.';
+    }
+
+    function drawDiaryTop(moments, chapters, own) {
+        if (!moments.length) return box('Nothing written yet', h('p', {}, 'The diary fills itself while you play, from the HUD the bot writes above each reply. There is nothing to do, and it costs no tokens.'));
+        const periods = new Set(chapters.map(x => x.era)).size;
+        const down = (to, text, glyph) => !to.hidden && button(text, () => to.scrollIntoView({ block: 'start', behavior: 'smooth' }), { small: true, key: `diary-down-${glyph}`, glyph });
+        return [box(own.part > 1 ? `Your story, part ${own.part}` : 'Your story so far', row(h('p', {}, `${count(moments.length, 'moment')}, ${count(chapters.length, 'chapter')}, ${count(periods, 'period')}.`),
+            view === 'story' && !sought && button(latestFirst ? 'From the beginning' : 'Latest first', () => { latestFirst = !latestFirst; refreshNow(); }, { small: true, key: 'diary-order', glyph: 'fa-arrow-down-up-across-line' })),
+            h('div', { class: 'mha-nb-chips' }, down(parts.file.box, 'Keep the story', 'fa-book'), down(parts.recap.box, 'The story so far', 'fa-scroll'), down(parts.carry.box, 'Continue in a new chat', 'fa-forward')))];
+    }
+
+    /** Periods one after the other, and in each the places the story stayed in. */
+    function drawChapters(chapters, moments, stars) {
+        const runs = [], marks = moments.some(m => m.code);
+        chapters.forEach((chapter, i) => { if (runs.at(-1)?.era === chapter.era) runs.at(-1).list.push([chapter, i]); else runs.push({ era: chapter.era, title: chapter.title, first: i, list: [[chapter, i]] }); });
+        const last = runs.length - 1, shown = runs.map((run, n) => {
+            const { era, list } = run, order = latestFirst ? [...list].reverse() : list;
+            const heading = h('span', { class: 'mha-nb-h3' }, h('span', { class: 'mha-nb-number' }, periodNumber(era)), PERIODS[era] ?? (periodName(era) === era ? run.title || era : periodName(era)));
+            return lateFold(`diary-${run.first}-${era}`, [heading, h('span', { class: 'mha-nb-dim' }, ` ${count(list.length, 'chapter')}`)], n === last, () => h('div', { class: 'mha-nb-chapters' }, drawGlance(list.map(x => x[0]), n < last), order.map(([chapter, i]) => drawChapter(chapter, i, marks, stars))));
+        });
+        return latestFirst ? shown.reverse() : shown;
+    }
+
+    /** One period in short: its pictures, its people, what went another way. A single short stay needs none. */
+    function drawGlance(list, over) {
+        const moments = list.flatMap(c => c.moments);
+        if (list.length < 2 || moments.length < 6) return null;
+        const g = api.diary.glance(moments), pics = [];
+        for (const c of list) { const pic = api.diary.picture(c); if (pic && !pics.some(p => p.url === pic.url)) pics.push(pic); }
+        // Spread over the period, not the first four.
+        const some = pics.length <= 4 ? pics : [0, 1, 2, 3].map(n => pics[Math.round(n * (pics.length - 1) / 3)]);
+        const people = g.people.filter(p => p.known);
+        return h('section', { class: 'mha-nb-box mha-nb-glance' },
+            some.length > 1 ? h('div', { class: 'mha-nb-panels' }, some.map(pic => picture(pic, { loading: 'lazy' }, lost => lost.remove()))) : null,
+            h('h4', {}, over ? 'This part in short' : 'This part so far'),
+            g.places.length ? h('p', {}, h('b', {}, 'Places: '), g.places.slice(0, 6).map(p => p.label).join(', '), g.places.length > 6 ? ` and ${g.places.length - 6} more` : '') : null,
+            people.length ? h('div', { class: 'mha-nb-crowd' }, people.slice(0, 10).map(p => personFace(p, p.moments.at(-1))), people.length > 10 ? dim(`+${people.length - 10}`) : null) : null,
+            g.turns.length ? [h('p', {}, h('b', {}, 'What changed')), turnList(g.turns, 8)] : null,
+            g.stars.length ? [h('p', {}, h('b', {}, 'Starred')), h('ul', {}, g.stars.slice(0, 6).map(m => h('li', {}, m.beat || m.title)))] : null);
+    }
+
+    const turnList = (turns, most) => h('ul', { class: 'mha-nb-turns' }, turns.slice(0, most).map(t => h('li', {}, `${t.name}: ${t.text}`)), turns.length > most ? h('li', {}, `and ${turns.length - most} more`) : null);
+
+    /** The star of a moment. `where` tells apart the places on the page the same moment stands in. */
+    const starButton = (m, stars, where) => { const on = stars.has(m); return h('button', { type: 'button', class: `mha-nb-star${on ? ' mha-nb-on' : ''}`, 'data-key': `star-${where}-${m.at}`, 'aria-pressed': String(on), title: on ? 'Take the star off' : 'Keep this moment with a star', 'aria-label': on ? 'Take the star off this moment' : 'Give this moment a star', onclick: () => api.diary.star(m) }, h('i', { class: `${on ? 'fa-solid' : 'fa-regular'} fa-star`, 'aria-hidden': 'true' })); };
+    const momentList = (moments, stars, where) => h('ol', { class: 'mha-nb-moments' }, moments.map(m => h('li', {}, momentButton(m), starButton(m, stars, where))));
+    /** Moments under the period they belong to. */
+    function byPeriod(moments, stars, where) {
+        const runs = [];
+        for (const m of moments) if (runs.at(-1)?.[0] === m.era) runs.at(-1)[1].push(m); else runs.push([m.era, [m]]);
+        return runs.map(([era, list]) => box([h('span', { class: 'mha-nb-number' }, periodNumber(era)), periodName(era)], momentList(list, stars, where)));
+    }
+
+    const MOST_FOUND = 200;
+    function drawFound(stars) {
+        const found = api.diary.find(sought);
+        if (!found.length) return box(`Nothing with "${sought}"`, h('p', {}, 'The search looks at what happened, the places, the people in the scene, what changed and the periods. It finds words by their beginning; words in quotation marks have to stand together.'));
+        return [dim(`${count(found.length, 'moment')} with "${sought}"${found.length > MOST_FOUND ? `, the latest ${MOST_FOUND} of them` : ''}`), byPeriod(found.slice(-MOST_FOUND), stars, 'find')];
+    }
+
+    function drawStarred(moments, stars) {
+        return stars.size ? byPeriod(moments.filter(m => stars.has(m)), stars, 'kept') : box('No stars yet', h('p', {}, 'Press the star beside a moment to keep it here. If the bot gets a recap from this diary, starred moments go into it first.'));
+    }
+
+    // People
+    const openPerson = id => { focusNext = 'person-back'; shownPerson = id; view = 'people'; sought = parts.recap.find.value = ''; body.scrollTop = 0; refreshNow(); body.scrollTop = parts.recap.tools.offsetTop - body.offsetTop; };
+    /** A small face that leads to the person's history. */
+    function personFace(p, moment, where = 'here') {
+        const name = p.label, pic = api.diary.face(p.label, moment), blank = h('span', { class: 'mha-nb-initials' }, initials(name));
+        return h('button', { type: 'button', class: 'mha-nb-small-face', 'data-key': `face-${where}-${moment.at}-${p.id}`, title: name, 'aria-label': `${name}: their history in this story`, onclick: () => openPerson(p.id) }, pic ? picture(pic, { loading: 'lazy' }, lost => lost.replaceWith(blank)) : blank);
+    }
+    const portrait = (label, moment) => { const pic = api.diary.face(label, moment), blank = h('span', { class: 'mha-nb-blank', 'aria-hidden': 'true' }, h('span', {}, initials(label))); return h('span', { class: 'mha-nb-face' }, pic ? picture(pic, { loading: 'lazy' }, lost => lost.replaceWith(blank)) : blank); };
+
+    function drawPeople(stars) {
+        const people = api.diary.people(), one = shownPerson && people.find(p => p.id === shownPerson);
+        if (one) return drawPerson(one, stars);
+        const known = people.filter(p => p.known), others = people.filter(p => !p.known);
+        if (!people.length) return box('Nobody yet', h('p', {}, 'The diary knows who was there from the note the bot writes under each reply. This chat has none so far.'));
+        return [known.length ? h('div', { class: 'mha-nb-meet' }, known.map(p => { const name = p.label; return h('button', { type: 'button', class: 'mha-nb-met', 'data-key': `met-${p.id}`, onclick: () => openPerson(p.id) }, portrait(p.label, p.moments.at(-1)), h('b', {}, name), h('span', { class: 'mha-nb-dim' }, count(p.moments.length, 'moment'))); })) : null,
+            others.length ? fold('met-others', `Not in the books (${others.length})`, !known.length, h('div', { class: 'mha-nb-chips' }, others.slice(0, 80).map(p => button(`${p.label} (${p.moments.length})`, () => openPerson(p.id), { small: true, key: `met-${p.id}` })), others.length > 80 ? dim(`and ${others.length - 80} more`) : null)) : null];
+    }
+
+    /** What somebody has been through in this story, from the first meeting to the last. */
+    function drawPerson(p, stars) {
+        const name = p.label, first = p.moments[0], last = p.moments.at(-1), where = m => [m.place, periodName(m.era)].filter(Boolean).join(', ');
+        return [h('div', { class: 'mha-nb-chips' }, button('Everybody', () => { focusNext = `met-${p.id}`; shownPerson = null; refreshNow(); }, { small: true, key: 'person-back', glyph: 'fa-chevron-left' })),
+            h('section', { class: 'mha-nb-box' }, h('h3', {}, name), dim(`${count(p.moments.length, 'moment')} in ${count(p.eras.length, 'period')}`),
+                h('div', { class: 'mha-nb-life' }, p.eras.map(e => h('figure', {}, portrait(p.label, e.moments.at(-1)), h('figcaption', {}, h('b', {}, periodName(e.era)), h('span', { class: 'mha-nb-dim' }, count(e.moments.length, 'moment')))))),
+                h('p', {}, h('b', {}, `First in the scene (${where(first)}): `), first.beat || first.title), last !== first ? h('p', {}, h('b', {}, `Last in the scene (${where(last)}): `), last.beat || last.title) : null,
+                p.notes.length ? [h('p', {}, h('b', {}, 'What has changed for them')), turnList(p.notes, 20)] : null),
+            p.eras.map((e, i) => lateFold(`person-${p.id}-${e.era}`, [h('span', { class: 'mha-nb-number' }, periodNumber(e.era)), `${periodName(e.era)}: ${count(e.moments.length, 'moment')}`], p.eras.length === 1 || i === p.eras.length - 1, () => momentList(e.moments.filter(m => m.beat), stars, 'person')))];
+    }
+
+    // Numbers
+    function drawNumbers() {
+        const n = api.diary.numbers(), tile = (value, name) => h('div', { class: 'mha-nb-tile' }, h('b', {}, value.toLocaleString('en-US')), h('span', {}, name));
+        const bars = (heading, list, act) => { const most = Math.max(1, ...list.map(x => x.times)); return list.length ? box(heading, h('ul', { class: 'mha-nb-bars' }, list.map(x => h('li', {}, act ? h('button', { type: 'button', class: 'mha-nb-plain', 'data-key': `num-${x.id}`, onclick: () => act(x) }, x.label) : h('span', {}, x.label), h('span', { class: 'mha-nb-track', 'aria-hidden': 'true' }, h('span', { style: `width:${Math.max(2, Math.round(100 * x.times / most))}%` })), h('span', {}, x.times.toLocaleString('en-US')))))) : null; };
+        return [h('div', { class: 'mha-nb-tiles' }, tile(n.moments, n.moments === 1 ? 'moment' : 'moments'), tile(n.eras.length, n.eras.length === 1 ? 'period' : 'periods'), tile(n.places.length, n.places.length === 1 ? 'place' : 'places'), tile(n.people.length, n.people.length === 1 ? 'person of canon met' : 'people of canon met'), n.others ? tile(n.others, n.others === 1 ? 'other met' : 'others met') : null, tile(n.turns, n.turns === 1 ? 'change noted' : 'changes noted'), tile(n.stars, 'starred')),
+            n.canon === null ? null : box('Canon and your own', h('div', { class: 'mha-nb-bar', role: 'img', 'aria-label': `${n.canon} of ${n.moments} moments in scenes of canon` }, h('span', { style: `width:${Math.round(100 * n.canon / Math.max(1, n.moments))}%` })), dim(`${count(n.canon, 'moment')} in scenes of canon, ${(n.moments - n.canon).toLocaleString('en-US')} of your own`)),
+            bars('Most often with you', n.people.slice(0, 10).map(p => ({ id: p.id, label: p.label, times: p.moments.length })), x => openPerson(x.id)), bars('Where the story was', n.places.slice(0, 8)), n.eras.length > 1 ? bars('By period', n.eras.map(e => ({ label: periodName(e.era), times: e.times }))) : null,
+            dim('Counted from the HUD of each reply. One moment is one reply.')];
+    }
+
+    function drawChapter(chapter, i, marks, stars) {
+        const { moments, people } = chapter, first = moments[0], last = moments.at(-1), pic = api.diary.picture(chapter);
+        const strip = pic && h('div', { class: 'mha-nb-strip' }, picture(pic, { loading: 'lazy' }, () => strip.remove()));
+        const turns = api.diary.turns(moments), met = people.map(name => { const who = api.diary.who(name); return { name, who: who && { ...who, book: who.label, label: name } }; });
+        const beats = moments.filter(m => m.beat), canon = moments.filter(m => m.code).length;
+        return h('article', { class: 'mha-nb-box mha-nb-chapter' }, strip,
+            h('div', { class: 'mha-nb-grow' },
+                h('h4', {}, chapter.place || 'Somewhere', marks ? h('span', { class: 'mha-nb-tag' }, canon * 2 >= moments.length ? 'Canon' : 'Your own') : null),
+                chapter.region || chapter.times.length ? dim([chapter.region, chapter.times.join(' to ')].filter(Boolean).join(' · ')) : null,
+                people.length ? h('div', { class: 'mha-nb-crowd' }, met.slice(0, 6).map(({ name, who }) => (who && !api.diary.isMe(name) && !api.diary.isMe(who.book) ? personFace(who, last, 'chapter') : smallFace(name, last))), people.length > 6 ? h('span', { class: 'mha-nb-dim', title: people.slice(6).join(', ') }, `+${people.length - 6}`) : null) : null,
+                beats.length ? h('div', { class: 'mha-nb-told' }, h('p', {}, beats[0].beat), starButton(beats[0], stars, 'first')) : null,
+                beats.length > 1 ? h('div', { class: 'mha-nb-told' }, h('p', {}, h('b', {}, beats.length > 2 ? '… and at the end: ' : 'Then: '), beats.at(-1).beat), starButton(beats.at(-1), stars, 'last')) : null,
+                turns.length ? turnList(turns, 6) : null,
+                beats.length > 2 ? lateFold(`chapter-${i}-${first.at}`, `All ${beats.length} moments`, false, () => momentList(beats, stars, 'all')) : button('Go to it in the chat', () => api.diary.goTo(first.at), { small: true, key: `go-${first.at}` })));
+    }
+
+    const hourOf = time => /\d{1,2}:\d{2}(?:\s*[ap]\.?m\.?)?/i.exec(time)?.[0] ?? '';
+    const momentButton = m => h('button', { type: 'button', class: 'mha-nb-moment', 'data-key': `moment-${m.at}`, title: 'Go to it in the chat', onclick: () => api.diary.goTo(m.at) },
+        h('span', { class: 'mha-nb-dim' }, [hourOf(m.time), m.spot].filter(Boolean).join(' · ') || `Message ${m.at}`), h('span', {}, m.beat), m.condition ? h('span', { class: 'mha-nb-dim' }, `Condition: ${m.condition}`) : null);
+
+    function smallFace(name, moment) {
+        const pic = api.diary.face(name, moment), blank = h('span', { class: 'mha-nb-initials' }, initials(name));
+        return h('span', { class: 'mha-nb-small-face', title: name, role: 'img', 'aria-label': name }, pic ? picture(pic, { loading: 'lazy' }, lost => lost.replaceWith(blank)) : blank);
+    }
+
+    // -----------------------------------------------------------------------------------------------------------
+    // News
+    // -----------------------------------------------------------------------------------------------------------
+
+    const KINDS = { notice: 'Notice', letter: 'Letter to the editor', advert: 'Advertisement', sport: 'Sports', local: 'Local news', review: 'Review', weather: 'Weather', search: 'Search notice', travel: 'Trains and roads', business: 'Business', you: 'About you' };
+    const NEWS_FIELDS = [['name', 'Your name in the paper'], ['school', 'Your school'], ['agency', 'Your agency'], ['place', 'The town']];
+
+    function buildNews() {
+        const y = parts.you = {}, groups = [...new Set(STANDINGS.map(s => s[0]))];
+        const tell = change => api.news.set({ ...change });
+        y.about = h('select', { id: 'mha_nb_news_about', 'data-key': 'news-about', onchange: () => tell({ about: y.about.value, turn: 0 }) },
+            h('option', { value: '' }, 'What the story shows by itself'), h('option', { value: 'none' }, 'Nothing about me'),
+            groups.map(g => h('optgroup', { label: g }, STANDINGS.filter(s => s[0] === g).map(([, id, text]) => h('option', { value: id }, text)))));
+        y.fields = NEWS_FIELDS.map(([id, text]) => {
+            const el = h('input', { id: `mha_nb_news_${id}`, type: 'text', maxlength: 60, 'data-key': `news-${id}`, onchange: () => tell({ [id]: el.value }) });
+            return [id, el, h('div', {}, h('label', { for: el.id }, text), el)];
+        });
+        y.note = dim('');
+        parts.paper = h('div');
+        return h('div', { class: 'mha-nb-page' }, parts.paper, box('You in the paper',
+            h('p', {}, 'The paper is put together from finished articles. It costs no tokens and the bot does not see it, unless you put an article into your message.'),
+            h('label', { for: 'mha_nb_news_about' }, 'What the paper knows about you'), y.about, h('div', { class: 'mha-nb-two' }, y.fields.map(f => f[2])), y.note));
+    }
+
+    function updateNews(d, say) {
+        const y = parts.you, own = api.news.prefs(), here = d && !d.stale && !d.otherWorld ? d.state : null, era = eraNow(d), days = editions(era);
+        const guess = api.news.guess(here), who = Object.fromEntries(NEWS_FIELDS.map(([f]) => [f, own[f] || guess[f]]));
+        y.about.value = own.about;
+        for (const [id, el] of y.fields) { if (document.activeElement !== el) el.value = own[id]; el.placeholder = guess[id] || 'unknown'; }
+        const data = api.news.data();
+        if (data === undefined) return put(parts.paper, dim('One moment…'));
+        if (!data) return put(parts.paper, box('No paper today', h('p', {}, 'The file with the articles (news.json) could not be loaded. Install the extension again, then reload the page.')));
+        if (!days.length) return put(parts.paper, box('No paper today', h('p', {}, era ? 'There are editions for the main story, from the entrance exam on. This part of the story has none.' : 'Open an MHA chat and play a turn: the paper goes by the period the story is in.')));
+        const shown = days.includes(shownPaper) ? shownPaper : era, at = days.indexOf(shown), today = shown === era, on = new Set((d.whatIfs ?? []).map(([id]) => id));
+        const chapter = today ? d.books?.find(b => b.result?.progress)?.result.progress.chapter ?? 1 : Infinity;
+        const articles = edition(data, { era: shown, chapter, on, hidden: own.hidden });
+        const side = sideOf({ affiliation: here?.affiliation, player: d.player, persona: api.persona() }).side;
+        const id = caseNow({ era: shown, now: era, chapter, side, about: own.about || (TO_NEWS[api.license.prefs().state] ?? ''), played: api.news.played(), course: guess.course && !d.player?.name, exam: api.license.guess().exam });
+        const you = id && !own.hidden.includes(`you-${id}`) ? articleOn(data, id, who, { chat: api.diary.chat(), turn: own.turn }) : null;
+        const fromCard = !own.about && !!TO_NEWS[api.license.prefs().state];
+        y.note.textContent = id && !you && !own.hidden.includes(`you-${id}`) ? 'The paper has something about you, but it needs your name for it. Write it in the first field.' : fromCard ? 'What the paper knows comes from your hero license, on the page Characters.' : '';
+        const turnTo = n => { shownPaper = days[n] === era ? null : days[n]; body.scrollTop = 0; refreshNow(); };
+        const thin = paperOf(shown) >= 19 && paperOf(shown) <= 22;
+        const [lead, ...rest] = articles, struck = own.hidden.length;
+        put(parts.paper, h('section', { class: 'mha-nb-box mha-nb-paper' },
+            h('h3', { class: 'mha-nb-masthead' }, thin ? 'Emergency Edition' : 'Morning Edition'),
+            h('div', { class: 'mha-nb-dateline' }, button('', () => turnTo(at - 1), { small: true, key: 'news-back', glyph: 'fa-chevron-left', label: 'Earlier edition' }),
+                h('span', {}, [`${shown} · ${periodName(shown)}`, api.calendar(shown)].filter(Boolean).join(' · ')),
+                button('', () => turnTo(at + 1), { small: true, key: 'news-on', glyph: 'fa-chevron-right', label: 'Later edition' })),
+            lead ? drawArticle(lead, say, true) : h('p', {}, 'Nothing in this edition fits your story.'),
+            h('div', { class: 'mha-nb-columns' }, you && drawArticle(you, x => x), rest.map(a => drawArticle(a, say))),
+            struck ? h('div', { class: 'mha-nb-chips' }, button(`Bring back ${count(struck, 'struck article')}`, () => api.news.set({ hidden: [] }), { small: true, key: 'news-all' })) : null));
+        parts.paper.querySelector('[data-key=news-back]').disabled = at === 0;
+        parts.paper.querySelector('[data-key=news-on]').disabled = today;
+    }
+
+    function drawArticle(a, say, big = false) {
+        const told = { ...a, head: say(a.head), text: say(a.text) };
+        return h('article', { class: `mha-nb-article${big ? ' mha-nb-lead' : ''}${a.kind === 'you' ? ' mha-nb-you' : ''}` },
+            KINDS[a.kind] && h('small', {}, KINDS[a.kind]), h('h4', {}, told.head), h('p', {}, told.text),
+            h('div', { class: 'mha-nb-chips' },
+                button('Put it in my message', () => api.news.quote(told), { small: true, key: `news-quote-${a.id}` }),
+                a.more > 1 && button('Another version', () => api.news.set({ turn: api.news.prefs().turn + 1 }), { small: true, key: 'news-turn' }),
+                button('Not in my story', () => api.news.set({ hidden: [...api.news.prefs().hidden, a.id] }), { small: true, key: `news-off-${a.id}` })));
     }
 
     // -----------------------------------------------------------------------------------------------------------
@@ -379,11 +950,14 @@ export function createNotebook(api) {
         parts.tabs = h('div', { class: 'mha-nb-tabs', role: 'tablist' }, PAGES.map(([id, name, glyph]) => h('button', { type: 'button', role: 'tab', id: `mha_nb_tab_${id}`, 'aria-controls': `mha_nb_page_${id}`, 'data-page': id, 'data-key': `tab-${id}`, onclick: () => show(id) }, icon(glyph), h('span', {}, name))));
         parts.now = h('div', { class: 'mha-nb-page' });
         parts.settings = h('div', { class: 'mha-nb-page' });
-        parts.pages = { now: parts.now, story: buildStory(), people: buildPeople(), settings: parts.settings };
+        parts.start = buildStart();
+        Object.assign(parts.start, { hidden: true, role: 'tabpanel' });
+        parts.start.setAttribute('aria-labelledby', 'mha_nb_tab_now');
+        parts.pages = { now: parts.now, story: buildStory(), people: buildPeople(), diary: buildDiary(), news: buildNews(), settings: parts.settings };
         for (const [id, el] of Object.entries(parts.pages)) { el.id = `mha_nb_page_${id}`; el.setAttribute('role', 'tabpanel'); el.setAttribute('aria-labelledby', `mha_nb_tab_${id}`); }
         parts.fault = h('p', { class: 'mha-nb-wrong', role: 'status' });
-        body = h('div', { class: 'mha-nb-body' }, parts.fault, Object.values(parts.pages));
-        dialog = h('dialog', { id: 'mha_nb', class: 'mha-nb', 'aria-labelledby': 'mha_nb_title' }, h('header', {}, title, close), parts.tabs, body);
+        body = h('div', { class: 'mha-nb-body' }, parts.fault, parts.start, Object.values(parts.pages));
+        dialog = h('dialog', { id: 'mha_nb', class: 'mha-nb', tabindex: -1, 'aria-labelledby': 'mha_nb_title' }, h('header', {}, title, close), parts.tabs, body);
         // SillyTavern listens for keys and presses on the whole page (Escape, arrows for swipes, a press outside closes its panels).
         for (const type of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown', 'touchstart', 'click', 'input', 'change']) dialog.addEventListener(type, e => e.stopPropagation(), { passive: true });
         dialog.addEventListener('mousedown', e => { if (e.target === dialog) dialog.close(); });
@@ -410,15 +984,21 @@ export function createNotebook(api) {
         const d = api.decision(), look = lookNow(api.look(), d && !d.stale && !d.otherWorld ? { affiliation: d.state?.affiliation, time: d.state?.time, player: d.player, persona: api.persona() } : {});
         dialog.dataset.look = look;
         title.textContent = look === 'villain' ? 'Villain notebook' : look === 'vigilante' ? 'Vigilante notebook' : 'Hero notebook';
-        const key = document.activeElement?.dataset?.key;
+        const key = focusNext || document.activeElement?.dataset?.key, inside = !!focusNext || dialog.contains(document.activeElement);
+        focusNext = '';
         for (const tab of parts.tabs.children) { const on = tab.dataset.page === page; tab.classList.toggle('mha-nb-on', on); tab.setAttribute('aria-selected', String(on)); tab.tabIndex = on ? 0 : -1; }
-        for (const [id, el] of Object.entries(parts.pages)) el.hidden = id !== page;
+        const starting = page === 'now' && api.start.fresh() && !!api.index();
+        for (const [id, el] of Object.entries(parts.pages)) el.hidden = id !== page || starting;
+        parts.start.hidden = !starting;
         const say = sayer(), at = body.scrollTop;
         parts.fault.textContent = '';
         try {
-            if (page === 'now') put(parts.now, drawNow(d, say));
+            if (starting) updateStart();
+            else if (page === 'now') put(parts.now, drawNow(d, say));
             else if (page === 'story') updateStory(d, say);
             else if (page === 'people') updatePeople(d);
+            else if (page === 'diary') updateDiary();
+            else if (page === 'news') updateNews(d, say);
             else put(parts.settings, drawSettings());
         } catch (error) {
             console.error('[MHA - Helper Bot Extension]', 'the notebook could not draw this page', error);
@@ -426,7 +1006,10 @@ export function createNotebook(api) {
         }
         body.scrollTop = at;
         // The button just pressed was drawn anew: the keyboard stays on it.
-        if (key && !document.activeElement?.dataset?.key) dialog.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+        const lost = () => !document.activeElement || document.activeElement === document.body;
+        if (key && document.activeElement?.dataset?.key !== key && (lost() || dialog.contains(document.activeElement))) dialog.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+        // Never out of the notebook: an arrow key would swipe the chat behind it.
+        if (inside && lost()) dialog.focus({ preventScroll: true });
     }
 
     /** Draws the open page again, once for everything that changes at a time. */
@@ -439,16 +1022,27 @@ export function createNotebook(api) {
     function open(id) {
         if (!dialog) build();
         if (PAGES.some(([x]) => x === id)) page = id;
-        shownEra = null;
+        shownEra = framing = shownPaper = shownPerson = null;
+        sought = parts.recap.find.value = '';
+        parts.license.said.textContent = parts.file.said.textContent = '';
+        framed = added.pictures = added.places = '';
+        if (!packing) added.pack = '';
+        wide = false;
         delete parts.facts.dataset.typed;
+        parts.recap.typed = parts.carry.typed = false;
+        parts.carry.said.textContent = '';
         quiet();
         if (!dialog.open) dialog.showModal();
         body.scrollTop = 0;
         busy = true;
         refreshNow();
         parts.tabs.querySelector('[aria-selected=true]')?.focus({ preventScroll: true });
+        api.news.load().then(refresh);
+        api.pictures.load().then(refresh);
+        api.places.load().then(refresh);
+        api.episodes.load().then(refresh);
         Promise.resolve(api.rescan()).finally(() => { busy = false; refreshNow(); });
     }
 
-    return { open, refresh, isOpen: () => !!dialog?.open, close: () => dialog?.close() };
+    return { open, refresh, isOpen: () => !!dialog?.open, close: () => dialog?.close(), periodName };
 }

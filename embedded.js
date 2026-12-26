@@ -178,7 +178,25 @@ export function worldFactsFromEntries(entries) {
             e: hex(r.eras),
             p: '0',
         };
-        if (fact.k === 't') fact.n = list(r.terms);
+        if (fact.k === 't') {
+            fact.n = list(r.terms);
+            // Pages on everyday things (a flat, a shift, a clinic): nobody names their subject in a scene, so they
+            // carry signs like the rule cards do, beside their terms. "calm" ones wait while there is a fight, "near" ones (one
+            // particular situation) go before the broad ones.
+            if (r.cues || r.strong || r.places) {
+                fact.q = list(r.cues);
+                fact.m = Number(r.min ?? 3);
+                fact.qs = list(r.strong);
+                // Signs looked for in the HUD's place line only ("supermarket", "clinic"); one is enough.
+                if (r.places) fact.qp = list(r.places);
+                if (r.calm) fact.cm = true;
+                if (r.near) fact.nr = true;
+                if (r.but) fact.qn = list(r.but);
+                if (r.needs) fact.qe = list(r.needs);
+                // Signs that only help along ("sleeves", "jacket"): one of the others has to be among them.
+                if (r.side) fact.qw = list(r.side);
+            }
+        }
         // Moment notes: the story chapter the note belongs to, per era, so the chapter guard can hold it back.
         if (fact.k === 's' && r.chapters && typeof r.chapters === 'object') fact.ch = r.chapters;
         // Rule cards: the signs of the situation they are about, and how many of them have to be present.
@@ -188,6 +206,8 @@ export function worldFactsFromEntries(entries) {
             // Signs that settle it alone, and the pool the card is counted in ("theory" for background cards).
             if (r.strong) fact.qs = list(r.strong);
             if (r.pool) fact.g = String(r.pool);
+            // The card that says there is a fight.
+            if (r.loud) fact.ld = true;
         }
         if (r.owner) fact.w = list(Array.isArray(r.owner) ? r.owner : [r.owner]);
         // Tiered places: zoom level, the place this one lies inside, and whether its name needs that parent.

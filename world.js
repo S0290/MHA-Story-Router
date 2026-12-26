@@ -15,6 +15,7 @@
 
 import { isPastPeriod, plainLetters, tokenize } from './core.js';
 import { allowed, alsoIn } from './whatif.js';
+import { settledBy, subjectsOf } from './everyday.js';
 
 export const WORLD_DEFAULTS = Object.freeze({
     routeWorld: true,
@@ -27,6 +28,12 @@ export const WORLD_DEFAULTS = Object.freeze({
     // Upper limit on background cards (how Quirks work in general), which are rule cards filed in the "theory"
     // pool. They are counted apart so that a fight never pushes them out, nor they a fight.
     maxTheory: 2,
+    // Upper limit on pages about everyday things (homes, work, shops, clinics, damage), loaded by signs in the
+    // scene. Counted apart as well.
+    maxEveryday: 2,
+    /** How sure the words of a message have to be of an everyday subject: in a scene of its own, and among the known people. */
+    everydayBar: 0.7,
+    everydayBarElse: 0.9,
     maxSituations: 2,
     // A place the scene is in brings the places it lies inside with it: this many levels up.
     maxAncestors: 3,
@@ -41,6 +48,28 @@ export const WORLD_DEFAULTS = Object.freeze({
 const PLACE_SECTIONS = /^(?:Places?|Facility|Agency|Hero agencies|U\.A\.|Custody|School|Attraction)$/i;
 /** How much of the HUD's location line an entry has to account for before it is taken as that place. */
 const LOCATION_MIN_COVERAGE = 0.5;
+/**
+ * Words that places of every town have in their names. "My parents' home" is not Ochaco's and "a high school" is not
+ * Aldera: what is left of a page's name without these has to be in the line, or the place it lies in.
+ */
+const ORDINARY_WORDS = new Set(tokenize(`home house apartment flat residence household estate family parents parent mother father dad mom brother sister friend grandparents
+    school high middle junior primary elementary academy university campus class classroom student students teacher staff faculty course department department's education support general studies
+    hospital clinic infirmary ward room rooms bedroom kitchen living bathroom hall corridor stairs stairwell floor floors ground first second third fourth fifth upper lower top common private shared
+    agency office offices hero heroes company factory plant workshop studio warehouse storage storehouse garage headquarters base facility laboratory lab site
+    shop shops shopping store stores mall market supermarket cafe cafeteria restaurant bar club hotel lounge lobby kitchen snack laundry arcade cinema theatre museum library
+    street streets road alley alleys avenue lane square plaza corner block district districts residential commercial business town city village port harbour harbor beach coast coastal riverside river bridge
+    park garden forest wood woods mountain mountains hill valley island camp field grounds court pool swimming gym stadium athletic sports sport training playground
+    station stop train bus railway subway platform airport terminal line transit
+    main central old new small big great public local regional national east west north south northern southern eastern western rear front back side inside outside outskirts edge
+    gate entrance exit approach way path passage tunnel tunnels underground subterranean basement roof rooftop balcony shed yard lawn wall fence building buildings tower annex wing complex
+    shelter evacuation refuge police box prison cell custody detention visiting interview security service shrine temple cemetery grave memorial
+    abandoned empty ruined ruin ruins rebuilt quiet hideout hidden secret temporary night day morning evening winter summer festival event stage venue operation life daily work job visit visits
+    japan prefecture region world area place`));
+/** U.A. written short, and the names of its two best-known classes. */
+const RE_UA = /(?<![\p{L}\p{N}])(?:u\.a\.?|ua|yuuei|yuei)(?![\p{L}\p{N}])/u;
+const RE_CLASS_1 = /(?<![\p{L}\p{N}])class 1-?[ab](?![\p{L}\p{N}])/u;
+/** Whether an entry is only a town, a region or wider: "Musutafu" alone says nothing of what lies in it. */
+const isWide = e => e.tier <= 2 || /^(?:japan|quirk-era world)$/i.test(e.parent ?? '') || /^japan$/i.test(e.terms[0] ?? '');
 /** Main story, films and the two Vigilantes strands each run on their own clock. */
 const eraFamily = era => /^MHA-(FILM|VIG-FB|VIG)?/.exec(era ?? '')?.[1] ?? 'MAIN';
 
@@ -225,6 +254,15 @@ export function buildWorldIndex(facts, on = new Set()) {
         // is counted in: none for a situation card, "theory" for background on how Quirks work.
         strong: compileCues(f.qs),
         pool: String(f.g ?? ''),
+        places: compileCues(f.qp),
+        calm: !!f.cm,
+        near: !!f.nr,
+        // Places it is not about: the page on ordinary schools stays out of U.A.
+        nowhere: compileCues(f.qn),
+        // Its signs count only beside one of these: "I want to file a complaint" is about a hero only where one is spoken of.
+        needs: compileCues(f.qe),
+        side: new Set(compileCues(f.qw).map(c => c.cue)),
+        loud: !!f.ld,
         // Moment notes: the story chapter the note belongs to, by era ({ "MHA-16": 8 }), where one was found.
         chapters: f.ch ?? null,
         // What-ifs that keep this page out, or that it is for (see whatif.js).
@@ -295,7 +333,9 @@ export function buildWorldIndex(facts, on = new Set()) {
     }
     // Names that belong to at least one tiered place.
     const tieredTerms = new Set([...byTerm].filter(([, list]) => list.some(e => e.tier > 0)).map(([key]) => key));
-    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byOwner, byAdoption, tieredTerms, rules: entries.filter(e => e.kind === 'r'), strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: all.length, facts, whatIfs: new Set(all.flatMap(e => (e.whatIf ? [...e.whatIf.when, ...e.whatIf.unless, ...(e.whatIf.more ?? []).flatMap(x => x[0])] : []))) };
+    // Ordinary words a page also answers to ("stadium", "hospital"). They count when they stand alone.
+    const plainWords = new Set(entries.flatMap(e => e.terms).filter(t => /^[a-z]+$/.test(t)));
+    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byOwner, byAdoption, tieredTerms, plainWords, rules: entries.filter(e => e.kind === 'r'), everyday: entries.filter(e => e.kind === 't' && (e.cues.length || e.strong.length || e.places.length)), strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: all.length, facts, whatIfs: new Set(all.flatMap(e => (e.whatIf ? [...e.whatIf.when, ...e.whatIf.unless, ...(e.whatIf.more ?? []).flatMap(x => x[0])] : []))) };
 }
 
 /** How many combinations of what-ifs are kept ready. */
@@ -332,9 +372,12 @@ function compileCues(list) {
     });
 }
 
+/** Words people put into any phrase: "her Quirk just came in" is "her Quirk came in". */
+const RE_FILLER = /\b(?:just|finally|really|already|actually|even|also|suddenly|still|always|only|probably|somehow|kind of|sort of)\s+/gi;
 function countTerms(index, text, into, source) {
     if (!text) return;
-    const clean = String(text).replace(/[’`]/g, '\'');
+    // A bowling alley is no alley.
+    const clean = String(text).replace(/[’`]/g, '\'').replace(/\b(bowling)[ -]alley/gi, '$1 lane');
     for (const re of [index.strictTerms, index.looseTerms]) {
         if (!re) continue;
         re.lastIndex = 0;
@@ -348,14 +391,15 @@ function countTerms(index, text, into, source) {
         while ((m = re.exec(clean)) !== null) {
             add(norm(m[0]));
             // The longest name wins the match, and it can contain the name of a tiered place: "the Shimura
-            // family home" holds "Shimura family home". Those inner names are counted as well.
+            // family home" holds "Shimura family home". Those inner names are counted as well. An ordinary
+            // word is not a name in there: "Takoba National Stadium" does not mean the stadium at U.A.
             const words = m[0].split(/\s+/);
             if (words.length < 2 || !index.tieredTerms?.size) continue;
             for (let a = 0; a < words.length; a++) {
                 for (let b = words.length; b > a; b--) {
                     if (a === 0 && b === words.length) continue;
                     const inner = norm(words.slice(a, b).join(' '));
-                    if (index.tieredTerms.has(inner)) add(inner);
+                    if (index.tieredTerms.has(inner) && !index.plainWords.has(inner)) add(inner);
                 }
             }
         }
@@ -513,13 +557,31 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     // The whole text is searched for the ancestor's names, because a longer name can swallow a shorter one
     // ("Gunga Mountain Foothills" contains "Gunga Mountain").
     const everything = norm([state.location, state.userText, state.botText, state.recentText].join(' \n '));
-    const inPlay = (e, term) => !(e.scoped || (term ? e.scopedTerms.has(term) : e.scopedTerms.size > 0))
-        || ancestorsOf(index, e, eraIdx, 8).some(a => a.terms.some(t => everything.includes(norm(t))));
+    // The place right around it counts, and what lies around that one short of the town: many a workshop is in Musutafu.
+    // A line that begins with a town and names the spot says itself where the scene is; then only the line counts.
+    const line = norm(state.location ?? ''), steps = String(state.location ?? '').split(/\s*(?:→|->|>|»)\s*/).filter(Boolean);
+    // "Musutafu City" and "Musutafu, Japan" are Musutafu, and a town the book has no page for is a town as well.
+    const start = [steps[0] ?? '', String(steps[0] ?? '').replace(/,.*$/, ''), String(steps[0] ?? '').replace(/,.*$/, '').replace(/\s+(?:city|ward|town|prefecture)$/i, '')].map(norm);
+    const towns = new Set(start.flatMap(t => (index.byTerm.get(t) ?? []).filter(e => e.tier > 0 && !e.scopedTerms.has(t))).map(e => e.uid));
+    const elsewhere = steps.length > 2 && !start.some(t => index.byTerm.has(t)) && /^\p{Lu}[\p{L}'-]+(?:\s+(?:City|Ward|Town|Prefecture))?(?:,.*)?$/u.test(steps[0]) && !tokenize(steps[0]).some(t => ORDINARY_WORDS.has(t));
+    const inTown = steps.length > 1 && (towns.size > 0 || elsewhere);
+    // The school is often written short in the line, or is there with the name of a class and no school's name.
+    const isUa = RE_UA.test(line) || (RE_CLASS_1.test(line) && !/school|academy|junior|college/.test(line));
+    const spots = new Set(tokenize(steps.slice(1).join(' ')));
+    const spotOf = a => a.terms.some(t => tokenize(t).some(w => spots.has(w) && !/^(?:school|high|city|town|ward)$/.test(w)));
+    const around = (e, text, near = false) => {
+        const chain = ancestorsOf(index, e, eraIdx, 8);
+        return chain.some((a, i) => (i || near ? !isWide(a) : a.tier > 2 && !/^japan$/i.test(a.terms[0] ?? '')) && (a.terms.some(t => text.includes(norm(t)))
+            || (text === line && isUa && a.terms.some(t => norm(t) === 'u.a. high school'))
+            // "Jaku City → Hospital → Morgue", and the reply says which hospital of Jaku it is.
+            || (text === line && !near && towns.size > 0 && spotOf(a) && chain.slice(i + 1).some(x => towns.has(x.uid)) && a.terms.some(t => everything.includes(norm(t))))));
+    };
+    const inPlay = (e, term, where) => !(e.scoped || (term ? e.scopedTerms.has(term) : e.scopedTerms.size > 0)) || around(e, where?.location && inTown ? line : everything);
     for (const [term, where] of seen) {
         const source = SOURCES.find(s => where[s.key]);
         const total = Object.values(where).reduce((a, b) => a + b, 0);
         const score = source.weight + Math.min(1, (total - 1) * 0.25);
-        const candidates = index.byTerm.get(term).filter(e => inPlay(e, term));
+        const candidates = index.byTerm.get(term).filter(e => inPlay(e, term, where));
         let valid = candidates.filter(e => has(e.def, eraIdx));
         let note = '';
         // A place the HUD says the scene is in gets an entry even when none is written for this era: the last
@@ -546,7 +608,7 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     if (extra.places && state.location) {
         const covered = new Set();
         for (const [term, where] of seen) if (where.location) for (const t of tokenize(term)) covered.add(t);
-        const found = matchLocation(extra.places, state.location, eraIdx, new Set(scored.keys()), covered).find(x => allowed(index.byUid.get(x.uid).whatIf, state.whatIfs ?? new Map()) && inPlay(index.byUid.get(x.uid)));
+        const found = matchLocation(extra.places, state.location, eraIdx, new Set(scored.keys()), covered, doc => (around(doc.fact, line, true) ? 2 : around(doc.fact, line) ? 1 : 0)).find(x => allowed(index.byUid.get(x.uid).whatIf, state.whatIfs ?? new Map()) && inPlay(index.byUid.get(x.uid), null, { location: 1 }));
         if (found) scored.set(found.uid, { entry: index.byUid.get(found.uid), score: 3.5, term: found.words.join(' '), reason: 'described by the HUD location' });
     }
 
@@ -598,6 +660,44 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
         ];
     }
 
+    // Pages about everyday things, by signs in the scene: "my shift", "the landlord", or by the place the HUD
+    // gives ("Supermarket"). One that was named anyway is there already. While there is a fight most of them wait,
+    // and the place alone calls none.
+    if (cfg.maxEveryday > 0 && index.everyday?.length) {
+        const plain = t => t.replace(/[’`]/g, '\'');
+        const said = plain(state.userText ?? ''), short = said.replace(RE_FILLER, '');
+        const now = [plain([state.location, state.userText, state.botText].join(' \n ')), short === said ? '' : short].join(' \n '), here = plain(state.location ?? '');
+        const signsOf = e => [e.strong.filter(c => c.re.test(now)).map(c => c.cue), e.cues.filter(c => c.re.test(now)).map(c => c.cue)];
+        // What the player says weighs more than what only stands in the reply before it or in the location line.
+        const before = plain(state.botText ?? '');
+        const weightOf = (list, signs) => list.reduce((n, c) => n + (signs.includes(c.cue) ? (c.re.test(said) || (short !== said && c.re.test(short)) ? 1 : c.re.test(before) ? 0.6 : 0.3) : 0), 0);
+        const fight = (index.rules ?? []).some(e => e.loud && has(e.def, eraIdx) && signsOf(e)[1].length >= e.minCues);
+        // What the message is about, by its words as a whole. Where the known people are on stage, or a scene of the canon
+        // story is being played, ordinary words mean less, and the bar is higher.
+        const quiet = !state.scene?.code && (extra.presentPeople?.length ?? 0) <= 1;
+        const about = fight ? [] : subjectsOf(said, String(state.botText ?? '').trim().slice(-200), quiet ? cfg.everydayBar : cfg.everydayBarElse);
+        // Who did it and whether it is wanted decides over single words: a thief broke the wrist, the course is turned down.
+        const settled = settledBy(said, here, before);
+        const found = [];
+        for (const e of index.everyday) {
+            if (!has(e.def, eraIdx) || scored.has(e.uid) || (fight && e.calm)) continue;
+            if (e.nowhere.some(c => c.re.test(here))) continue;
+            const [strong, hits] = signsOf(e);
+            if (!fight) for (const c of e.places) if (c.re.test(here) && !strong.includes(c.cue)) strong.push(c.cue);
+            const subject = norm(e.terms[0] ?? ''), outright = settled.yes.get(subject);
+            // The place, or the reply where it says so clearly, still calls a page the message itself is not about.
+            if (settled.no.has(subject) && !e.places.some(c => c.re.test(here)) && !e.strong.some(c => c.re.test(before))) continue;
+            const topic = about.findIndex(x => norm(x.subject) === subject), sure = topic < 0 ? 0 : about[topic].sure;
+            if (!sure && !outright && !strong.length && (hits.length < e.minCues || hits.every(c => e.side.has(c)))) continue;
+            if (e.needs.length && !outright && !e.needs.some(c => c.re.test(now))) continue;
+            found.push({ certain: strong.length > 0 || !!outright, only: !strong.length && !hits.length && !outright ? sure : 1, entry: e, score: 1.3, term: [...new Set([...(outright ? [outright] : []), ...strong, ...hits])].slice(0, 5).join(', ') || 'the words of your message', reason: 'everyday life in the scene', margin: Math.min(3, 1.5 * weightOf([...e.strong, ...e.places], strong)) + weightOf(e.cues, hits) / e.minCues + (e.near ? 1 : 0) + (outright ? 1.5 : 0) + (sure ? 1.5 - topic + 2 * sure : 0) });
+        }
+        found.sort((a, b) => b.margin - a.margin || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid);
+        // Where a page is called by a clear sign, one that rests on the general sound of the message alone has to be surer.
+        const clear = found.some(x => x.certain);
+        called.push(...found.filter(x => !clear || x.only >= 0.27).slice(0, cfg.maxEveryday));
+    }
+
     // An entry that is someone's Quirk and was also named is listed once, as the Quirk.
     // What a page sent ahead explains is not told a second time by the page that says nobody has it yet.
     const told = new Set([...brought.values()].filter(x => x.ahead).flatMap(x => x.entry.terms.map(norm)));
@@ -644,6 +744,24 @@ function ancestorsOf(index, entry, eraIdx, limit) {
     return out;
 }
 
+/** The place of the book that goes by this name, by the first name of its page; null when there is none. */
+export function placeNamed(index, name) {
+    const page = (index?.byTerm.get(norm(name)) ?? []).filter(e => e.tier > 0).sort((a, b) => b.tier - a.tier)[0];
+    return page?.terms[0] ?? null;
+}
+
+/**
+ * The places of the book a location line is in, each with its names and the places around it (not the world).
+ * @returns {{name: string, names: string[], tier: number, around: string[]}[]}
+ */
+export function placesOfLocation(index, location, era, places) {
+    const eraIdx = index.eraIndex.get(era);
+    if (eraIdx === undefined) return [];
+    const { picks } = selectWorld(index, { era, location, userText: '', botText: '', recentText: '' }, { maxAncestors: 0 }, { places });
+    return picks.filter(p => /HUD location/.test(p.reason)).map(p => index.byUid.get(p.uid)).filter(e => e.tier > 1)
+        .map(e => ({ name: e.terms[0], names: e.terms, tier: e.tier, around: ancestorsOf(index, e, eraIdx, 8).filter(a => a.tier > 1).map(a => a.terms[0]) }));
+}
+
 /**
  * How many eras back the entry's latest period before the current era lies, within the same strand of the story.
  * @returns {number|null} null when the entry has no earlier period
@@ -688,10 +806,11 @@ export function buildPlaceIndex(index, entries) {
  * @param {number} eraIdx
  * @param {Set<number>} [exclude] Entries already chosen
  * @param {Set<string>} [covered] Words of the line that a place found by name already accounts for
+ * @param {(doc: object) => number} [around] Whether the line names what this place lies in: 2, or 1 when that is only a town
  * @returns {{uid: number, title: string, chars: number, coverage: number, words: string[]}[]} Best first
  */
-export function matchLocation(places, location, eraIdx, exclude = new Set(), covered = new Set()) {
-    const words = [...new Set(tokenize(location))];
+export function matchLocation(places, location, eraIdx, exclude = new Set(), covered = new Set(), around = () => 0) {
+    const words = [...new Set(tokenize(String(location).replace(/\b(bowling)[ -]alley/gi, '$1')))];
     if (words.length < 2 || eraIdx === undefined) return [];
     const total = words.reduce((sum, t) => sum + places.idf(t), 0) || 1;
     const out = [];
@@ -716,6 +835,13 @@ export function matchLocation(places, location, eraIdx, exclude = new Set(), cov
         // The line has to share two words with the entry's own names, and one of them has to be a word that no
         // place found by name already explains. Otherwise a neighbour of the right place would get in.
         if (inName < 2 || !fresh) continue;
+        // And it has to be this place, not one like it: something of its own name, or the place it lies in.
+        // A town around it is enough only for a page without a name of its own: "Musutafu, family apartment" is not the Midoriyas'.
+        if (!hits.some(t => doc.name.has(t) && !ORDINARY_WORDS.has(t))) {
+            const near = around(doc), named = [...doc.name].some(t => !ORDINARY_WORDS.has(t));
+            // "Private homes and family visits" is no particular place and fits any of them.
+            if (named ? near === 0 || (near === 1 && !hits.includes('hideout')) : near === 0 && !!doc.fact.parent) continue;
+        }
         const coverage = score / total;
         if (coverage >= LOCATION_MIN_COVERAGE) out.push({ uid: doc.uid, title: doc.fact.comment, chars: doc.fact.chars, coverage, words: hits });
     }

@@ -1,0 +1,1888 @@
+{
+"world": [
+{
+"id": "N01-01",
+"era": "MHA-01",
+"after": 1,
+"kind": "lead",
+"head": "Exam crowds fill the approach to U.A.",
+"text": "Winter coats and school bags filled the road to U.A. this morning as entrance candidates made their way through the gates. Friends from middle school came in groups. Several applicants stopped in the stream of arrivals to try to pick out a door."
+},
+{
+"id": "N01-02",
+"era": "MHA-01",
+"after": 0,
+"kind": "weather",
+"head": "Cold mornings keep the station soup stall busy",
+"text": "A sharp wind will blow down the open platforms through the morning rush. The soup stall by the ticket hall has brought out its spare kettle. Those catching the early train have been queuing before the shutters go up."
+},
+{
+"id": "N01-03",
+"era": "MHA-01",
+"after": 0,
+"kind": "advert",
+"head": "One good photograph for the whole family",
+"text": "The new school year is closer than it looks. Our studio has a wide bench for wings, a choice of plain backgrounds and a step for the smallest member of the family. Come in your uniform. We can press out a crease while you wait."
+},
+{
+"id": "N01-04",
+"era": "MHA-01",
+"after": 0,
+"kind": "letter",
+"head": "Some of us still have to get to work",
+"text": "I sell vegetables at the end of the arcade. Every time there is a chase my best view is of the backs of people holding up phones. Could the keenest photographers leave a gap wide enough for a handcart? My cabbages would appreciate it."
+},
+{
+"id": "N01-05",
+"era": "MHA-01",
+"after": 0,
+"kind": "notice",
+"head": "Practice room opens for nervous speakers",
+"text": "Applicants facing an interview can book a quiet room at the library this weekend. Volunteers will sit on the other side of a desk and ask a few ordinary questions. Anyone who wants another go can swap places and try being the interviewer."
+},
+{
+"id": "N01-06",
+"era": "MHA-01",
+"after": 0,
+"kind": "sport",
+"head": "Goalkeeper earns a cheer from the losing end",
+"text": "A diving save kept the home side ahead in the district football final. The loudest cheers came a moment later, when the keeper pulled the ball out of the mud and returned a pair of spectacles lost by the visiting striker."
+},
+{
+"id": "N01-07",
+"era": "MHA-01",
+"after": 0,
+"kind": "local",
+"head": "Stationers run short of red pencils",
+"text": "Families buying supplies for spring have cleared several shops of red pencils. One stationer is breaking up boxed sets to meet demand. A tray beside the till now offers a considerable choice of yellows to anyone willing to take them home."
+},
+{
+"id": "N02-01",
+"era": "MHA-02",
+"after": 0,
+"kind": "lead",
+"head": "Kamui Woods fans still want to see the rest of the picture",
+"text": "Mt. Lady took the cameras with her on her debut, much to the dismay of those watching Kamui Woods. Our picture desk has received a particularly exact request from a fan. Could we print the photograph again, a little farther to the left?"
+},
+{
+"id": "N02-02",
+"era": "MHA-02",
+"after": 0,
+"kind": "travel",
+"head": "New school passes draw a queue at the ticket office",
+"text": "The line for school travel passes stretched around the ticket machines this morning. Staff brought out boards for families filling in forms. The most frequently borrowed item was a railway map, closely followed by a pen that would actually write."
+},
+{
+"id": "N02-03",
+"era": "MHA-02",
+"after": 0,
+"kind": "advert",
+"head": "Room to grow in a new blazer",
+"text": "Long sleeves need only stay long until Saturday. Bring the blazer and the pupil to the alterations counter for a fitting. We keep the original cloth inside the cuff so there is something to let down when the next growth spurt comes."
+},
+{
+"id": "N02-04",
+"era": "MHA-02",
+"after": 0,
+"kind": "letter",
+"head": "A welcome for the lost first years",
+"text": "I used to take the wrong exit every April until the flower seller drew me a picture of the right one. This week I saw the same little sketch taped to the ticket machine. I should like to thank whoever put it there."
+},
+{
+"id": "N02-05",
+"era": "MHA-02",
+"after": 0,
+"kind": "review",
+"head": "A roaring lunch box gets a quiet reception",
+"text": "Press the clasp on this season’s rescue truck lunch box and a siren sounds until the lid comes off. A splendid effect in the shop. At a crowded lunch table we found the little switch underneath by popular demand."
+},
+{
+"id": "N02-06",
+"era": "MHA-02",
+"after": 0,
+"kind": "local",
+"head": "School bands offer an earful at the river",
+"text": "Several school bands sharing the river steps have agreed to rehearse in turns as they look for new members. Brass players have the first slot after lessons. The drummers will keep time for anyone who brings a song and needs a beat."
+},
+{
+"id": "N03-01",
+"era": "MHA-03",
+"after": 5,
+"kind": "lead",
+"head": "All Might takes up teaching",
+"text": "A photograph of All Might in a tie accompanies the news that he has taken up teaching. It is an unusual view of a man so often pictured in action. Our education desk has already had its first request for a timetable."
+},
+{
+"id": "N03-02",
+"era": "MHA-03",
+"after": 0,
+"kind": "review",
+"head": "The long life of an old All Might recording",
+"text": "Years after the rescue, viewers still seek out the early footage of All Might. At our local video club the older members wanted to see it through once. The younger ones kept running it back to find the frame their favourite posters copied."
+},
+{
+"id": "N03-03",
+"era": "MHA-03",
+"after": 0,
+"kind": "weather",
+"head": "A fine start with rain due at the school gates",
+"text": "Morning sunshine will give way to a belt of showers just as afternoon clubs finish. The umbrella stand at the station is full again after last week’s rain. Most of the clear ones look alike. A name on the handle helps."
+},
+{
+"id": "N03-04",
+"era": "MHA-03",
+"after": 0,
+"kind": "notice",
+"head": "Call for voices behind the mask",
+"text": "The community theatre needs readers for a play about a masked hero with a dreadful cold. The part is shared by a mime on stage and a reader behind the curtain. Applicants for the voice can bring their own sound effects."
+},
+{
+"id": "N03-05",
+"era": "MHA-03",
+"after": 0,
+"kind": "advert",
+"head": "A pocket that opens on either side",
+"text": "Our new work apron has a long pocket running right across the front. Left hands, right hands and spare hands can all get at the order pad. Try one on at the market stall. We sew on extra loops for tools while you wait."
+},
+{
+"id": "N03-06",
+"era": "MHA-03",
+"after": 0,
+"kind": "sport",
+"head": "Relay runners take their turn at the chalk line",
+"text": "A relay club short of practice space has marked a lane on the closed end of the shopping street. The runners have until the first delivery van arrives each morning. Shopkeepers say the baton changes are getting quicker by the day."
+},
+{
+"id": "N04-01",
+"era": "MHA-04",
+"after": 1,
+"kind": "lead",
+"head": "Reporters crowd U.A. gates over All Might’s new job",
+"text": "Pupils arriving at U.A. faced a row of cameras and questions about their new teacher, All Might. A reporter trying to follow a member of staff inside found the school barrier in her way. The shutters closed in full view of the street."
+},
+{
+"id": "N04-02",
+"era": "MHA-04",
+"after": 1,
+"kind": "letter",
+"head": "Let the children get to class",
+"text": "I would like to know when a school blazer became a press pass. A pupil turning up for lessons at U.A. may have just as many questions about the new teacher as the reporters outside. Please leave the children room to get through."
+},
+{
+"id": "N04-03",
+"era": "MHA-04",
+"after": 0,
+"kind": "travel",
+"head": "East exit closes for repairs to the steps",
+"text": "The station’s east steps will close after the morning rush while workers replace loose tiles. Buses will still leave from the usual bays. Passengers coming back from town can reach them by the covered path behind the bicycle racks."
+},
+{
+"id": "N04-04",
+"era": "MHA-04",
+"after": 0,
+"kind": "review",
+"head": "A Friday night in the company of Present Mic",
+"text": "Friday night belongs to Present Mic on the radio. In our household the distinction between an early night and a late one is whether my father can find his headphones. I recommend the programme to anyone faced with a long shift alone."
+},
+{
+"id": "N04-05",
+"era": "MHA-04",
+"after": 0,
+"kind": "advert",
+"head": "No more wet feathers on the morning train",
+"text": "Our spring rain cover folds into its own pouch and opens down the back for a pair of wings. Come to the outdoor counter for a fitting. A watering can is available for customers who like to see proof."
+},
+{
+"id": "N04-06",
+"era": "MHA-04",
+"after": 0,
+"kind": "local",
+"head": "Neighbourhood sale comes up a shoe short",
+"text": "A pair of bright green running shoes drew keen interest at a bring-and-buy sale until a volunteer held them up together. Both were for the left foot. The organisers would like to hear from anyone running into the opposite problem."
+},
+{
+"id": "N04-07",
+"era": "MHA-04",
+"after": 0,
+"kind": "sport",
+"head": "Family teams wanted for riverside table tennis",
+"text": "Pairs from the same household can put their names down for Sunday’s table tennis competition. Bats and balls are supplied. Last year’s longest rally held up lunch, so the noodle stand has agreed to stay open until the last match ends."
+},
+{
+"id": "N05-01",
+"era": "MHA-05",
+"after": 1,
+"kind": "lead",
+"head": "U.A. presses on with Sports Festival after attack",
+"text": "U.A. is preparing to stage its Sports Festival after the attack on first-year pupils. Parents are asking how the school will keep competitors safe. Among those watching the national broadcast will be professionals looking for promising young recruits."
+},
+{
+"id": "N05-02",
+"era": "MHA-05",
+"after": 3,
+"kind": "sport",
+"head": "Midoriya first out of the tunnel in U.A. obstacle race",
+"text": "Izuku Midoriya led the way home in the obstacle race at U.A., with Bakugo and Todoroki chasing over the closing stretch. The crowd had time to learn the winner’s name while Midoriya himself looked up at the board to check the result.",
+"not": [
+"IZUKU_NO_OFA",
+"MIRIO_OFA"
+]
+},
+{
+"id": "N05-03",
+"era": "MHA-05",
+"after": 16,
+"kind": "lead",
+"head": "Gold for Bakugo and a ribbon between his teeth",
+"text": "Bakugo took gold at the U.A. Sports Festival in a presentation that gave the photographers their picture of the day. Restrained on the podium, the first-year champion resisted All Might’s efforts to present the medal. The ribbon ended up in his mouth.",
+"not": [
+"IZUKU_NO_OFA",
+"MIRIO_OFA"
+]
+},
+{
+"id": "N05-04",
+"era": "MHA-05",
+"after": 0,
+"kind": "advert",
+"head": "Your banner in time for the big match",
+"text": "Bring a sketch and a name to the print counter before noon and collect a cloth banner on the way home. We have lettering large enough to read from the far stand. For the sake of the row behind, short names are welcome."
+},
+{
+"id": "N05-05",
+"era": "MHA-05",
+"after": 0,
+"kind": "notice",
+"head": "Market screens to carry the day’s sport",
+"text": "Shopkeepers have agreed to turn their screens towards the covered walk for the afternoon sports programmes. The fishmonger has the biggest picture. The electrical shop has the sound. Anyone hoping for both will do best near the tea stand."
+},
+{
+"id": "N05-06",
+"era": "MHA-05",
+"after": 0,
+"kind": "letter",
+"head": "A small request from the back row",
+"text": "I have followed school sport from the cheap seats for years. This season a new hazard has joined the usual flags and cameras. Could people with very tall foam fingers wait until a race is over before pointing out the winner?"
+},
+{
+"id": "N05-07",
+"era": "MHA-05",
+"after": 0,
+"kind": "travel",
+"head": "Bus queue moves to the shade",
+"text": "The afternoon queue for buses to the station will form along the shaded side of the square this weekend. Drivers have asked groups to count their party before boarding. Last Saturday a missing drummer held up a bus while he looked for his sticks."
+},
+{
+"id": "N06-01",
+"era": "MHA-06",
+"after": 10,
+"kind": "lead",
+"head": "Endeavor captures the Hero Killer in Hosu",
+"text": "Endeavor has captured Stain, the Hero Killer, in Hosu. Television pictures show the damage left across the city and the creatures that attacked it. Coverage of the arrest has given much of the morning’s screen time to Stain himself.",
+"not": [
+"STAIN_FREE",
+"USJ_CUSTODY",
+"IZUKU_NO_OFA",
+"MIRIO_OFA",
+"TENSEI_WHOLE"
+]
+},
+{
+"id": "N06-02",
+"era": "MHA-06",
+"after": 9,
+"kind": "lead",
+"head": "Two figures on Hosu rooftop caught on live television",
+"text": "Pictures from a news helicopter show two people beside a water tank on a roof overlooking the damage in Hosu. The pair can be seen leaving. The recording gives little more than their outlines, and their conversation is inaudible.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N06-03",
+"era": "MHA-06",
+"after": 1,
+"kind": "local",
+"head": "School sport finds a second audience on the train",
+"text": "A passenger recognised Midoriya from the televised Sports Festival on the morning train. Others in the carriage joined in to offer encouragement. Young athletes who have spent a day in front of the cameras may find it takes longer than expected to get back to their homework.",
+"not": [
+"IZUKU_NO_OFA",
+"MIRIO_OFA"
+]
+},
+{
+"id": "N06-04",
+"era": "MHA-06",
+"after": 0,
+"kind": "letter",
+"head": "The right name on a parcel matters",
+"text": "I deliver parcels to offices all over town. I am pleased when young people take enough pride in their work to choose a professional name. On the first day of a placement, though, I dearly wish somebody would tell reception what it is."
+},
+{
+"id": "N06-05",
+"era": "MHA-06",
+"after": 0,
+"kind": "advert",
+"head": "Work shoes ready for the first day out",
+"text": "Standing behind a counter all afternoon feels different from trying on shoes in a hurry. Take a turn round our upstairs floor with your usual insoles. We stock split toes and extra widths, and there is a ramp for testing the fit downhill."
+},
+{
+"id": "N06-06",
+"era": "MHA-06",
+"after": 0,
+"kind": "weather",
+"head": "Laundry crowds into the covered arcade",
+"text": "A run of damp evenings has left the dryers at the coin laundry in steady use. The owner has put a bench outside for customers waiting under cover. Sunny intervals tomorrow should give washing on the line a chance before the next shower."
+},
+{
+"id": "N06-07",
+"era": "MHA-06",
+"after": 0,
+"kind": "sport",
+"head": "A beach race for boats small enough to carry",
+"text": "Small boats will race at the sheltered end of the beach on Sunday. Each craft must fit in a shopping basket. The organisers have added a prize for the first boat made entirely of things found along the shore."
+},
+{
+"id": "N07-01",
+"era": "MHA-07",
+"after": 0,
+"kind": "lead",
+"head": "Copies of Hero Killer video keep turning up online",
+"text": "An edited film about Stain keeps reappearing online as quickly as copies are removed. It includes footage from Hosu of the Hero Killer facing down a group of heroes. Viewers looking for an account of what happened to injured bystanders will find none in the film.",
+"not": [
+"STAIN_FREE",
+"USJ_CUSTODY",
+"IZUKU_NO_OFA",
+"MIRIO_OFA",
+"TENSEI_WHOLE"
+]
+},
+{
+"id": "N07-02",
+"era": "MHA-07",
+"after": 1,
+"kind": "lead",
+"head": "Midnight and Mt. Lady trade barbs on daytime TV",
+"text": "A television discussion of hero costumes took a sharp turn when Mt. Lady began teasing Midnight about her age and taste. Midnight had been explaining the difficulty of wearing clothes that get in the way of a Quirk. The smiles disappeared in short order."
+},
+{
+"id": "N07-03",
+"era": "MHA-07",
+"after": 0,
+"kind": "notice",
+"head": "Extra reading desks for the exam rush",
+"text": "With final papers approaching, the library has opened its meeting room to students after school. Anyone revising aloud with friends can use the small room next door. The volunteers at the desk have a box of forgotten pencil cases to return."
+},
+{
+"id": "N07-04",
+"era": "MHA-07",
+"after": 0,
+"kind": "review",
+"head": "A mystery in which everyone can smell the culprit",
+"text": "The new detective comedy at the station cinema gives its sleuth a remarkable nose and a dreadful memory for faces. The best joke takes place in a lift full of suspects on their way home from the same perfume sale."
+},
+{
+"id": "N07-05",
+"era": "MHA-07",
+"after": 0,
+"kind": "letter",
+"head": "An honest word for the understudy",
+"text": "At our school concert a stand full of music fell over halfway through a solo. A pupil waiting in the wings picked up the tune without missing a note. Whoever you are, the back row heard every bit of it."
+},
+{
+"id": "N07-06",
+"era": "MHA-07",
+"after": 0,
+"kind": "advert",
+"head": "One last chance for a quiet haircut",
+"text": "Bring your notes along for a trim before the exams. We will leave the radio off and save our questions until you turn the page. A clip on the mirror holds a vocabulary list at eye level. Book the quiet chair by phone."
+},
+{
+"id": "N08-01",
+"era": "MHA-08",
+"after": 13,
+"kind": "lead",
+"head": "U.A. pupil missing after kidnapping in the mountains",
+"text": "A U.A. pupil has been kidnapped in the mountains. Reports of the disappearance on street screens and airport televisions have prompted questions about the school’s care of its students. This paper has no confirmed information about where the pupil is being held.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N08-02",
+"era": "MHA-08",
+"after": 1,
+"kind": "local",
+"head": "School sports fame follows pupils to the shops",
+"text": "At Kiyashi Ward Shopping Mall, shoppers had good reason to look twice at a school group browsing the summer racks. The U.A. Sports Festival put those young faces on screens across the country. The outing ended early for everyone when police closed the mall and searched it. The shops will take back anything left half paid for at the tills.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N08-03",
+"era": "MHA-08",
+"after": 0,
+"kind": "weather",
+"head": "Clear skies for the first evening swim",
+"text": "The outdoor pool begins its evening hours under clear skies with a light breeze expected after sunset. The last bus leaves from the far side of the park. Swimmers who want a seat have been known to make the journey home with wet hair."
+},
+{
+"id": "N08-04",
+"era": "MHA-08",
+"after": 0,
+"kind": "notice",
+"head": "Lantern painters needed for the shopping street",
+"text": "The summer decorations have come out of storage with several fish missing their tails. Children and adults can help repaint the paper lanterns in the empty shop beside the grocer on Saturday. Brushes are supplied. Old shirts are a good idea."
+},
+{
+"id": "N08-05",
+"era": "MHA-08",
+"after": 0,
+"kind": "advert",
+"head": "Too much to carry home from the market?",
+"text": "We deliver melons, sacks of rice and other awkward purchases by bicycle throughout the neighbourhood. Leave a note at the fruit stall with the best time to call. Our rider will even take the empty crate down the stairs on the way out."
+},
+{
+"id": "N08-06",
+"era": "MHA-08",
+"after": 0,
+"kind": "sport",
+"head": "Young anglers win with a photograph",
+"text": "The junior fishing cup went to a brother and sister who carried their camera back to the judges with an empty bucket. Their photograph showed the longest fish of the morning beside the measuring strip. The next picture showed it swimming away."
+},
+{
+"id": "N09-01",
+"era": "MHA-09",
+"after": 2,
+"kind": "lead",
+"head": "U.A. teachers bow to families over kidnapped pupil",
+"text": "The principal of U.A. and two teachers bowed before television cameras over the abduction of a pupil. Reporters pressed the school on a question many parents will want answered. How can a school staffed by professional heroes keep its own students safe?",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N09-02",
+"era": "MHA-09",
+"after": 9,
+"kind": "lead",
+"head": "All Might wins at Kamino and turns to the camera",
+"text": "Cheers rose again as All Might faced the television camera at Kamino and pointed straight at the lens. With his opponent in restraints, the hero appeared to be warning other villains. He left it to the watching millions to guess whom he had in mind.",
+"not": [
+"KAMINO_AFO",
+"KAMINO_TOMURA",
+"USJ_CUSTODY"
+],
+"instead": [
+{
+"if": "KAMINO_AFO",
+"head": "All Might falls in the ruins of Kamino",
+"text": "All Might has died in the fighting at Kamino. Television viewers followed the battle from a distance, with dust hanging over the ruins. This newspaper cannot establish from the pictures alone what happened in the last moments of the fight."
+},
+{
+"if": "KAMINO_TOMURA",
+"head": "Kamino witnesses see the Symbol of Peace fall",
+"text": "All Might has been killed at Kamino. Some of those who saw the hero fall could give no name for his attacker. We are holding back names sent to this newspaper until we can verify who was within reach of him."
+}
+]
+},
+{
+"id": "N09-03",
+"era": "MHA-09",
+"after": 0,
+"kind": "notice",
+"head": "Market porters offer a hand with the stairs",
+"text": "The lift at the covered market is out of service. Porters in blue aprons will take shopping up to street level until closing time. Customers with ice or fresh fish can ask for a place in the shade while they wait."
+},
+{
+"id": "N09-04",
+"era": "MHA-09",
+"after": 0,
+"kind": "sport",
+"head": "Last runner home gets the loudest cheer",
+"text": "A runner at the riverside relay turned back to pick up a teammate's shoe and crossed the line last, with the whole field cheering. The shoe went straight into the team photograph. Its owner was still trying to get the knot undone."
+},
+{
+"id": "N09-05",
+"era": "MHA-09",
+"after": 0,
+"kind": "advert",
+"head": "Rain capes cut to leave your wings free",
+"text": "Bring an old coat to our stall by the bus stops and we can usually cut the new cape while you shop. High collars cost a little extra. A sample hangs outside under the leaking gutter for anyone who doubts the cloth."
+},
+{
+"id": "N09-06",
+"era": "MHA-09",
+"after": 0,
+"kind": "letter",
+"head": "A bright idea for the bicycle shed",
+"text": "Our block has spent a month arguing over a lock for the bicycle shed. I would settle for a light. Whoever rode off on my bicycle on Friday might then have noticed the basket full of onions and taken their own."
+},
+{
+"id": "N09-07",
+"era": "MHA-09",
+"after": 0,
+"kind": "weather",
+"head": "A sticky evening for the last train home",
+"text": "A short shower should reach the coast by dusk and leave the city as warm as before. Commuters changing trains at the open platforms may want to keep an umbrella handy. Inland, the best chance of rain comes after midnight."
+},
+{
+"id": "N10-01",
+"era": "MHA-10",
+"after": 0,
+"kind": "lead",
+"head": "Endeavor heads the field while Japan waits for a new chart",
+"text": "All Might has retired, yet his name still heads the published hero rankings. The next chart is running late. Endeavor, second on the last list, is the highest ranked hero on duty. Fans buying a new wall chart may want to check the date first.",
+"not": [
+"USJ_CUSTODY",
+"KAMINO_AFO",
+"KAMINO_TOMURA"
+]
+},
+{
+"id": "N10-02",
+"era": "MHA-10",
+"after": 1,
+"kind": "lead",
+"head": "U.A. dorm move puts the press outside the gates",
+"text": "U.A. has moved pupils into school accommodation. Reporters hoping for a look at the new arrangements have had to stop at the entrance. Photographs taken from the road tell families very little about what a first evening inside is like.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N10-03",
+"era": "MHA-10",
+"after": 0,
+"kind": "review",
+"head": "Hero alarm clock gives up after one good punch",
+"text": "A padded button on this bedside clock invites the sleeper to knock out a villain before breakfast. Our test model took the first blow well enough. The face came off at the second, leaving a surprisingly useful little travel clock."
+},
+{
+"id": "N10-04",
+"era": "MHA-10",
+"after": 0,
+"kind": "notice",
+"head": "Station lockers to empty for a day of repairs",
+"text": "Passengers using the lockers beside the ticket office have until the last train on Friday to collect their bags. Staff will move anything left to the parcel counter. The lockers by the bus bays will stay open throughout the work."
+},
+{
+"id": "N10-05",
+"era": "MHA-10",
+"after": 0,
+"kind": "letter",
+"head": "Please put the quiet seats back",
+"text": "The new hero display in the library is handsome. It has also swallowed the only table where an evening student could spread out a drawing. Could the cardboard heroes stand a little closer together until the examinations are over?"
+},
+{
+"id": "N10-06",
+"era": "MHA-10",
+"after": 0,
+"kind": "local",
+"head": "School uniform exchange finds takers for extra sleeves",
+"text": "A bag of odd sleeves left at a uniform exchange drew more interest than the jackets. Families looking for matching cloth to alter school shirts took nearly the lot. The organisers will now accept clean offcuts as well as complete uniforms."
+},
+{
+"id": "N11-01",
+"era": "MHA-11",
+"after": 8,
+"kind": "lead",
+"head": "Red Riot gets his name out on the street",
+"text": "The people who took shelter behind a student hero in a side street had a question for him once the danger passed. What should they call him? One bystander asked for his name and the crowd got to thank Red Riot in person."
+},
+{
+"id": "N11-02",
+"era": "MHA-11",
+"after": 18,
+"kind": "lead",
+"head": "Hero Snatch killed in attack on prisoner transport",
+"text": "The hero Snatch was killed when attackers struck the escort transporting the prisoner Chisaki. A television report describing the operation as a failure named Snatch as the hero sent in support. The escort also lost important evidence in the attack.",
+"not": [
+"USJ_CUSTODY",
+"ERI_MISSING",
+"COMPRESS_ARM",
+"MAGNE_ALIVE"
+]
+},
+{
+"id": "N11-03",
+"era": "MHA-11",
+"after": 0,
+"kind": "sport",
+"head": "Goalkeeper earns a place in the school band",
+"text": "The reserve goalkeeper at a school friendly spent the first half calling encouragement through a traffic cone and the interval playing it like a trumpet. The visiting side won by a goal. The home band has invited the keeper to rehearsal."
+},
+{
+"id": "N11-04",
+"era": "MHA-11",
+"after": 0,
+"kind": "advert",
+"head": "One more lunch to pack in the morning?",
+"text": "Our cooks take orders for rice balls until the shop shuts this evening. A coloured band tells the fillings apart without opening the wrappers. Early starters can collect from the side window as soon as the first bus goes by."
+},
+{
+"id": "N11-05",
+"era": "MHA-11",
+"after": 0,
+"kind": "local",
+"head": "Night cleaners get a bench on the sunny side",
+"text": "A row of seats outside the station has been turned round at the request of cleaners finishing the night shift. The old view was of the taxi queue. For a few minutes after sunrise the new one includes the river."
+},
+{
+"id": "N11-06",
+"era": "MHA-11",
+"after": 0,
+"kind": "notice",
+"head": "Sunday street sale moves under cover",
+"text": "Rain has driven the neighbourhood sale into the hall behind the shops. Sellers of secondhand toys have the long tables by the stage. There will be a box of batteries at the door so buyers can find out what still works."
+},
+{
+"id": "N11-07",
+"era": "MHA-11",
+"after": 0,
+"kind": "letter",
+"head": "Leave a little room around the hero",
+"text": "When a pro stopped to help my father with a dropped bag, the first person to ask for a photograph stood on his glasses. The pro was very kind about finding both lenses. I wish a few more fans had looked down."
+},
+{
+"id": "N12-01",
+"era": "MHA-12",
+"after": 6,
+"kind": "lead",
+"head": "Edgeshot joins forces with Mt. Lady and Kamui Woods",
+"text": "Edgeshot, Mt. Lady and Kamui Woods have formed a team. News of the partnership reached phones today and has set readers making up teams of their own. We will print a selection tomorrow. Entries so far give rescue specialists a narrow lead."
+},
+{
+"id": "N12-02",
+"era": "MHA-12",
+"after": 0,
+"kind": "local",
+"head": "School cooks open the lunch queue to grandparents",
+"text": "Grandparents took their turn behind the younger pupils at a school lunch tasting this week. The loudest discussion was over how much bread had changed. The kitchen settled a separate dispute over the curry by sending the recipe home."
+},
+{
+"id": "N12-03",
+"era": "MHA-12",
+"after": 0,
+"kind": "advert",
+"head": "Old jerseys made into small travelling blankets",
+"text": "We can turn a drawer full of outgrown team shirts into a blanket with the numbers still showing. Choose the backing at our sewing counter on Saturday. A sample made from the staff baseball team's losing season is in the window."
+},
+{
+"id": "N12-04",
+"era": "MHA-12",
+"after": 0,
+"kind": "travel",
+"head": "A longer walk to the bus after dark",
+"text": "Evening buses will pick up passengers outside the post office while workers replace a damaged shelter by the shops. The first morning service returns to the usual stop. A red lamp on the temporary sign marks the head of the queue."
+},
+{
+"id": "N12-05",
+"era": "MHA-12",
+"after": 0,
+"kind": "review",
+"head": "A long wait for a very good sweet potato",
+"text": "The little cart at the uphill end of the market had a queue before the lid came off the drum. Our potato took half a lunch break to buy. The skin peeled back in one strip and the middle tasted of honey."
+},
+{
+"id": "N12-06",
+"era": "MHA-12",
+"after": 0,
+"kind": "letter",
+"head": "What a small rescue looks like",
+"text": "I keep the pictures of local rescues that appear in this paper. Could you sometimes print one of the person who stays behind to put the road back together? From my kitchen window I can see the same crew at work for the third night running."
+},
+{
+"id": "N13-01",
+"era": "MHA-13",
+"after": 4,
+"kind": "lead",
+"head": "Gentle Criminal leaves the best part on the cutting room floor",
+"text": "The man calling himself Gentle Criminal offers viewers an extraordinary shop scene in his latest upload. A fixture is damaged and a hero lies on the floor. Anyone hoping to see how he managed it will be disappointed. The film jumps straight over the action."
+},
+{
+"id": "N13-02",
+"era": "MHA-13",
+"after": 0,
+"kind": "notice",
+"head": "Music rooms available for festival rehearsals",
+"text": "School bands running out of places to practise can book the two smaller rooms at the community hall after lessons this week. Drummers may leave a kit overnight by arrangement. The dance class downstairs has asked for a copy of the running order."
+},
+{
+"id": "N13-03",
+"era": "MHA-13",
+"after": 0,
+"kind": "sport",
+"head": "Cloth tail earns a prize at the autumn races",
+"text": "A runner in a homemade dragon suit took third place in the shopping street's fancy dress race despite a long delay at the turn. It took two spectators to free the tail from a bicycle rack. The judges awarded an extra prize for sewing."
+},
+{
+"id": "N13-04",
+"era": "MHA-13",
+"after": 0,
+"kind": "advert",
+"head": "A tidy way to get a costume home",
+"text": "Our laundry collects costumes at the end of the school day. Paint, paste and sticky drinks are all familiar work. Please count the detachable horns before handing over a bag. We still have a pair of green ones from last autumn."
+},
+{
+"id": "N13-05",
+"era": "MHA-13",
+"after": 0,
+"kind": "local",
+"head": "Late pears find a market on the school run",
+"text": "A grower selling bruised pears by the bag has found a second trade cutting up the sound fruit for families walking home from school. By midafternoon yesterday the only stock left was a handwritten sign offering advice on ripening them."
+},
+{
+"id": "N13-06",
+"era": "MHA-13",
+"after": 0,
+"kind": "letter",
+"head": "One programme for the people at the back",
+"text": "I have been to three school concerts this month and heard the name of one piece. The announcers are doing their best against a hall full of parents. Would someone pin a programme beside the door for those of us standing there?"
+},
+{
+"id": "N14-01",
+"era": "MHA-14",
+"after": 2,
+"kind": "lead",
+"head": "Endeavor tops the new chart, Hawks takes second",
+"text": "Endeavor has taken first place on the Hero Billboard Chart announced live in Kamino Ward. Hawks rises one place to second. The new leader has the edge on incidents resolved, although both Hawks and Best Jeanist beat him on public approval.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N14-02",
+"era": "MHA-14",
+"after": 5,
+"kind": "lead",
+"head": "Endeavor raises a fist over Hakata",
+"text": "A fan on the street in Hakata had to remind a television crew that Endeavor was still fighting. Minutes after the commentary all but counted him out, viewers saw the Flame Hero beat a talking Nomu in Fukuoka and raise a fist.",
+"not": [
+"HOOD_END"
+],
+"instead": [
+{
+"if": "HOOD_END",
+"head": "Endeavor dies in battle beneath the Hakata tower",
+"text": "Endeavor has died fighting in Hakata. The Flame Hero's death leaves the top place on the chart in question. Readers have been calling this paper to ask whether the next hero in line moves up immediately. We have no answer yet."
+}
+]
+},
+{
+"id": "N14-03",
+"era": "MHA-14",
+"after": 0,
+"kind": "business",
+"head": "Badge makers offer a change of number",
+"text": "A stall in the station arcade will replace the rank on a hero badge at the cost of the new brass plate. The maker has had to turn away a few collectors who wanted the old plate left on underneath as a record."
+},
+{
+"id": "N14-04",
+"era": "MHA-14",
+"after": 0,
+"kind": "review",
+"head": "Feather pens fly off the counter and under the desk",
+"text": "The bright feather on this souvenir pen makes it easy to find in a crowded schoolbag. Put the pen on a sloping desk and the weight sends it rolling. Our advice to collectors is to keep the little stand it comes with."
+},
+{
+"id": "N14-05",
+"era": "MHA-14",
+"after": 0,
+"kind": "letter",
+"head": "The view from behind a row of phones",
+"text": "My mother and I watched a street performance last week. I saw most of it on a stranger's screen held high in front of my nose. If the front row could film at waist height, the rest of us could see the dancers."
+},
+{
+"id": "N14-06",
+"era": "MHA-14",
+"after": 0,
+"kind": "notice",
+"head": "Fishmongers move outdoors while market roof is repaired",
+"text": "The fishmongers will trade from the loading yard on Wednesday while crews mend the glass above their stalls. Enter from the river side. Customers collecting parcels from the dry goods shops can use the main entrance until noon."
+},
+{
+"id": "N14-07",
+"era": "MHA-14",
+"after": 0,
+"kind": "sport",
+"head": "Relay for delivery riders ends in a photo finish",
+"text": "Both front wheels crossed together in the shopkeepers' bicycle relay. Under the rules, the race went to the first basket across. A photograph gave the bakers a narrow victory thanks to the extra room they allow for a tray of rolls."
+},
+{
+"id": "N15-01",
+"era": "MHA-15",
+"after": 8,
+"kind": "lead",
+"head": "Two U.A. pupils recover bags in evening robbery",
+"text": "People caught in a street robbery thanked two U.A. students after the pair recovered bags and wallets. Slidin' Go took over at the scene. The local pro blamed poor black-market workmanship when a piece of equipment worn by the gang leader fell apart."
+},
+{
+"id": "N15-02",
+"era": "MHA-15",
+"after": 8,
+"kind": "lead",
+"head": "Detnerat announces move into hero support equipment",
+"text": "Detnerat plans to enter the hero support trade, the company announced in a business item carried on television. Readers who buy gear for a small agency have begun sending in questions for our business desk. Top of the list is the cost of a custom fit."
+},
+{
+"id": "N15-03",
+"era": "MHA-15",
+"after": 0,
+"kind": "weather",
+"head": "First frost leaves the allotments silver",
+"text": "The white roofs along the railway looked like snow from the first train this morning. Down on the allotments the frost was thin enough to melt at a touch. Growers spent the morning lifting the last of the sweet potatoes."
+},
+{
+"id": "N15-04",
+"era": "MHA-15",
+"after": 0,
+"kind": "advert",
+"head": "A window seat for a very tall passenger",
+"text": "Our weekend coach trips include seats with extra headroom and an open stretch of floor for long legs. Bring the family to the depot on Friday to try the seats before booking. The winter hill route starts next week."
+},
+{
+"id": "N15-05",
+"era": "MHA-15",
+"after": 0,
+"kind": "local",
+"head": "Bookshop finds a use for the wrapping paper ends",
+"text": "A bookseller cutting scraps of gift paper into bookmarks has started leaving a blank strip for customers to write recommendations. The children's shelf now has a waiting list for a book described in a drawing of a particularly large beetle."
+},
+{
+"id": "N15-06",
+"era": "MHA-15",
+"after": 0,
+"kind": "notice",
+"head": "Volunteers wanted to read the local scores",
+"text": "The neighbourhood audio edition needs another reader for the weekend results. The Saturday shift lasts about an hour and includes the school leagues. We have a pronunciation list for team names and a spare pair of headphones at the desk."
+},
+{
+"id": "N16-01",
+"era": "MHA-16",
+"after": 10,
+"kind": "lead",
+"head": "Reports say Deika residents fought back as heroes were drawn away",
+"text": "About twenty attackers with a grudge against heroes are reported dead after residents fought back in Deika City. Broadcasts say misleading information drew heroes away. Pictures of the ruined streets have set off a debate over civilians using Quirks in their own defence.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N16-02",
+"era": "MHA-16",
+"after": 10,
+"kind": "lead",
+"head": "Publisher among Deika dead as Detnerat chief survives",
+"text": "A Shoowaysha executive is among those reported killed in Deika. Detnerat's president survived the attack but lost both legs, according to broadcast accounts. The names of the two companies brought the disaster home to readers who had never heard of the city before.",
+"not": [
+"USJ_CUSTODY",
+"CURIOUS_ALIVE",
+"REDESTRO_LEGS"
+]
+},
+{
+"id": "N16-03",
+"era": "MHA-16",
+"after": 10,
+"kind": "letter",
+"head": "Who gets to decide when help is too far away?",
+"text": "We have heard a good deal about the residents who used their Quirks in Deika. Before we ask why they took such a risk, could we print a map showing how far the nearest help was when they needed it?",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N16-04",
+"era": "MHA-16",
+"after": 0,
+"kind": "local",
+"head": "New factory shift brings a midday rush to the baths",
+"text": "A change of shifts at a small metalworks has filled the neighbourhood bathhouse at noon. The owner now puts out an extra rack of towels and saves the task of polishing the mirrors for the lull before the school day ends."
+},
+{
+"id": "N16-05",
+"era": "MHA-16",
+"after": 0,
+"kind": "advert",
+"head": "Gloves sold one at a time",
+"text": "Lost a left glove on the train? Bring the survivor to our stall and we will look for its mate among the odd sizes and samples. We also knit to order for hands with an extra thumb. Allow a week for collection."
+},
+{
+"id": "N16-06",
+"era": "MHA-16",
+"after": 0,
+"kind": "sport",
+"head": "Street football final goes indoors for the first time",
+"text": "A leaking drain has forced the shopkeepers' cup final into a school gym. Both teams spent last night trying to judge the bounce on polished boards. The caretaker has put a row of folded mats in front of the prize cabinet."
+},
+{
+"id": "N16-07",
+"era": "MHA-16",
+"after": 0,
+"kind": "notice",
+"head": "Parcel desk opens early for the winter rush",
+"text": "The parcel desk at the station will open with the first train on weekdays this month. A separate counter will take boxes of fruit. Travellers sending a bicycle ahead should use the ramp near the taxi stand and ring the bell."
+},
+{
+"id": "N17-01",
+"era": "MHA-17",
+"after": 1,
+"kind": "lead",
+"head": "Deika attack blamed on group with grudge against heroes",
+"text": "News reports put the number of people behind the Deika City attack at about twenty. A grudge against heroes is given as the motive. Chitose Kizuki is among the civilians reported killed. We are still checking the rest of the list.",
+"not": [
+"CURIOUS_ALIVE",
+"USJ_CUSTODY"
+],
+"instead": [
+{
+"if": "CURIOUS_ALIVE",
+"head": "Deika reports put number of attackers at about twenty",
+"text": "About twenty people took part in the Deika City attack, news reports say. The group is said to have held a grudge against heroes. We are holding the casualty list until we can check the names reaching this desk."
+}
+]
+},
+{
+"id": "N17-02",
+"era": "MHA-17",
+"after": 1,
+"kind": "letter",
+"head": "Whose rescue did we watch on TV?",
+"text": "I saw both students at work in the street. My sister saw Shoto Todoroki on television and wondered why I kept talking about a second boy. Could the next bulletin spare a few seconds for the other student as well?"
+},
+{
+"id": "N17-03",
+"era": "MHA-17",
+"after": 0,
+"kind": "advert",
+"head": "A warm seat for the trip home",
+"text": "Our winter bicycle covers have a pocket for a hand warmer and a flap that buttons neatly round a tail. Bring the old cover to the stall beside the station. We can often reuse the lining and save you the price of a new one."
+},
+{
+"id": "N17-04",
+"era": "MHA-17",
+"after": 0,
+"kind": "sport",
+"head": "Last runner brings the whole team home",
+"text": "A dropped sash cost the shopping street team a place in the winter relay. The loudest cheer went up when the last runner appeared on the bend with every shopkeeper who could leave the till jogging along the pavement beside her."
+},
+{
+"id": "N17-05",
+"era": "MHA-17",
+"after": 0,
+"kind": "weather",
+"head": "Frost delays the first deliveries",
+"text": "Overnight frost has left the upper streets too slippery for the morning bread vans. The bakery expects the lower shops to open on time. Orders for the hill can be collected at the counter until the drivers finish their rounds."
+},
+{
+"id": "N17-06",
+"era": "MHA-17",
+"after": 0,
+"kind": "review",
+"head": "Six pockets and nowhere for the pass",
+"text": "The latest hero coat has room for a rescue blanket, a torch and every snack in the station shop. Its smallest pocket sits under the cape. Our reviewer missed a train trying to get a ticket out of it."
+},
+{
+"id": "N18-01",
+"era": "MHA-18",
+"after": 1,
+"kind": "lead",
+"head": "Jaku residents get evacuation alert by phone",
+"text": "Jaku town hall has sent an evacuation notice to local phones. Residents leaving the streets near the hospital are sharing the road with patients on their way out. Anyone waiting for a relative should check which vehicle they took.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N18-02",
+"era": "MHA-18",
+"after": 11,
+"kind": "lead",
+"head": "Dabi claims to be Endeavor’s eldest son",
+"text": "A recorded statement from Dabi interrupted live television coverage. The speaker identified himself as Toya Todoroki, eldest son of the hero Endeavor. Several stations carried the same recording. This paper has yet to confirm his account of the family.",
+"not": [
+"HOOD_END",
+"DABI_KNOWN",
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N18-03",
+"era": "MHA-18",
+"after": 0,
+"kind": "notice",
+"head": "Morning market moves under cover",
+"text": "The spring market is moving under the arcade while stallholders replace a torn awning. Flower sellers have the end nearest the station. Anyone collecting a tray of seedlings will find it labelled on the benches outside the greengrocer's."
+},
+{
+"id": "N18-04",
+"era": "MHA-18",
+"after": 6,
+"kind": "notice",
+"head": "Families leave messages on a shop shutter",
+"text": "A stationer has put a roll of brown paper across the shutter for people trying to find relatives. Pencils hang from the rail. Please leave a time with each message so that families can tell which way to look first."
+},
+{
+"id": "N18-05",
+"era": "MHA-18",
+"after": 14,
+"kind": "search",
+"head": "Bus passengers sought after families lose touch",
+"text": "People who rode in a white bus with a blue stripe are asked to leave word at the relief desk. Several families remember the stripe. Nobody here can yet say where the bus made its second stop."
+},
+{
+"id": "N18-06",
+"era": "MHA-18",
+"after": 14,
+"kind": "notice",
+"head": "One copy for each waiting room",
+"text": "We have paper for one more run of this edition. Drivers will leave a copy at each waiting room on their route. Please pass it along when you finish. The list of people asking for news continues on the back."
+},
+{
+"id": "N19-01",
+"era": "MHA-19",
+"after": 1,
+"kind": "lead",
+"head": "U.A. named first shelter in hero school plan",
+"text": "U.A. will take families under a plan announced at the heroes' press conference. Best Jeanist said the remaining heroes could protect people more easily in a smaller area. A reporter pressed for an end date. Families still have no date to plan around.",
+"not": [
+"HOOD_END",
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N19-02",
+"era": "MHA-19",
+"after": 1,
+"kind": "lead",
+"head": "Hawks accepts responsibility for killing Twice",
+"text": "Hawks told reporters he killed Twice. Answering questions at the public conference, the hero described the danger he believed the villain's doubles posed to the operation. He expressed regret that he had failed to take Twice alive.",
+"not": [
+"HOOD_END",
+"TWICE_ALIVE",
+"USJ_CUSTODY"
+],
+"instead": [
+{
+"if": "TWICE_ALIVE",
+"head": "Hawks faces questions over attempt to arrest Twice",
+"text": "Hawks answered questions in public about his attempt to arrest Twice. The hero gave his own account of the encounter. Readers have asked where Twice went afterwards. This desk has no confirmed information about his present whereabouts."
+}
+]
+},
+{
+"id": "N19-03",
+"era": "MHA-19",
+"after": 0,
+"kind": "search",
+"head": "A red lunch tin and a missing grandfather",
+"text": "A family at the shelter entrance is looking for a man who walks with a folding cane. He was carrying his granddaughter's red lunch tin when they lost sight of him. Please send word to the desk by the shoe racks."
+},
+{
+"id": "N19-04",
+"era": "MHA-19",
+"after": 0,
+"kind": "notice",
+"head": "Corrections to the missing list",
+"text": "Two entries on yesterday's list belong to the same person. The family has heard from her. Copies already out on the road still carry both entries. Please strike out the lines marked with a star on the sheet by the door."
+},
+{
+"id": "N19-05",
+"era": "MHA-19",
+"after": 0,
+"kind": "letter",
+"head": "Who is taking the early watch?",
+"text": "I can take the first watch at our corner again if someone brings a chair. The folding stool went home with the last shift. Anybody coming off duty with a working torch can leave it at the grocer's."
+},
+{
+"id": "N19-06",
+"era": "MHA-19",
+"after": 0,
+"kind": "notice",
+"head": "Evening sheet cut to one side",
+"text": "Tonight we have one side of paper and a queue of people with messages. Family enquiries come first. The blank side is for replies. A volunteer will take them back to the desk on the next round."
+},
+{
+"id": "N20-01",
+"era": "MHA-20",
+"after": 2,
+"kind": "lead",
+"head": "Tokyo appeal reaches viewers overseas",
+"text": "A news report from Tokyo has shown foreign viewers deserted streets and damaged buildings as Japan appeals for help. Families abroad asking this desk for news of relatives should include the last district where they had contact.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N20-02",
+"era": "MHA-20",
+"after": 6,
+"kind": "lead",
+"head": "Star and Stripe dies at sea",
+"text": "News of Star and Stripe's death over the sea has reached audiences around the world. The shelter desk will put up a fresh sheet if further details come in. We have no names to add to this report.",
+"not": [
+"STAR_ALIVE",
+"STAR_EARLY",
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N20-03",
+"era": "MHA-20",
+"after": 0,
+"kind": "notice",
+"head": "Replies arriving on the laundry van",
+"text": "The driver has brought back a bundle of replies from the next shelter. Some envelopes got wet. If a family name is missing from the sheet at the desk, please check the street names on the second sheet."
+},
+{
+"id": "N20-04",
+"era": "MHA-20",
+"after": 0,
+"kind": "search",
+"head": "Who lent a coat at the gate?",
+"text": "A woman who lent a green coat to a stranger at the gate can collect it from the laundry queue. There is a photograph in the inside pocket. The person who borrowed the coat would like to say thanks."
+},
+{
+"id": "N20-05",
+"era": "MHA-20",
+"after": 0,
+"kind": "notice",
+"head": "A place in the queue for the night shift",
+"text": "People coming off night duty have been missing the wash tubs. The last tub by the drain will be kept free until they come in. The bucket with the cracked handle is for carrying the used water away."
+},
+{
+"id": "N20-06",
+"era": "MHA-20",
+"after": 0,
+"kind": "letter",
+"head": "The children have finished our puzzle",
+"text": "Our end of the hall has finished the train puzzle and would like to swap it for another. One piece is cut from a tea carton. Turn it brown side up and the bridge comes out just right."
+},
+{
+"id": "N21-01",
+"era": "MHA-21",
+"after": 7,
+"kind": "lead",
+"head": "U.A. warns shelter residents of curfew",
+"text": "An announcement over the U.A. intercom has put families on notice of a coming curfew. Police and heroes think Shigaraki may move in four days. The school asked residents to be ready for changes to daily life if emergency measures begin.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N21-02",
+"era": "MHA-21",
+"after": 7,
+"kind": "notice",
+"head": "Families see students off at U.A.",
+"text": "Students have said goodbye to families and friends at the U.A. shelter. Several readers have asked where the group is going. The people who saw them off can tell us about their departure. We have no arrival report to print.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N21-03",
+"era": "MHA-21",
+"after": 0,
+"kind": "notice",
+"head": "One bell for meals from today",
+"text": "The dining queue is drowning out announcements. A single handbell will mark the start of each sitting. Please leave a gap beside the door for people who need a little more room to turn with a tray."
+},
+{
+"id": "N21-04",
+"era": "MHA-21",
+"after": 0,
+"kind": "search",
+"head": "A message for the brothers from the fish shop",
+"text": "Your aunt has arrived with the cat. She remembers the old house number and little else of the address you left for her. A reply can go in the envelope pinned below this sheet. She will check again after supper."
+},
+{
+"id": "N21-05",
+"era": "MHA-21",
+"after": 0,
+"kind": "notice",
+"head": "Can anyone mend a split shoe?",
+"text": "The repair table has needles, heavy thread and a line of shoes waiting for soles. The cobbler has been working alone since breakfast. Anyone handy with a needle can take over the simpler jobs by the window."
+},
+{
+"id": "N21-06",
+"era": "MHA-21",
+"after": 0,
+"kind": "letter",
+"head": "Leave the last page on the board",
+"text": "Please leave the old list up beside the new one. It took my husband all morning to get across town to read a message that somebody took down at breakfast. We still have space behind the clock."
+},
+{
+"id": "N22-01",
+"era": "MHA-22",
+"after": 1,
+"kind": "lead",
+"head": "Fighting begins as families watch shelter screens",
+"text": "The first pictures of fighting are reaching shelter screens. People at the back are relying on those near the front to read out the captions. This sheet will carry confirmed reports as they reach us. We have no casualty list.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N22-02",
+"era": "MHA-22",
+"after": 1,
+"kind": "notice",
+"head": "Take this slip to the receiving desk",
+"text": "There is space below for the names of everyone travelling together. A volunteer will read them back at the receiving desk. If somebody travelled separately, leave room by their name for a note on where you last saw them."
+},
+{
+"id": "N22-03",
+"era": "MHA-22",
+"after": 0,
+"kind": "notice",
+"head": "A second copy in large writing",
+"text": "The sheet by the door has been copied in large letters on packing paper. Anyone who still has trouble reading it can ask at the desk. A reader will go round the benches during gaps between announcements."
+},
+{
+"id": "N22-04",
+"era": "MHA-22",
+"after": 1,
+"kind": "search",
+"head": "A pair of glasses in a blue case",
+"text": "A passenger has handed in a pair of glasses found under a bench. The case is blue and has a strip of white tape across the hinge. Please ask the attendant with the clipboard before leaving this section."
+},
+{
+"id": "N22-05",
+"era": "MHA-22",
+"after": 0,
+"kind": "notice",
+"head": "Children looking for parents",
+"text": "The desk beside the clock has moved to the wall with the paper cranes. A helper will wait at the old spot for anyone sent there earlier. Please keep the short passage between the two places clear."
+},
+{
+"id": "N22-06",
+"era": "MHA-22",
+"after": 0,
+"kind": "notice",
+"head": "No second printing of this sheet",
+"text": "Our last bundle has gone out. Please leave one copy where each row can reach it. Updates will be written in the margin with the time beside them. A blank space means we are still waiting for word."
+},
+{
+"id": "N23-01",
+"era": "MHA-23",
+"after": 1,
+"kind": "lead",
+"head": "Overseas crews join the rebuilding a week after the fighting",
+"text": "Foreign heroes and volunteers are working alongside residents a week after the fighting ended. Families have watched walls rise in quick succession as crews combine their Quirks. Work is moving again in places where little had changed since Jaku.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N23-02",
+"era": "MHA-23",
+"after": 7,
+"kind": "lead",
+"head": "After Shigaraki’s death, viewers ask who could have stopped him",
+"text": "A television feature on Tomura Shigaraki has drawn sharply different responses. Some viewers expressed relief at his death. Others asked how early someone might have stepped in, and whether a child could have been turned away from the path he took.",
+"not": [
+"TOMURA_ALIVE",
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N23-03",
+"era": "MHA-23",
+"after": 0,
+"kind": "notice",
+"head": "Old house numbers wanted for the new street map",
+"text": "The map desk is trying to match old addresses to the doors now taking deliveries. If your front step survived while the number went with the gate, a photograph showing the shop next door can help settle the question."
+},
+{
+"id": "N23-04",
+"era": "MHA-23",
+"after": 0,
+"kind": "letter",
+"head": "Please bring the bowls back",
+"text": "We fed the crews from our own cupboards until somebody found a stack of trays. If a white bowl with a blue fish on it has followed you home, the tea shop would love to have it back. There were twelve."
+},
+{
+"id": "N23-05",
+"era": "MHA-23",
+"after": 0,
+"kind": "sport",
+"head": "First match on the short pitch ends level",
+"text": "A pile of roof tiles still takes up one end of the school ground. The teams played across the width of the pitch, with coats for goalposts. The match ended level when a lorry arrived and both sides went to unload it."
+},
+{
+"id": "N23-06",
+"era": "MHA-23",
+"after": 0,
+"kind": "advert",
+"head": "Free signs for shops opening again",
+"text": "Our press is running again. Bring us the name of your shop and the hours you can manage this week. We will print a plain sign free of charge on the backs of posters for events that never took place."
+},
+{
+"id": "N24-01",
+"era": "MHA-24",
+"after": 4,
+"kind": "lead",
+"head": "Tentacole wins the Imamura Peace Prize",
+"text": "Tentacole has received the Imamura Peace Prize for his work against discrimination faced by heteromorphs. The award recognises his efforts to settle disputes peacefully. Readers who have worked with him in their own communities are invited to write to this paper."
+},
+{
+"id": "N24-02",
+"era": "MHA-24",
+"after": 4,
+"kind": "review",
+"head": "Spinner’s account reaches bookshops",
+"text": "Spinner's book about the League of Villains is on sale. Its author belonged to the group he describes. Readers looking for a single account of those years may want to keep a second place on the shelf for the people who lived through the attacks.",
+"not": [
+"USJ_CUSTODY"
+]
+},
+{
+"id": "N24-03",
+"era": "MHA-24",
+"after": 0,
+"kind": "advert",
+"head": "A school bag that leaves both wings free",
+"text": "Our new school bags fasten at the waist and open from either side. Bring a winter coat along for the fitting. A run round the shop with a dictionary inside has settled more than one argument about the right size."
+},
+{
+"id": "N24-04",
+"era": "MHA-24",
+"after": 0,
+"kind": "sport",
+"head": "Grandparents take the relay cup by a whisker",
+"text": "The family relay ended in a photograph so close that organisers borrowed a spectator's phone to settle it. The grandparents won by the width of a sleeve. Their prize is a season of free swims at the district pool."
+}
+],
+"you": {
+"enrolled": [
+{
+"head": "The new hero class gets its first roll call",
+"text": "{NAME} is among the new hero course students at {SCHOOL}. Outside the gates, the trade in second-hand entrance guides has already given way to a brisk business in exercise books with famous costumes on the covers.",
+"short": "{NAME} is among the new hero course students enrolling this term. Outside the gates, the trade in second-hand entrance guides has already given way to a brisk business in exercise books with famous costumes on the covers."
+},
+{
+"head": "A new name on the hero course list",
+"text": "The incoming class at {SCHOOL} includes {NAME}. Our school pages carry the new intake today. For the families who kept last year's edition, the most striking change may be how many familiar names now belong to the year above.",
+"short": "The incoming class includes {NAME}. Our school pages carry the new intake today. For the families who kept last year's edition, the most striking change may be how many familiar names now belong to the year above."
+},
+{
+"head": "Another class sets out for a life in rescue work",
+"text": "Readers following the new intake can add {NAME} to the list of hero students at {SCHOOL}. The local stationery shop has put a small sign beside the display of permanent markers. School kit all looks remarkably alike on a changing room floor.",
+"short": "Readers following the new intake can add {NAME} to the list of hero students. The local stationery shop has put a small sign beside the display of permanent markers. School kit all looks remarkably alike on a changing room floor."
+}
+],
+"festival": [
+{
+"head": "A festival name worth saving in the programme",
+"text": "{NAME} took part in the Sports Festival at {SCHOOL}. A reader who keeps programmes from every year has sent the sports desk a challenge. How many of the country's working heroes can our reporters pick out from an old entry list?",
+"short": "{NAME} took part in the Sports Festival. A reader who keeps programmes from every year has sent the sports desk a challenge. How many of the country's working heroes can our reporters pick out from an old entry list?"
+},
+{
+"head": "Festival fans look beyond the medal table",
+"text": "One name on the Sports Festival programme at {SCHOOL} was {NAME}. Today's letters favour a longer broadcast of the early events next time. By the time the highlights reach the evening news, most of the field has disappeared from view.",
+"short": "One name on the Sports Festival programme was {NAME}. Today's letters favour a longer broadcast of the early events next time. By the time the highlights reach the evening news, most of the field has disappeared from view."
+},
+{
+"head": "Who was that on the field? Check the festival guide",
+"text": "Our guide to the {SCHOOL} Sports Festival includes {NAME} among the competitors. The fold in the printed programme went straight through a column of names. A fresh copy of the list appears in today's sports pages.",
+"short": "Our guide to this year's Sports Festival includes {NAME} among the competitors. The fold in the printed programme went straight through a column of names. A fresh copy of the list appears in today's sports pages."
+}
+],
+"internship": [
+{
+"head": "The short placements begin",
+"text": "{NAME} has a place with {AGENCY} this week. Readers expecting to see a new face at the head of a patrol may have quite a wait. Even a very busy office has a great deal to teach indoors.",
+"short": "{NAME} has a place on a hero internship this week. Readers expecting to see a new face at the head of a patrol may have quite a wait. Even a very busy office has a great deal to teach indoors."
+},
+{
+"head": "A desk, a patrol and precious little time",
+"text": "The latest round of internships includes {NAME} at {AGENCY}. A week sounds generous until the introductions are over and a long day on foot has left a notebook full of street names to look up before morning.",
+"short": "The latest round of internships includes {NAME}. A week sounds generous until the introductions are over and a long day on foot has left a notebook full of street names to look up before morning."
+},
+{
+"head": "Who gets to show a student the ropes?",
+"text": "At {AGENCY}, a new internship brings {NAME} into the working day of a hero office. In a letter to this paper, a former intern remembers the person who knew every shopkeeper on the route as the best teacher of the week.",
+"short": "A new internship brings {NAME} into the working day of a hero office. In a letter to this paper, a former intern remembers the person who knew every shopkeeper on the route as the best teacher of the week."
+}
+],
+"licence_passed": [
+{
+"head": "{NAME} earns a provisional hero licence",
+"text": "{NAME} of {SCHOOL} has passed the provisional licence examination. For readers following the school competitions, the new credential marks a different kind of achievement. Making good decisions when several people need help can count for as much as speed.",
+"short": "{NAME} has passed the provisional licence examination. For readers following the school competitions, the new credential marks a different kind of achievement. Making good decisions when several people need help can count for as much as speed."
+},
+{
+"head": "Provisional licence for {NAME}",
+"text": "There is another provisional licence holder at {SCHOOL}. {NAME} has passed the examination. Visitors to today's careers fair have been asking how much training still lies between a provisional pass and a job at an agency.",
+"short": "There is another provisional licence holder among the country's hero students. {NAME} has passed the examination. Visitors to today's careers fair have been asking how much training still lies between a provisional pass and a job at an agency."
+},
+{
+"head": "One more name for the provisional roll",
+"text": "The provisional licence results include a pass for {NAME} of {SCHOOL}. It is a milestone that rarely comes with the roar of a stadium. The crowd at the noticeboard is often made up of the very people who took the test.",
+"short": "The provisional licence results include a pass for {NAME}. It is a milestone that rarely comes with the roar of a stadium. The crowd at the noticeboard is often made up of the very people who took the test."
+}
+],
+"licence_failed": [
+{
+"head": "A long afternoon for candidates awaiting another chance",
+"text": "Some provisional licence candidates from {SCHOOL} will have to try again. A crowd gathered at the results board long after the first cheers died away. Our schools desk is withholding individual results for students who came away without a licence.",
+"short": "Some provisional licence candidates will have to try again. A crowd gathered at the results board long after the first cheers died away. Our schools desk is withholding individual results for students who came away without a licence."
+},
+{
+"head": "The other side of licence day",
+"text": "The celebrations over licence results at {SCHOOL} leave some students facing another stretch of preparation. At a nearby café the tables filled slowly, with several groups waiting for classmates who had stayed behind to ask about the next opportunity.",
+"short": "The celebrations over licence results leave some students facing another stretch of preparation. At a nearby café the tables filled slowly, with several groups waiting for classmates who had stayed behind to ask about the next opportunity."
+},
+{
+"head": "A second attempt lies ahead for some students",
+"text": "For part of the hero course at {SCHOOL}, examination day ended without a provisional licence. The question filling the education desk's inbox is a practical one. How does another round of training fit around a full timetable of ordinary lessons?",
+"short": "For part of the hero course intake, examination day ended without a provisional licence. The question filling the education desk's inbox is a practical one. How does another round of training fit around a full timetable of ordinary lessons?"
+}
+],
+"licence_later": [
+{
+"head": "A later pass brings the same provisional licence",
+"text": "{NAME} of {SCHOOL} has earned a provisional hero licence through the remedial course. The extra training brought students from different classes together. Today their names join the same roll as those of candidates who passed on the first attempt.",
+"short": "{NAME} has earned a provisional hero licence through the remedial course. The extra training brought students from different classes together. Today their names join the same roll as those of candidates who passed on the first attempt."
+},
+{
+"head": "{NAME} joins the licensed students after extra training",
+"text": "The remedial course has brought a provisional pass for {NAME} of {SCHOOL}. Among the first questions from younger readers was whether a late pass comes with a different title. The new holder has the same provisional standing as classmates who qualified earlier.",
+"short": "The remedial course has brought a provisional pass for {NAME}. Among the first questions from younger readers was whether a late pass comes with a different title. The new holder has the same provisional standing as classmates who qualified earlier."
+},
+{
+"head": "Another licence after the catch-up course",
+"text": "A fresh list of provisional licence holders includes {NAME} from {SCHOOL} following remedial training. Readers keeping our original results supplement may wish to tuck this small cutting inside it. The first list was only part of the story.",
+"short": "A fresh list of provisional licence holders includes {NAME} following remedial training. Readers keeping our original results supplement may wish to tuck this small cutting inside it. The first list was only part of the story."
+}
+],
+"workstudy": [
+{
+"head": "A longer look inside a hero agency",
+"text": "{NAME} has a work-study placement with {AGENCY}. Returning to the same streets over several shifts gives a student a chance to learn something a single visit can miss, including which residents still need help the following day.",
+"short": "{NAME} has a work-study placement at a pro hero office. Returning to the same streets over several shifts gives a student a chance to learn something a single visit can miss, including which residents still need help the following day."
+},
+{
+"head": "Classwork meets the demands of a working office",
+"text": "The work-study intake at {AGENCY} includes {NAME}. A duty roster can look rather different from a school timetable. Even a brief call at the end of a shift can leave a team with an evening of interviews ahead.",
+"short": "The work-study intake includes {NAME}. A duty roster can look rather different from a school timetable. Even a brief call at the end of a shift can leave a team with an evening of interviews ahead."
+},
+{
+"head": "Work studies put familiar faces back on the street",
+"text": "{NAME} is among the students taking up supervised work at {AGENCY}. Readers who recognise a school competitor on patrol may also spot a quieter figure nearby. A great deal of the teaching falls to working sidekicks.",
+"short": "{NAME} is among the students taking up supervised work with professional heroes. Readers who recognise a school competitor on patrol may also spot a quieter figure nearby. A great deal of the teaching falls to working sidekicks."
+}
+],
+"debut": [
+{
+"head": "{NAME} begins work as a pro hero",
+"text": "Today marks the professional debut of {NAME} in {PLACE}. A new face on a duty list is welcome news to local traders. Several say the first thing they want to know about a new hero is how to reach the office.",
+"short": "Today marks the professional debut of {NAME}. A new face on a duty list is welcome news to local traders. Several say the first thing they want to know about a new hero is how to reach the office."
+},
+{
+"head": "A new professional name for the local directory",
+"text": "{NAME} starts work as a professional hero today in {PLACE}. The neighbourhood directory went to press just before the news reached us. Readers will find a space for the new entry beside the map in this evening's edition.",
+"short": "{NAME} starts work as a professional hero today. The neighbourhood directory went to press just before the news reached us. Readers will find a space for the new entry beside the map in this evening's edition."
+},
+{
+"head": "First day on the professional roll for {NAME}",
+"text": "The debut of {NAME} has given the local papers in {PLACE} a fresh name for the hero pages. Our desk is collecting first impressions from people on the street, including those who just missed the cameras entirely.",
+"short": "The debut of {NAME} has given the local papers a fresh name for the hero pages. Our desk is collecting first impressions from people on the street, including those who just missed the cameras entirely."
+}
+],
+"own_agency": [
+{
+"head": "{NAME} opens a hero agency",
+"text": "{NAME} now heads a new office, {AGENCY}. The change puts the same name on the duty list and the bills. Readers have already asked who takes a message when the head of a small firm is out on patrol.",
+"short": "{NAME} now heads a new hero agency. The change puts the same name on the duty list and the bills. Readers have already asked who takes a message when the head of a small firm is out on patrol."
+},
+{
+"head": "A new hero office joins the district",
+"text": "The opening of {AGENCY} puts {NAME} in charge of a hero office. Neighbouring businesses are hoping for an introduction soon. A delivery driver would especially like to know where a damaged costume can be returned after closing.",
+"short": "The opening of a new agency puts {NAME} in charge of a hero office. Neighbouring businesses are hoping for an introduction soon. A delivery driver would especially like to know where a damaged costume can be returned after closing."
+},
+{
+"head": "Hero takes on the business of running an office",
+"text": "{NAME} has opened an agency in {PLACE}. On a street where a familiar patrol can be the best advertisement, the first useful introductions may come from people who know which alley leads round the back of the shops.",
+"short": "{NAME} has opened an agency. On a street where a familiar patrol can be the best advertisement, the first useful introductions may come from people who know which alley leads round the back of the shops."
+}
+],
+"in_the_chart": [
+{
+"head": "A place on the hero chart for {NAME}",
+"text": "{NAME} appears on the latest hero chart. In {PLACE}, readers have been sending in cuttings from earlier editions to mark the occasion. The best preserved came folded inside the programme for a local exhibition, complete with the old ticket.",
+"short": "{NAME} appears on the latest hero chart. Readers have been sending in cuttings from earlier editions to mark the occasion. The best preserved came folded inside the programme for a local exhibition, complete with the old ticket."
+},
+{
+"head": "The new chart gives fans fresh cause to argue",
+"text": "The latest standings include {NAME} of {AGENCY}. The chart has been out for only a short time and already two letters disagree about the value of a quiet district. Does little trouble mean little work or a job well done?",
+"short": "The latest standings include {NAME}. The chart has been out for only a short time and already two letters disagree about the value of a quiet district. Does little trouble mean little work or a job well done?"
+},
+{
+"head": "{NAME} makes the list in the latest rankings",
+"text": "Fans scanning the hero standings in {PLACE} will find {NAME} on the chart. Our print edition includes a blank column beside the official order this week. Readers are invited to fill in a list of their own and explain the biggest change.",
+"short": "Fans scanning the hero standings will find {NAME} on the chart. Our print edition includes a blank column beside the official order this week. Readers are invited to fill in a list of their own and explain the biggest change."
+}
+],
+"suspended": [
+{
+"head": "Hero licence suspended for {NAME}",
+"text": "{NAME} is under a licence suspension. Readers in {PLACE} have asked what the decision means for calls already made. A pending request for help may now need another professional to take it up. No date for a return is given here.",
+"short": "{NAME} is under a licence suspension. Local readers have asked what the decision means for calls already made. A pending request for help may now need another professional to take it up. No date for a return is given here."
+},
+{
+"head": "A temporary halt to licensed duties",
+"text": "The suspension of the licence held by {NAME} leaves a gap in local cover in {PLACE}. The desk has had more questions about tomorrow's patrol than about the decision itself. Arrangements for a replacement have yet to reach this paper.",
+"short": "The suspension of the licence held by {NAME} leaves a gap in local cover. The desk has had more questions about tomorrow's patrol than about the decision itself. Arrangements for a replacement have yet to reach this paper."
+},
+{
+"head": "Correction to the active hero listing",
+"text": "Our printed directory of professionals for {PLACE} still shows {NAME} as available for hero duties. The licence is currently suspended. The previous edition was prepared before the change and copies already on shop counters carry the older information.",
+"short": "Our printed directory of professionals still shows {NAME} as available for hero duties. The licence is currently suspended. The previous edition was prepared before the change and copies already on shop counters carry the older information."
+}
+],
+"revoked": [
+{
+"head": "{NAME} loses hero licence",
+"text": "The hero licence held by {NAME} has been revoked. In {PLACE}, an old poster still gives the impression that the former holder is available for duty. Readers checking an office listing should look at the date on the notice.",
+"short": "The hero licence held by {NAME} has been revoked. An old poster still gives the impression that the former holder is available for duty. Readers checking an office listing should look at the date on the notice."
+},
+{
+"head": "Revocation changes the list of working heroes",
+"text": "{NAME} no longer holds a hero licence following revocation. Questions about work done before the decision in {PLACE} continue to reach this desk. The change in standing alone tells us little about any particular rescue or arrest.",
+"short": "{NAME} no longer holds a hero licence following revocation. Questions about work done before the decision continue to reach this desk. The change in standing alone tells us little about any particular rescue or arrest."
+},
+{
+"head": "Old listings out of date after licence decision",
+"text": "A correction for readers who kept our latest hero supplement in {PLACE}. The licence of {NAME} has been revoked. An earlier photograph is circulating with a caption suggesting a return to duty. The picture alone establishes no such return.",
+"short": "A correction for readers who kept our latest hero supplement. The licence of {NAME} has been revoked. An earlier photograph is circulating with a caption suggesting a return to duty. The picture alone establishes no such return."
+}
+],
+"retired": [
+{
+"head": "{NAME} retires from professional hero work",
+"text": "The retirement of {NAME} takes a familiar name off the professional roll in {PLACE}. Our letters page is open to recollections from ordinary days on patrol. A moment too small for the evening news can stay with someone for years.",
+"short": "The retirement of {NAME} takes a familiar name off the professional roll. Our letters page is open to recollections from ordinary days on patrol. A moment too small for the evening news can stay with someone for years."
+},
+{
+"head": "A farewell in the local pages",
+"text": "{NAME} has retired from hero work. At the newsstand in {PLACE}, several readers asked for the edition carrying the announcement to be put aside. One copy is going into a scrapbook already too thick to close.",
+"short": "{NAME} has retired from hero work. At the local newsstand, several readers asked for the edition carrying the announcement to be put aside. One copy is going into a scrapbook already too thick to close."
+},
+{
+"head": "Who takes the next call after a hero retires?",
+"text": "The news of the retirement of {NAME} has brought enquiries from {PLACE} about the district's next patrol. For people accustomed to ringing the same office, a working telephone number can be the most useful detail in a farewell notice.",
+"short": "The news of the retirement of {NAME} has brought enquiries about the district's next patrol. For people accustomed to ringing the same office, a working telephone number can be the most useful detail in a farewell notice."
+}
+],
+"missing": [
+{
+"head": "Appeal for reliable sightings of {NAME}",
+"text": "{NAME} has been reported missing in {PLACE}. People who have seen the missing person can help by giving police a time and a location. A photograph passed along without its original date has already caused confusion among readers.",
+"short": "{NAME} has been reported missing. People who have seen the missing person can help by giving police a time and a location. A photograph passed along without its original date has already caused confusion among readers."
+},
+{
+"head": "Missing notice remains open for {NAME}",
+"text": "The search for {NAME} continues in {PLACE}. A copy of the appeal is being passed from shop to shop. Anyone with a possible sighting is asked to give the original details privately to police rather than publish a stranger's address.",
+"short": "The search for {NAME} continues. A copy of the appeal is being passed from shop to shop. Anyone with a possible sighting is asked to give the original details privately to police rather than publish a stranger's address."
+},
+{
+"head": "A date matters in the search for {NAME}",
+"text": "The missing-person appeal for {NAME} is still open. Police need to know when each picture sent in was taken. Readers near {PLACE} who kept a shop receipt or a travel record from the same day may be able to settle the date.",
+"short": "The missing-person appeal for {NAME} is still open. Police need to know when each picture sent in was taken. Readers who kept a shop receipt or a travel record from the same day may be able to settle the date."
+}
+],
+"injured": [
+{
+"head": "One person hurt, appeal for room at the entrance",
+"text": "An injury in {PLACE} has brought a crowd to the scene. People stopping to ask for news have made it harder for others to get through. This paper is withholding identifying details and has no confirmed account of the person's condition.",
+"short": "An injury has brought a crowd to the scene. People stopping to ask for news have made it harder for others to get through. This paper is withholding identifying details and has no confirmed account of the person's condition."
+},
+{
+"head": "Injury reported as witnesses piece together the day",
+"text": "One person has been hurt in {PLACE}. Two witnesses describe the same sudden rush of people but have different views of what happened beforehand. Names circulating with pictures of the scene have been omitted from this report.",
+"short": "One person has been hurt in a local incident. Two witnesses describe the same sudden rush of people but have different views of what happened beforehand. Names circulating with pictures of the scene have been omitted from this report."
+},
+{
+"head": "A request for privacy following an injury",
+"text": "An injured person in {PLACE} has become the subject of considerable speculation online. Several readers have asked for a medical update. Private information about a patient will stay out of these columns, including details sent in by well-meaning acquaintances.",
+"short": "An injured person has become the subject of considerable speculation online. Several readers have asked for a medical update. Private information about a patient will stay out of these columns, including details sent in by well-meaning acquaintances."
+}
+],
+"funeral": [
+{
+"head": "In memory of {NAME}",
+"text": "A funeral for {NAME} in {PLACE} brings mourners together. Readers wishing to send a short remembrance can write to the local desk. Please include a way for us to reply and say whether the message is for publication.",
+"short": "A funeral for {NAME} brings mourners together. Readers wishing to send a short remembrance can write to the local desk. Please include a way for us to reply and say whether the message is for publication."
+},
+{
+"head": "A quiet farewell to {NAME}",
+"text": "The funeral of {NAME} is being marked in {PLACE}. The notices column has set aside space for short messages of condolence. Private addresses and directions to the gathering have been left out of the public edition.",
+"short": "The funeral of {NAME} is being marked locally. The notices column has set aside space for short messages of condolence. Private addresses and directions to the gathering have been left out of the public edition."
+},
+{
+"head": "Remembering {NAME} beyond the headlines",
+"text": "On the occasion of the funeral of {NAME}, readers in {PLACE} have asked where to find earlier editions of this paper. The local desk can help locate a particular date, photograph or clipping for a personal album.",
+"short": "On the occasion of the funeral of {NAME}, readers have asked where to find earlier editions of this paper. The local desk can help locate a particular date, photograph or clipping for a personal album."
+}
+],
+"unknown_villain": [
+{
+"head": "Witnesses report an unfamiliar villain",
+"text": "An unfamiliar figure has been reported in {PLACE} for the first time. Witnesses agree on very little beyond the location. A name already circulating among onlookers appears to be a description somebody used while pointing across the street.",
+"short": "An unfamiliar figure has been reported in the district for the first time. Witnesses agree on very little beyond the location. A name already circulating among onlookers appears to be a description somebody used while pointing across the street."
+},
+{
+"head": "New suspect has no confirmed name",
+"text": "Police have yet to put a name to a suspected villain seen near {PLACE}. The clearest view described so far comes from across a road. People much closer to the scene had a line of parked vehicles in the way.",
+"short": "Police have yet to put a name to a suspected villain seen locally. The clearest view described so far comes from across a road. People much closer to the scene had a line of parked vehicles in the way."
+},
+{
+"head": "A first sighting leaves plenty of room for doubt",
+"text": "The first public reports of an unidentified villain in {PLACE} have produced several competing nicknames. None has been confirmed. Our picture desk is looking for the beginning of a street recording that starts halfway through a shout.",
+"short": "The first public reports of an unidentified villain have produced several competing nicknames. None has been confirmed. Our picture desk is looking for the beginning of a street recording that starts halfway through a shout."
+}
+],
+"named_villain": [
+{
+"head": "A name emerges in local villain reports",
+"text": "The name {NAME} is now attached to reports of a villain in {PLACE}. The spelling appears in today's index for the first time. Several older reports describe similar scenes, but none has been connected to this individual.",
+"short": "The name {NAME} is now attached to reports of a villain in the area. The spelling appears in today's index for the first time. Several older reports describe similar scenes, but none has been connected to this individual."
+},
+{
+"head": "Reports now identify the villain as {NAME}",
+"text": "Witness accounts from {PLACE} now carry a name familiar to readers of this morning's bulletin. The villain is being identified as {NAME}. Other names circulating with copies of the report remain unconfirmed, including one offered as a possible civilian identity.",
+"short": "Witness accounts now carry a name familiar to readers of this morning's bulletin. The villain is being identified as {NAME}. Other names circulating with copies of the report remain unconfirmed, including one offered as a possible civilian identity."
+},
+{
+"head": "A new entry in the public case file",
+"text": "The name in the latest villain reports from {PLACE} is {NAME}. A reader checking the early edition will find a blank in the same place. We have kept the original wording of the witness accounts, some of which used entirely different descriptions.",
+"short": "The name in the latest villain reports is {NAME}. A reader checking the early edition will find a blank in the same place. We have kept the original wording of the witness accounts, some of which used entirely different descriptions."
+}
+],
+"wanted": [
+{
+"head": "Police seek information on {NAME}",
+"text": "{NAME} is wanted by police. Anyone with information in or around {PLACE} is asked to give the time and place of a possible sighting to an officer. Following a suspect into a crowd can put other people in danger.",
+"short": "{NAME} is wanted by police. Anyone with information is asked to give the time and place of a possible sighting to an officer. Following a suspect into a crowd can put other people in danger."
+},
+{
+"head": "Wanted notice reaches the shopping streets",
+"text": "Copies of a wanted notice for {NAME} are going up in {PLACE}. Several shopkeepers are making space beside the till. The notice asks for information and gives no reason for a customer to attempt an arrest.",
+"short": "Copies of a wanted notice for {NAME} are going up around the district. Several shopkeepers are making space beside the till. The notice asks for information and gives no reason for a customer to attempt an arrest."
+},
+{
+"head": "Sighting reports sought in search for {NAME}",
+"text": "Police are looking for {NAME} in {PLACE}. A possible sighting passed from one chat group to another can arrive at the desk a dozen times. An account from the person who first saw something is particularly useful.",
+"short": "Police are looking for {NAME}. A possible sighting passed from one chat group to another can arrive at the desk a dozen times. An account from the person who first saw something is particularly useful."
+}
+],
+"with_the_league": [
+{
+"head": "Reports link {NAME} to the League of Villains",
+"text": "The name {NAME} has surfaced in {PLACE} in connection with the League of Villains. The link has drawn questions about earlier incidents. A shared affiliation is poor evidence that the same people attended every action attributed to the group.",
+"short": "The name {NAME} has surfaced in connection with the League of Villains. The link has drawn questions about earlier incidents. A shared affiliation is poor evidence that the same people attended every action attributed to the group."
+},
+{
+"head": "League connection draws fresh attention",
+"text": "{NAME} has been identified with the League of Villains in reports reaching this paper from {PLACE}. The public account gives no date for the first contact. Readers looking back through old coverage will find gaps in the record of membership.",
+"short": "{NAME} has been identified with the League of Villains in reports reaching this paper. The public account gives no date for the first contact. Readers looking back through old coverage will find gaps in the record of membership."
+},
+{
+"head": "A League name enters local reports",
+"text": "The latest reports from {PLACE} place {NAME} with the League of Villains. Several readers have asked whether this puts a League base nearby. A connection to one person tells us little about where the rest of the group might be staying.",
+"short": "The latest reports place {NAME} with the League of Villains. Several readers have asked whether this puts a League base nearby. A connection to one person tells us little about where the rest of the group might be staying."
+}
+],
+"caught": [
+{
+"head": "{NAME} taken into custody",
+"text": "The search for {NAME} has ended in custody in {PLACE}. Copies of an earlier appeal are still being passed around online. Anyone with an account of the capture can give it to the police handling the case.",
+"short": "The search for {NAME} has ended in custody. Copies of an earlier appeal are still being passed around online. Anyone with an account of the capture can give it to the police handling the case."
+},
+{
+"head": "Custody confirmed after conflicting street reports",
+"text": "{NAME} is in custody. The news from {PLACE} resolves one point on which early reports differed. Which people took part in the capture and what each saw are separate questions still being pieced together from witness accounts.",
+"short": "{NAME} is in custody. The news resolves one point on which early reports differed. Which people took part in the capture and what each saw are separate questions still being pieced together from witness accounts."
+},
+{
+"head": "A change to the district crime bulletin",
+"text": "The entry for {NAME} in today's bulletin for {PLACE} now reads \"in custody\". The change records a capture. Any later decision about charges or the outcome of a hearing will need a separate report from the authorities involved.",
+"short": "The entry for {NAME} in today's bulletin now reads \"in custody\". The change records a capture. Any later decision about charges or the outcome of a hearing will need a separate report from the authorities involved."
+}
+],
+"escaped": [
+{
+"head": "{NAME} escapes, fresh sightings sought",
+"text": "{NAME} has escaped in {PLACE}. Police are seeking first-hand accounts of the direction taken. Witnesses describing a turning are asked to give the street they were standing on, since the same corner looks quite different from the opposite pavement.",
+"short": "{NAME} has escaped. Police are seeking first-hand accounts of the direction taken. Witnesses describing a turning are asked to give the street they were standing on, since the same corner looks quite different from the opposite pavement."
+},
+{
+"head": "Where did {NAME} go? Conflicting reports follow escape",
+"text": "An escape by {NAME} has prompted a flurry of calls from {PLACE} about possible sightings. Some callers appear to be describing the same moment from different places. The last confirmed direction of travel may be more useful than the latest rumour.",
+"short": "An escape by {NAME} has prompted a flurry of calls about possible sightings. Some callers appear to be describing the same moment from different places. The last confirmed direction of travel may be more useful than the latest rumour."
+},
+{
+"head": "Earlier custody report overtaken by escape",
+"text": "An earlier notice circulated in {PLACE} is out of date. {NAME} has escaped. People sharing the original report may still see a photograph carrying an earlier caption. This edition carries the change prominently so that the two accounts can be read in order.",
+"short": "An earlier notice reporting {NAME} in custody is out of date. {NAME} has escaped. People sharing the original report may still see a photograph carrying an earlier caption. This edition carries the change prominently so that the two accounts can be read in order."
+}
+],
+"was_a_hero_once": [
+{
+"head": "A former hero returns to the crime pages",
+"text": "Before the villain reports, {NAME} was known for professional hero work. Readers in {PLACE} have asked us to check the old agency directories. The name belongs in that record too, however uncomfortable the connection has become.",
+"short": "Before the villain reports, {NAME} was known for professional hero work. Longtime readers have asked us to check the old agency directories. The name belongs in that record too, however uncomfortable the connection has become."
+},
+{
+"head": "The old hero editions look different today",
+"text": "The reports linking former hero {NAME} to villain activity have sent readers in {PLACE} back to old coverage. A clipping from a working career can establish what was public then. It offers little help in dating a change of allegiance.",
+"short": "The reports linking former hero {NAME} to villain activity have sent readers back to old coverage. A clipping from a working career can establish what was public then. It offers little help in dating a change of allegiance."
+},
+{
+"head": "Questions for a profession after a former hero turns villain",
+"text": "{NAME}, once a working hero, now appears in villain reports from {PLACE}. Several letters ask what became of former colleagues. A shared office or a photograph taken on a joint patrol is a poor basis for accusing anyone else.",
+"short": "{NAME}, once a working hero, now appears in villain reports. Several letters ask what became of former colleagues. A shared office or a photograph taken on a joint patrol is a poor basis for accusing anyone else."
+}
+],
+"rumour": [
+{
+"head": "Who came to help? A rumour travels round the block",
+"text": "Talk of an unlicensed helper has reached the local desk in {PLACE}. The trail so far leads back to someone who heard a commotion and arrived once it was over. We would like to hear from anyone who saw the beginning.",
+"short": "Talk of an unlicensed helper has reached the local desk. The trail so far leads back to someone who heard a commotion and arrived once it was over. We would like to hear from anyone who saw the beginning."
+},
+{
+"head": "One story, a street full of versions",
+"text": "A rumour in {PLACE} has a stranger doing hero work without a licence. The story gets a little longer with every telling. At present even the shopkeepers repeating it disagree about which side of the road to point to.",
+"short": "A rumour has a stranger doing hero work without a licence. The story gets a little longer with every telling. At present even the shopkeepers repeating it disagree about which side of the road to point to."
+},
+{
+"head": "Letters ask about an unseen helper",
+"text": "Several letters from {PLACE} describe a possible vigilante. Each writer credits somebody else with a better view. A name included in one account has been left out of print until we can find a witness who actually recognised the person involved.",
+"short": "Several letters describe a possible vigilante. Each writer credits somebody else with a better view. A name included in one account has been left out of print until we can find a witness who actually recognised the person involved."
+}
+],
+"seen_again": [
+{
+"head": "Another sighting of the mystery helper",
+"text": "A figure thought to be the same unlicensed helper has been seen again in {PLACE}. The latest witnesses recognised something about the way the crowd reacted. Whether the earlier and later reports concern one person remains open.",
+"short": "A figure thought to be the same unlicensed helper has been seen again. The latest witnesses recognised something about the way the crowd reacted. Whether the earlier and later reports concern one person remains open."
+},
+{
+"head": "Familiar story returns to the local desk",
+"text": "Another report from {PLACE} describes a suspected vigilante seen before. The earlier account brought a stack of letters and no clear identification. People sending pictures this time are asked to keep the original date with each image.",
+"short": "Another report describes a suspected vigilante seen before. The earlier account brought a stack of letters and no clear identification. People sending pictures this time are asked to keep the original date with each image."
+},
+{
+"head": "A second look at reports of unlicensed hero work",
+"text": "A fresh sighting in {PLACE} has revived talk of a local vigilante. One witness remembered the first report well enough to bring along the cutting. The photographs are taken from different angles and leave the question of identity open.",
+"short": "A fresh sighting has revived talk of a local vigilante. One witness remembered the first report well enough to bring along the cutting. The photographs are taken from different angles and leave the question of identity open."
+}
+],
+"police_warning": [
+{
+"head": "Police caution against unlicensed pursuit",
+"text": "Police in {PLACE} have issued a warning over reported vigilante activity. Anyone seeing a suspected offender is asked to pass on a description and a direction of travel. Joining a chase can make it harder for responders to tell who needs help.",
+"short": "Police have issued a warning over reported vigilante activity. Anyone seeing a suspected offender is asked to pass on a description and a direction of travel. Joining a chase can make it harder for responders to tell who needs help."
+},
+{
+"head": "Warning follows reports of a vigilante",
+"text": "A police warning circulated in {PLACE} has reopened a question in the letters column. How much help should a witness offer? The notice asks people to make room for rescuers and discourages independent attempts to catch a suspect.",
+"short": "A police warning has reopened a question in the letters column. How much help should a witness offer? The notice asks people to make room for rescuers and discourages independent attempts to catch a suspect."
+},
+{
+"head": "A police appeal to those cheering from the pavement",
+"text": "Following reports of unlicensed intervention in {PLACE}, officers have asked onlookers to leave a way through for emergency crews. A group following a suspected vigilante for a better picture can block the same route as a stalled car.",
+"short": "Following reports of unlicensed intervention, officers have asked onlookers to leave a way through for emergency crews. A group following a suspected vigilante for a better picture can block the same route as a stalled car."
+}
+],
+"unmasked": [
+{
+"head": "A name behind the vigilante reports",
+"text": "{NAME} has been publicly identified in connection with the vigilante reports from {PLACE}. The disclosure answers a question readers have asked for some time. Several other incidents credited to a mystery helper still lack a positive identification.",
+"short": "{NAME} has been publicly identified in connection with the vigilante reports. The disclosure answers a question readers have asked for some time. Several other incidents credited to a mystery helper still lack a positive identification."
+},
+{
+"head": "Vigilante identity becomes public",
+"text": "The person identified in {PLACE} in the latest reports of unlicensed hero work is {NAME}. An earlier photograph is circulating again with the new name attached. The original shows several people, and we have withheld the image from this edition.",
+"short": "The person identified in the latest reports of unlicensed hero work is {NAME}. An earlier photograph is circulating again with the new name attached. The original shows several people, and we have withheld the image from this edition."
+},
+{
+"head": "Readers put a name to a familiar story",
+"text": "{NAME} is the name now associated with a vigilante previously described only by witnesses in {PLACE}. The identification has brought a new round of letters. Some readers want to send thanks and others want to know who authorised the intervention.",
+"short": "{NAME} is the name now associated with a vigilante previously described only by witnesses. The identification has brought a new round of letters. Some readers want to send thanks and others want to know who authorised the intervention."
+}
+],
+"bystander_helped": [
+{
+"head": "A witness remembers the help of {NAME}",
+"text": "Among those who helped in {PLACE} was {NAME}, a bystander. The first public account concentrated on the professional response. Readers who saw the early minutes have asked for a little space for the people who were already there.",
+"short": "Among those who helped at the scene of a recent local incident was {NAME}, a bystander. The first public account concentrated on the professional response. Readers who saw the early minutes have asked for a little space for the people who were already there."
+},
+{
+"head": "Room in the rescue report for one more name",
+"text": "{NAME} has been recognised for helping as a bystander in {PLACE}. The fullest account to reach our desk came from someone waiting at the edge of the crowd. A closer witness had seen only the people directly in front.",
+"short": "{NAME} has been recognised for helping as a bystander. The fullest account to reach our desk came from someone waiting at the edge of the crowd. A closer witness had seen only the people directly in front."
+},
+{
+"head": "A neighbour's thanks reaches the local paper",
+"text": "A note of thanks for {NAME} arrived from {PLACE} at the local desk this morning. It concerns help given by a bystander at the scene of an incident. The writer had a much clearer memory of the help than of the commotion around it.",
+"short": "A note of thanks for {NAME} arrived at the local desk this morning. It concerns help given by a bystander at the scene of an incident. The writer had a much clearer memory of the help than of the commotion around it."
+}
+],
+"quirkless_and_brave": [
+{
+"head": "A place for courage in the local honours column",
+"text": "{NAME} is among those being thanked for courage in {PLACE}. A reader who nominated the name left the space for a special ability blank. The rest of the form ran over onto the back of the sheet.",
+"short": "{NAME} is among those being thanked for courage. A reader who nominated the name left the space for a special ability blank. The rest of the form ran over onto the back of the sheet."
+},
+{
+"head": "Readers pick a moment of ordinary courage",
+"text": "The name {NAME} has come up repeatedly in letters from {PLACE} about an act of courage. One writer asks why a list of extraordinary powers should take up so much space in a report about people helping one another.",
+"short": "The name {NAME} has come up repeatedly in letters about an act of courage. One writer asks why a list of extraordinary powers should take up so much space in a report about people helping one another."
+},
+{
+"head": "The question missing from the rescue coverage",
+"text": "Readers in {PLACE} have singled out {NAME} for bravery. Our first requests for accounts asked which powers people saw in use. A letter points out that the question left little room to describe courage anyone on the street could recognise.",
+"short": "Readers have singled out {NAME} for bravery. Our first requests for accounts asked which powers people saw in use. A letter points out that the question left little room to describe courage anyone on the street could recognise."
+}
+],
+"shop_reopens": [
+{
+"head": "A familiar shop opens its doors again",
+"text": "The shop run by {NAME} is open again in {PLACE}. Regulars stopped at the entrance to read the notice twice. The first enquiries were about opening hours and whether an order placed before the closure might still be waiting.",
+"short": "The shop run by {NAME} is open again. Regulars stopped at the entrance to read the notice twice. The first enquiries were about opening hours and whether an order placed before the closure might still be waiting."
+},
+{
+"head": "The shutters go up again for {NAME}",
+"text": "A shop reopening in {PLACE} has put the name {NAME} back in the local trading column. Customers used to taking a detour can go through the familiar door again. A handwritten notice at the entrance has drawn a small crowd.",
+"short": "A shop reopening has put the name {NAME} back in the local trading column. Customers used to taking a detour can go through the familiar door again. A handwritten notice at the entrance has drawn a small crowd."
+},
+{
+"head": "Local shoppers welcome a return to business",
+"text": "{NAME} is back in the shop listings for {PLACE} following a reopening. One regular wrote to say that the best news was being able to finish the day's errands on a single street again, with time left for tea.",
+"short": "{NAME} is back in the shop listings following a reopening. One regular wrote to say that the best news was being able to finish the day's errands on a single street again, with time left for tea."
+}
+],
+"witness": [
+{
+"head": "A view from the street adds to the record",
+"text": "{NAME} has been identified as a witness to the incident in {PLACE}. People who stood only a few steps apart may have seen quite different parts of the scene. The name alone tells us little about what was visible from that position.",
+"short": "{NAME} has been identified as a witness to a recent local incident. People who stood only a few steps apart may have seen quite different parts of the scene. The name alone tells us little about what was visible from that position."
+},
+{
+"head": "Witness named as questions remain about the scene",
+"text": "{NAME} is among the witnesses to a recent incident in {PLACE}. Several accounts now in circulation claim to describe what the witness saw. Our desk has no direct statement for publication and has left those descriptions out of the report.",
+"short": "{NAME} is among the witnesses identified so far after a recent local incident. Several accounts now in circulation claim to describe what the witness saw. Our desk has no direct statement for publication and has left those descriptions out of the report."
+},
+{
+"head": "A witness enters the public account",
+"text": "The latest account of a recent incident in {PLACE} identifies {NAME} as a witness. A crowd had gathered by the time the first pictures began circulating. Anyone looking at the photographs alone would have trouble telling who was present at the beginning.",
+"short": "The latest account of a recent local incident identifies {NAME} as a witness. A crowd had gathered by the time the first pictures began circulating. Anyone looking at the photographs alone would have trouble telling who was present at the beginning."
+}
+]
+}
+}

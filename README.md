@@ -61,14 +61,119 @@ the wand menu ("MHA Hero notebook"), from the button at the top of the settings 
   that was loaded for the last reply and why.
 - **Story:** a map of every period with its scenes. Pin a scene, fix the chat to a period, search all scenes, and write down
   what is different in your story.
-- **Characters:** the gender swap as a form with a field for the description, a dossier to send, and the what-ifs as switches.
+- **Characters:** your hero license, the gender swap as a form with a field for the description, a dossier to send, and the what-ifs as switches.
+- **Diary:** what has happened in this chat so far, by period and place, with a search, stars, the history of everybody you have met, the numbers, and the way into a new chat when this one has become too long.
+- **News:** the newspaper of the period the story is in (since 1.42.0).
 - **Settings:** every setting of the panel, with what it does, and the look.
+
+**The quick start.** In a new chat, before your first message, the notebook's first page asks three things: when the story begins (a period and,
+if you like, one of its episodes), who you are (a character of your own with a role that fits the period, or somebody from canon) and how it goes on
+(canon around you, close to canon, or free play). Every question has an answer already, and "Surprise me" picks all of them. From this it writes your first message, which you
+can still change: "Start the story" sends it, "Only put it into the message box" leaves the sending to you. Anything of yours that is in the message box already stays there, and nothing is sent until you have looked it over. A line above the message box leads there; the ✕ beside it puts the line away for good.
+
+**The newspaper.** 150 finished articles for MHA-01 to MHA-24: news the public can know, sports, weather, letters, adverts.
+Nothing is written by the AI, so it costs no tokens and no waiting, and the bot does not see it. An article appears once the
+story has passed the chapter it reports on. When a what-if rules out what it tells, it is reworded or left out, and "Not in my story" takes
+away any other one. With the arrows you leaf through the earlier editions. The paper can also write about your character:
+a student of the hero course turns up in it at the festival, on the internship or after the license exam, and for
+everything else you choose what it knows ("License revoked", "Wanted", "Only a rumor so far" and so on) from a list. "Put it in my message" adds an
+article to the message box, which is how the bot and the people in the scene hear of it. The films, the Vigilantes years and
+the time before the story have no paper.
+
+**More in the diary** (since 1.43.0). A period opens with what it came to in short: its places, its people, what changed. "People" shows everybody who was in a
+scene; press a face for their history in your story: a picture for each period, the first and the last time, what has changed for them, and every moment.
+The star beside a moment keeps it on "Starred", and a recap for the bot takes starred moments first. "Numbers" counts what the HUD says for certain. "Save as a file"
+makes one HTML file of the whole story, with its pictures, that opens in any browser and can be printed. All of it is read from the chat; nothing is sent anywhere.
+
+**The hero license** (since 1.43.0), on the page Characters. A card for your own character: Quirk registration, student ID, provisional license, hero license, or a wanted poster. The
+extension guesses which from the period, the HUD's Affiliation and Quirk lines, your persona and your facts (a student of the hero course has the provisional license from MHA-11 on), and
+leaves out what the HUD calls secret. You can choose another state ("License revoked"), change every line, use a photo of your own instead of your persona's, save the card as a picture,
+or put it into your message. The newspaper goes by it when you choose suspended, revoked or wanted. The bot does not see the card.
+
+**The bar above the chat** (since 1.43.0) shows the place, the time and the faces of those who are there, from the bot's last reply. Pressing it opens the notebook. The ✕ hides it, and
+the notebook's Settings page brings it back.
+
+- The episode you choose is loaded for the first reply already. This also works without the form: name the episode in quotation marks in your first message.
+- What you write under "What went another way than in canon" goes into the message, and once that is sent it is kept under "What is different in your story".
+  Only what stands there as a sentence of its own counts: "Rumor: …" and "I heard that …" are talk. Reword that message, and the list follows; a fact you have written into the list yourself stays.
+- What you type or paste into the message box is yours. The form only ever replaces its own text, and only until you send it or change it.
+- You need not wait after opening a chat: a message sent before the lorebooks have been read waits for them, and the page goes on working meanwhile.
+- If your bot's greetings are the pages of a manual, as in My Hero Academia RPG - The Living World, the quick start begins with the empty page, so that the manual is not sent along with every reply.
+
+**The diary.** It writes itself while you play, from the HUD above each reply: the periods of your story, the places in them with the time and the
+people who were there, what the bot noted as changed, and every single moment. Press a moment to go to its message in the chat. It works for chats you
+began long ago, reads messages that another extension has hidden, and costs no tokens.
+
+**The story so far.** If your bot has lost sight of how the story began, let the diary remind it: under "The story so far" choose how long the recap may be
+(short, normal or long; the page says how many tokens that is with every reply). It leaves out the latest replies, which the bot has in front of it anyway, and you can
+rewrite it in your own words: they stay, and only what happens later is added. It is off until you switch it on. If another extension already sums up your chat, you do not need it.
+
+**Continue in a new chat.** For a chat that has become long and slow. The button at the end of the page saves a new chat that goes on where this one
+stands and opens it. The last messages come along word for word (you choose how many); of everything before them only the HUD and the bot's own notes stay, hidden from the bot.
+So the diary, the scenes already played, what your story has changed, your facts, pins, what-ifs and swaps go on as they were, and so does what other extensions keep with the chat.
+The old chat is not touched; you find it under "Manage chat files". Group chats cannot be continued this way.
+
+**Picture pack.** Every card has room for a picture; until there is one it shows an outline. The extension itself brings no pictures. They
+come as a ZIP of their own, shared beside it: about 1,320 of people, 310 of places and 275 of episodes. Download it, open Settings → Picture pack
+in the notebook, press "Add picture pack" and choose the ZIP as it is. Pictures you already have stay. If it breaks off, choose the
+ZIP again and it goes on where it stopped. You can also unpack it by hand into SillyTavern's folder `data/default-user/user/images`.
+
+**Your own pictures.** Press the outline on a card, or use Settings → Pictures of people → "Add pictures" for many at once. The file name says whom a
+picture shows and when:
+
+| File name | When it is shown |
+| --- | --- |
+| `Himiko Toga.png` | whenever nothing better fits |
+| `Himiko Toga [MHA-16].png` | from that period on, until the next dated picture; never earlier |
+| `Himiko Toga [MHA-16 to MHA-18].png` | in these periods only |
+| `Himiko Toga [TG05].png` | in that one state |
+| `Himiko Toga [MHA-18.04.30].png` | while the bot plays that scene of the story (`[MHA-18.04.30 to 04.34]`: these scenes, `[MHA-18.04]`: the whole episode); for the face of a great moment |
+
+**Clothes.** A picture can also say what somebody wears in it: `Himiko Toga - Costume.png`. The words are `Costume`, `Uniform`,
+`Gym clothes`, `Everyday clothes`, `Hospital`, `Armor`, `Thin` and `No mask`; a period can follow (`Izuku Midoriya - Costume [MHA-21].png`).
+The card then shows what fits the moment: what the last reply says about that person, then the place, then what their state says
+(a classroom, a patrol, the dorms are places that speak for themselves). Without a picture for it you see the closest one there is. A picture of a later period without such
+a word stays in front of older clothes, because it shows a change of the person.
+
+Any name the books know works, hero names too, and `_` counts as a space. The pictures lie in SillyTavern's folder
+`data/default-user/user/images/MHA-Portraits`, so you can also copy files straight into it. "Add pictures" makes large ones
+smaller, copying does not. Somebody you have swapped to the other sex takes the picture of their new name, or
+`Shoto Todoroki (swapped).png` without one.
+
+**Pictures of places.** The first page can also show where the scene is: a strip across the top, and pressing it shows the whole
+picture. It follows the Location line of the HUD. These pictures have a folder of their own, `user/images/MHA-Places`, and are
+added under Settings → Pictures of places, where you can also switch the strip off. Wide ones (16:9) fit best.
+
+| File name | When it is shown |
+| --- | --- |
+| `Heights Alliance.png` | whenever nothing better fits |
+| `U.A. High School [MHA-19 to MHA-22].png` | in these periods only; with `[MHA-19]` from that period on |
+| `Heights Alliance - Common room.png` | at that spot inside the place |
+| `Any - Rooftop.png` | on a rooftop that has no picture of its own |
+| `My own agency.png` | when the Location line names it: a place of your own story |
+
+The most exact picture wins. Without one for the spot you see the place around it, under its own name, never another place.
+Once canon has destroyed a place (Tartarus, Jaku, the villa at Gunga), its picture without a period is no longer shown there, only
+one with a period such as `Tartarus [MHA-19].png`. If the building still stands in your story, naming the room is enough:
+"Gunga Mountain Villa → Great hall" shows it as it was.
+
+**Pictures of episodes.** While the story follows canon, the bot names the scene it plays (see "The scene menu"), and the strip can
+show the episode that scene belongs to instead of the place. In a scene of your own the place comes back by itself. These pictures
+lie in `user/images/MHA-Episodes` and are added under Settings → Pictures of episodes, where you can also switch them off.
+
+| File name | When it is shown |
+| --- | --- |
+| `MHA-05.03 - The obstacle course.jpg` | during episode 3 of MHA-05; the words after the code are up to you |
+| `MHA-05.03.09 - Mine field.jpg` | from the ninth scene of that episode on |
+| `MHA-18.04.01-06, 08-10 - Hawks and Jin.jpg` | in these scenes only; in the others you see the place |
+
+With a gender swap, episodes about that person show the place instead: the picture would have them as canon does.
 
 **Looks.** Hero day and Night patrol follow the clock of your story while you are on the heroes' side. Play a villain and it turns
 into the Villain hideout, play a vigilante and it is the Vigilante rooftop. It goes by the Affiliation line of the HUD, then by
 whom you play, then by your persona. You can also choose one look for good.
 
-The window sends nothing to the bot and costs no tokens. The plain settings panel is still there under Extensions, folded away
+The window sends nothing to the bot and costs no tokens, pictures included. The plain settings panel is still there under Extensions, folded away
 below the button; both show the same settings. Where this README says "panel", the notebook has it too.
 
 The headings are set in Bangers by the Bangers Project Authors (SIL Open Font License, see `Bangers-OFL.txt`). It comes with the
@@ -184,8 +289,15 @@ in the book, so SillyTavern never loads them; the router reads them.
   the bot has named. In a battle it also moves one step on by itself after three replies in a row in which it did
   not move (a setting), so the other fronts go on while the player stays in one place or leaves the book's
   scenes. From 1.26.1 it goes at most two steps (a setting) past the furthest step the bot has named and then waits
-  for the story, so a long talk in the middle of a battle cannot run it to its end. A quieter event that runs over days moves only by the scenes named. It never goes back. Replies in
+  for the story, so a long talk in the middle of a battle cannot run it to its end. A quieter event that runs over days moves only by the scenes named and by the story's clock. Replies in
   another period (a film) leave its clock alone.
+- The story's own clock counts as well (from 1.43.3 on). When the time in the HUD jumps by half an hour or more in
+  one go (14:26 to 17:45), or your message lets time pass ("**LATER**", "3 hours later", "The next morning,"), the
+  event goes on by that much of its length, and is over once all of it has passed: then nothing is sent any more.
+  Most battles count as two hours; the timetable says so where one is shorter or longer. What is said in quotation
+  marks does not count, and ordinary minutes from reply to reply do not either. If the bot names a scene of the event
+  after that, the event stands where that scene is. After such a jump the scene menu no longer offers the scenes of
+  the battle that went on without you, and carries on after them.
 - Every reply, the bot is sent the lines of the current step for each front the player is not on, in front of
   the scene menu: "[Elsewhere right now: …]", with the reminder that nobody in the scene knows any of it unless
   they can see or hear it or word reaches them, and that where the story has already changed what happened to
@@ -248,6 +360,8 @@ and on the next turn the router loads that scene.
 - **What is listed.** The scene the bot named last, the beats that follow it in the book, and the scenes of the
   era that best match the conversation. In the one-line test the right scene is on a seven-item menu 89% of the
   time.
+- **A scene well past where the story stands** is still listed when the conversation points to it, since that is how a story skips ahead, but since 1.43.1
+  its line begins "Only once the story has got that far".
 - **A named scene** is loaded as it stands, with the beat after it in the same chapter, so the story can move on
   without waiting a turn for the entry. Scenes matched by wording still come along, except later beats of that
   chapter: those stay out until the conversation clearly reaches them. The beat after it is left out too when
@@ -577,6 +691,10 @@ Player: own character
   portrait of the period stays, for what you have left open.
 - **As in canon,** or a character of your own: everything loads as before.
 - **Not answered yet:** if your persona has a canon name and a description, no canon state is laid over it meanwhile.
+- **A first name that canon has too** (since 1.34.2). Your own Kai is not Kai Chisaki. Once the bot has answered `own
+  character`, the name counts as yours everywhere in that chat, and the canon person is found by their other names
+  ("Overhaul", "Chisaki", "Kai Chisaki"). Until then, everyday first names (Kai, Mei, Rei, Jin and some seventy more) count
+  as yours unless you mention the canon person's last name or hero name; names like Izuku or Ochaco count as the canon person.
 
 Each persona gets its own answer, so switching personas in a chat asks again. A flashback to the years before the story
 shows people as the book has them there. `/mha-changed remove me` has the bot say it again, for instance after you
@@ -638,7 +756,7 @@ is on, the pages tell it your way:
 | Endeavor keeps his right arm | MHA-23 |
 | Jiro keeps her ear | MHA-23 |
 
-The story book has scenes of its own, but no changed pages, for these: Izuku never gets One For All (MHA-01); Mirio is given One For All (MHA-03); Shigaraki is arrested at the U.S.J. (MHA-04); All For One kills All Might at Kamino (MHA-09); Shigaraki kills All Might at Kamino (MHA-09); Eri is not found at the Shie Hassaikai (MHA-11); Hood kills Endeavor at Hakata (MHA-14); Star and Stripe reaches Japan early (MHA-20).
+The story book has scenes of its own for the following, and since 1.42.0 the people they touch have pages beside their portraits that say what they do and know now: Izuku never gets One For All (MHA-01); Mirio is given One For All (MHA-03); Shigaraki is arrested at the U.S.J. (MHA-04); All For One kills All Might at Kamino (MHA-09); Shigaraki kills All Might at Kamino (MHA-09); Eri is not found at the Shie Hassaikai (MHA-11); Hood kills Endeavor at Hakata (MHA-14); Star and Stripe reaches Japan early (MHA-20).
 
 **What switches one on.** Your facts ("Magne is alive."), your persona, the notes the bot writes about changes, its branch
 comment, or the scenes themselves: Magne goes on taking part long after canon has her killed. "This chat" in the panel
@@ -1170,6 +1288,24 @@ count. With the tiered world book a theory card loads on about four turns in ten
 and costs. An extension older than 1.10.0 ignores `pool` and `strong`: the cards still load, sharing the two
 places of the ordinary rule cards.
 
+**Everyday life pages** are topic entries about homes, work, shops, getting around, clinics, damage and the like.
+Their terms are names of subjects ("residential neighborhood"), and nobody writes those in a scene. So such a page
+can carry signs as well, beside its terms: `"strong"` for signs that settle it alone ("my shift", "landlord*"),
+`"cues"` and `"min"` for weaker ones that have to come together. They are looked for in your newest message, the
+bot's latest reply and the place in the HUD. `"places"` are looked for in the HUD's place alone, and one is enough
+("supermarket*", "clinic*"). Two pages per turn by default, counted apart from everything else. While there is a
+fight, which is when the rule card marked `"loud": true` applies, a page marked `"calm": true` waits and the place
+alone calls none. `"side"` lists the cues that only help along ("sleeves", "jacket"): at least one of the others has to be
+among them. `"but"` names places the page stays out of (the page on ordinary schools stays out of U.A.), and a page on one
+particular situation marked `"near": true` ("Renting a flat") goes before a broad one ("Homes"). `"needs"` (since 1.43.1) lists words of which
+one must be there too, whatever else speaks for the page: "I file a complaint" is about a hero only where a hero comes up.
+An extension older than 1.42.0 ignores these signs and goes by the terms alone.
+
+No list of signs foresees how people put things, so since 1.43.1 the words of your newest message are weighed as a whole as well: from some
+twelve thousand written example messages the extension knows which words go with which of these subjects ("my horns keep catching on the chair",
+"did I miss the last train?"). This happens on your machine in a few milliseconds, costs no tokens and learns nothing from your chats. Where the known people are on stage or a scene of
+the canon story is being played, it has to be surer of itself, and so it has beside a page that a clear sign has called already. In a test with 184 everyday messages it had not seen, the right page came 129 times; with the signs alone it was 40.
+
 **Situation entries** (what someone knows or how something works at one particular moment; 1,500 of them) have
 keys that never fire in play. They are matched by wording, the same way story scenes are, held to the eras their
 keys name, and have to match clearly. At most two are added per turn. An entry can carry a separate text to be
@@ -1270,6 +1406,7 @@ before.
 | Situation entries per turn | Upper limit on situation entries (default 2). Zero switches them off. |
 | Rule cards per turn | Upper limit on rule cards loaded from signs in the scene (default 2). Zero switches them off. |
 | Quirk theory cards per turn | Upper limit on Quirk theory cards, counted apart from the rule cards (default 2). Zero switches them off. |
+| Everyday life pages per turn | Upper limit on pages about homes, work, shops, clinics and the like that are loaded by signs in the scene (default 2). Zero switches them off; named ones still load. |
 | Load the page of your own organisation | On (default): the organisation named in the HUD's Affiliation line brings its page for the current period every turn, on top of the limit on named entries. |
 | Leave out lines dated later than the current period | In world entries and character portraits marked as dated, hides what carries a later period code until the story reaches it (default on). The status panel says how many lines were left out. |
 | Load what is chosen even past SillyTavern's lorebook budget | On (default). SillyTavern stops adding lorebook entries once its own budget is full (World Info settings, "Context %" of the context size) and leaves the rest out without saying so. With this on, every entry the extension chooses for a reply, and the pages a routed lorebook keeps always on by itself, are marked to load regardless of that budget, so long portraits and crowded scenes are not cut. Entries SillyTavern triggers by its own keywords still count against the budget. Switch it off to let SillyTavern's budget cut as before. |
@@ -1323,6 +1460,11 @@ activate them **instead of** the originals, not next to them.
 routing for that book switched off in the panel, or before the chat has an era, they do not activate. Keep the
 originals if you may want to go back. The on-request reference pages and the always-on continuity entries keep
 their keys and behave as before.
+
+### Reading the books
+
+The books are read once per session, which takes some seconds. Since 1.43.2 this happens in small steps shortly after
+a chat was opened, so the page does not stand still. A message sent before that is over waits for the rest.
 
 ### The rule on an entry
 
@@ -1488,6 +1630,13 @@ On an entry of any of the three books (in the story book inside `mha_story`), fo
 - `world.js` — world topic selection from the rule table (no SillyTavern dependencies)
 - `characters.facts.json`, `world.facts.json` — the rule tables for the original books
 - `embedded.js` — reading rules stored on the entries of a slim book (no SillyTavern dependencies)
+- `everyday.js`, `everyday.data.js` — which everyday subject a message is about, by its words (no SillyTavern dependencies)
+- `quickstart.js` — the quick start: the roles of each period and the first message (no SillyTavern dependencies)
+- `chronicle.js` — stars, search, people, numbers and the story as a file, all made from the diary (no SillyTavern dependencies)
+- `license.js` — the hero license: what the story says about it, and the drawing of the card
+- `scenebar.js` — the bar above the chat
+- `news.js`, `news.json` — the newspaper: which articles an edition has, and the articles (no SillyTavern dependencies)
+- `diary.js` — the diary, the recap made from it and the cut-down copy of a chat (no SillyTavern dependencies)
 - `whatif.js` — the what-ifs: which there are, what switches them on, and the changed sentences (no SillyTavern dependencies)
 - `recast.js` — the gender swap: who is swapped, the words, the names and the note (no SillyTavern dependencies)
 - `shoto-girl.json` — the sentences about Shoto Todoroki, gone through one by one for a female Shoto

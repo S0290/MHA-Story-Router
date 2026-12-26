@@ -4,10 +4,10 @@
  */
 
 export const LOOKS = Object.freeze(['day', 'night', 'vigilante', 'villain']);
-export const NOTEBOOK_DEFAULTS = Object.freeze({ notebookLook: 'auto', notebookButton: true });
+export const NOTEBOOK_DEFAULTS = Object.freeze({ notebookLook: 'auto', notebookButton: true, placePictures: true, episodePictures: true, sceneBar: true });
 
 const VILLAIN_GROUPS = 'League of Villains|Vanguard Action Squad|(?:Paranormal|Meta) Liberation (?:Front|Army)|\\bPLF\\b|\\bMLA\\b|\\bLOV\\b|Shie Hassaikai|Eight Bullets|Black Regiment|Creature Rejection Clan|Humarise|Gollini|Villain Factory|All For One';
-const RE_VILLAIN = new RegExp(`${VILLAIN_GROUPS}|(?<!\\b(?:anti|vs\\.?|versus|against|hunting|fighting|former|ex)[- ])\\bvillain(?:s|ess)?\\b|\\byakuza\\b`, 'i');
+const RE_VILLAIN = new RegExp(`${VILLAIN_GROUPS}|(?<!\\b(?:anti|vs\\.?|versus|against|hunting|fighting|former|ex)[- ])\\bvillain(?:s|ess)?\\b(?!\\s+hunt)|\\byakuza\\b`, 'i');
 const RE_HERO = /\bU\.? ?A\.?(?=\s|$|[,;)·])|\bhero(?:es|ine)?\b|\bagency\b|\bpolice\b|\bsidekick\b|\bClass [1-3]-[A-K]\b|\b(?:Shiketsu|Ketsubutsu|Isamu|Seijin|Seiai)\b|\bcivilian\b/i;
 const RE_GROUP = new RegExp(VILLAIN_GROUPS, 'i');
 const RE_VIGILANTE = /(?<!\b(?:anti|vs\.?|versus|against|hunting|former|ex)[- ])\bvigilant(?:e|ism)\b|\bNaruhata Vigilantes\b/i;
@@ -24,8 +24,8 @@ const VILLAINS = new RegExp(`^(?:${[
 ].join('|')})$`, 'i');
 /** And those who are neither: heroes without a license. */
 const VIGILANTES = /^(?:Koichi(?: Haimawari)?|(?:The )?(?:Sky)?Crawler|Nice Guy|Kazuho(?: Haneyama)?|Pop[ ☆★]?Step|Iwao Oguro|Knuckleduster|Stendhal)$/i;
-const RE_PLAYS_VIGILANTE = /\b(?:is|as|am|being|become|became|becomes)\s+(?:an?|the)\s+(?:[\w-]+\s+){0,2}vigilante\b|\bvigilante (?:name|identity|work|activity)\b/i;
-const RE_PLAYS_VILLAIN = new RegExp(`\\b(?:is|as|am|being|become|became|becomes)\\s+(?:an?|the)\\s+(?:[\\w-]+\\s+){0,2}villain(?:ess)?\\b(?!\\s*(?:hunter|hater))|\\b(?:member|leader|part|recruit|lieutenant|commander|advis[eo]r|student|successor|heir|son|daughter)\\s+(?:of|for|to)\\s+(?:the\\s+)?(?:${VILLAIN_GROUPS})|\\b(?:joined|joins|works? for|serves?)\\s+(?:the\\s+)?(?:${VILLAIN_GROUPS})`, 'i');
+const RE_PLAYS_VIGILANTE = /^\W*vigilante\b(?=\s*(?:[,.;]|$))|\b(?:is|as|am|being|become|became|becomes)\s+(?:an?|the)\s+(?:[\w-]+\s+){0,2}vigilante\b|\bvigilante (?:name|identity|work|activity)\b/i;
+const RE_PLAYS_VILLAIN = new RegExp(`^\\W*(?:[\\w-]+\\s+)?villain(?:ess)?\\b(?=\\s*(?:[,.;]|$))|\\b(?:is|as|am|being|become|became|becomes)\\s+(?:an?|the)\\s+(?:[\\w-]+\\s+){0,2}villain(?:ess)?\\b(?!\\s*(?:hunter|hater))|\\b(?:member|leader|part|recruit|lieutenant|commander|advis[eo]r|student|successor|heir|son|daughter)\\s+(?:of|for|to)\\s+(?:the\\s+)?(?:${VILLAIN_GROUPS})|\\b(?:joined|joins|works? for|serves?)\\s+(?:the\\s+)?(?:${VILLAIN_GROUPS})`, 'i');
 const RE_NOT_VILLAIN = /\b(?:not|never|no longer|isn'?t|wasn'?t|pretend(?:s|ing)? to be)\s+(?:\w+\s+){0,2}villain/i;
 
 /**

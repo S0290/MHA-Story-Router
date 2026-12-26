@@ -8,7 +8,7 @@
  * comment, then ranks that era's entries against the recent conversation and picks the few that describe what is
  * happening now.
  */
-import { BY_ID, allowed, applyEdits, titleThen, whatIfsOf } from './whatif.js';
+import { BY_ID, ROUTE_NOTES, allowed, applyEdits, ruledOutBy, titleThen, whatIfsOf } from './whatif.js';
 
 export const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
@@ -376,6 +376,26 @@ const RE_RETURN_CMD = /\b(?:return\s+from\s+(?:the\s+|this\s+)?(?:film|movie|fla
 const RE_USER_STAGE = new RegExp(
     String.raw`(?:\bset\s+(?:the\s+)?stage(?:\s+to)?|\bstart\s+(?:at|in|from)|\bcurrent\s+era\s*:|\bMHA_Start_Handler\b[^\n]{0,200}?)[\s:]*(${ERA_TOKEN})`
     + String.raw`|^[ \t]*(?:#{1,3}[ \t]*)?(${ERA_TOKEN})[ \t]*$`, 'im');
+/**
+ * What the periods are called, for a first message that says "Battle Trial" and nothing more. Those that are also a place
+ * or a name count in a sentence only with "arc" or the like behind them: a visit to Kamino is not its raid.
+ */
+const ARCS = [
+    ['MHA-01', '(?:u\\.?a\\.? )?entrance exams?'], ['MHA-02', 'quirk apprehension tests?'], ['MHA-03', 'battle trials?'], ['MHA-04', 'u\\.? ?s\\.? ?j\\.?(?: (?:attack|incident|arc))?'], ['MHA-05', '(?:u\\.?a\\.? )?sports festival'],
+    ['MHA-06', '(?:vs\\.? )?hero killer', 'hosu'], ['MHA-07', 'final exams?'], ['MHA-08', '(?:forest |summer )?training camp'], ['MHA-09', 'hideout raid|kamino (?:raid|incident)', 'kamino(?: ward)?'], ['MHA-10', 'provisional (?:hero )?licen[cs]e(?: exam)?|licen[cs]e exam'],
+    ['MHA-11', '(?:shie )?hassaikai raid', '(?:shie )?hassaikai|overhaul'], ['MHA-12', 'remedial course'], ['MHA-13', '(?:u\\.?a\\.? )?(?:school|cultural) festival'], ['MHA-14', 'billboard chart', 'pro hero'], ['MHA-15', 'joint training'],
+    ['MHA-16', 'meta liberation army', 'my villain academia|deika(?: city)?'], ['MHA-17', '', 'endeavor agency'], ['MHA-18', 'paranormal liberation war'], ['MHA-19', '', 'dark hero|dark deku'], ['MHA-20', '', 'star and stripe'], ['MHA-21', '(?:u\\.?a\\.? )traitor', 'traitor'], ['MHA-22', 'final war'],
+    ['MHA-FILM-01', 'two heroes', 'i-?island', /Two Heroes/], ['MHA-FILM-02', 'heroes:? rising', 'nabu island', /Heroes:? Rising/], ['MHA-FILM-03', 'world heroes[\'’]? mission', 'otheon'], ['MHA-FILM-04', 'you[\'’]re next', '', /You['’]re Next/],
+].map(([era, names, unsure = '', titled = null]) => {
+    const KIND = '(?:arc|era|stage|period|saga|raid|incident|attack|film|movie)', all = [names, unsure].filter(Boolean).join('|'), sure = [names, unsure && `(?:${unsure})(?= ${KIND}\\b)`].filter(Boolean).join('|');
+    return { era, titled, alone: new RegExp(`^(?:the )?(?:${all})(?: ${KIND})?$`, 'i'), begun: new RegExp(`\\b(?:start(?:s|ing)?|begin(?:s|ning)?|set|open(?:s|ing)?|kick off|jump|pick up|play|stage|era|arc)\\b(?:(?!\\b(?:as|after|before|since|until|till|between|from now|not)\\b)[^.!?\\n]){0,40}?(?<![\\p{L}-])(?:${sure})(?![\\p{L}-])`, 'iu'), plain: new RegExp(`(?<![\\p{L}-])(?:${names || '(?!)'})(?![\\p{L}-])(?! ${KIND}\\b)`, 'iu'), named: new RegExp(`^(?:the )?(?:${all}) ${KIND}\\b`, 'im') };
+});
+/** The period a first message names by its title, when it names just one. */
+export function arcIn(text) {
+    const t = String(text ?? ''), bare = t.replace(/^[\s"“”'*_#(]+|[\s"“”'*_.!)]+$/g, '').replace(/^(?:let['’]?s\s+)?(?:start|begin|set)\s+(?:me\s+|us\s+|it\s+)?(?:at|in|with|from|during|on)\s+/i, '');
+    const found = ARCS.filter(a => a.alone.test(bare) || (a.begun.test(t) && (!a.titled || a.titled.test(t) || !a.plain.test(t))) || a.named.test(t.replace(/^\s*MHA_Start_Handler\b\s*/i, '')));
+    return found.length === 1 ? found[0].era : null;
+}
 /** A note after a name in Cast that puts the person at the other end of a phone, a chat or a radio. */
 /** A note after a name in Cast that says the person is not there in the flesh. */
 const RE_NOT_THERE = /\b(?:vision|echo\w*|ghost|spirit|vestige|memor\w+|flashback|dream\w*|nightmare|hallucinat\w*|imagin\w*|illusion|apparition|photo\w*|picture|statue|graves?|body|corpse|remains|dead|deceased|absent|mentioned|off-?screen|double|clone|cop(?:y|ies)|impersonat\w*|disguise\w*|transformed|news|TV|broadcast)\b/i;
@@ -422,6 +442,18 @@ export function parseHud(mes) {
     return { fields, end: afterHead + (divider ? divider.index + divider[0].length : block.length) };
 }
 
+/** The HUD of a reply as it stands there, or '' without one. */
+export function hudText(mes) {
+    const text = String(mes ?? ''), hud = parseHud(text);
+    return hud ? text.slice(RE_HUD_HEAD.exec(text).index, hud.end).trim() : '';
+}
+
+/** The routing comment of a reply: its period and what follows it; null without one. */
+export function parseCurrent(mes) {
+    const text = String(mes ?? ''), current = text.includes('MHA_CURRENT') ? lastMatch(RE_CURRENT, text) : null;
+    return current ? { era: normalizeEra(current[1]), body: current[2] ?? '' } : null;
+}
+
 function lastMatch(re, text) {
     re.lastIndex = 0;
     let m, last = null;
@@ -449,6 +481,24 @@ export function parseSceneChoice(rest) {
     if (code) return { raw, code: `${pad2(code[1])}.${pad2(code[2])}`, none: false };
     return { raw, code: null, none: /^(?:none|no|null|n\/?a|original|free\s*play|off[- ]?canon|[-—]*)$/i.test(raw) };
 }
+
+/**
+ * The scene a new story is to begin with: the player's first message names an episode or a scene of the period in quotation
+ * marks, as the quick start does. It holds until the bot names a scene itself, and like any scene named no longer than
+ * CHOICE_MAX_AGE: a bot that writes no routing comment goes on by wording.
+ * @returns {{raw: string, code: string, none: boolean, age: number, era: string}|null}
+ */
+export function startScene(index, era, messages) {
+    const first = (messages ?? []).findIndex(m => m?.is_user);
+    if (first < 0 || messages.slice(first).some(m => m && !m.is_user && String(m.mes ?? '').includes('MHA_CURRENT'))) return null;
+    const said = [...String(messages[first].mes ?? '').matchAll(/["“”]([^"“”\n]{4,160})["“”]/g)].map(m => plainTitle(m[1]));
+    const period = said.length ? index?.eras.get(era) : null, age = messages.slice(first).filter(m => m && !m.is_user && !m.is_system).length;
+    if (!period || age > CHOICE_MAX_AGE) return null;
+    const docs = [...period.byCode.values()].filter(d => d.code && !d.branch && !d.recap);
+    const doc = docs.find(d => said.includes(plainTitle(d.title))) ?? docs.filter(d => d.chapterTitle && said.includes(plainTitle(d.chapterTitle))).sort((a, b) => a.position - b.position)[0];
+    return doc ? { raw: doc.code, code: doc.code, none: false, age, era, start: true } : null;
+}
+const plainTitle = text => plainLetters(String(text ?? '')).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /**
  * Chapters from this number on are side stories: a visit from another school, a match against another agency. They
@@ -618,11 +668,12 @@ function readField(body, field) {
  * @returns {{notes: {name: string, text: string, era: string|null, at: number, given: {names: string[], code: string}[]}[], codes: {names: string[], code: string, era: string|null, first: number, last: number}[],
  *   answers: {name: string, yes: boolean, text: string, era: string|null, at: number}[], replies: {era: string|null, names: string[]}[]}}
  *   `replies` is every reply with its period and the people in it; `first` and `last` are the oldest and the newest message
- *   that give the code. `players` is whom the player plays (see parsePlayer), with the name the player wrote under then
+ *   that give the code. `players` is whom the player plays (see parsePlayer), with the name the player wrote under then.
+ *   `declared` is the bot's latest list of branches, `declaredAt` since which message each of them has been in it
  */
 export function readChanges(messages) {
-    const notes = [], codes = [], seen = new Map(), answers = [], replies = [], players = [], declared = [];
-    let speaker = null;
+    const notes = [], codes = [], seen = new Map(), answers = [], replies = [], players = [];
+    let speaker = null, declared = null;
     (messages ?? []).forEach((m, i) => {
         if (m?.is_user) speaker = m.name ?? null;
         if (!m || m.is_user) return;
@@ -654,34 +705,74 @@ export function readChanges(messages) {
         // `there` is who stands in the scene in person: someone canon has dead by now, reply after reply, is alive here.
         replies.push({ era, names: [...cast.flatMap(x => [x, x.replace(/\s*\([^)]*\)/g, '')]), ...given.flatMap(g => g.names)], there: cast.filter(isThere).map(x => x.replace(/\s*\([^)]*\)/g, '')) });
         const branches = mes.includes('MHA_BRANCHES') ? lastMatch(RE_BRANCHES, mes) : null;
-        if (branches) declared.push({ at: replies.length, codes: branches[1].split(/\s+/).filter(Boolean) });
+        if (branches) {
+            const before = declared, at = new Map(branches[1].split(/\s+/).filter(Boolean).map(id => [id, before?.at.get(id) ?? i]));
+            declared = { reply: replies.length, at };
+        }
     });
-    return { notes, codes, answers, replies, players, declared: [...new Set(declared.filter(x => x.at > replies.length - DECLARED_FOR).flatMap(x => x.codes))] };
+    if (declared && declared.reply <= replies.length - DECLARED_FOR) declared = null;
+    return { notes, codes, answers, replies, players, declared: [...declared?.at.keys() ?? []], declaredAt: declared?.at ?? new Map() };
 }
 
-/** A branch the bot has declared holds for this many of its replies, so that one reply without the comment changes nothing. */
+/**
+ * The latest list of branches the bot has declared is the whole of it: what an earlier one had besides was put right or
+ * is over. It holds for this many of the bot's replies, so that one reply without the comment changes nothing.
+ */
 const DECLARED_FOR = 10;
 
 /**
  * Every reply of the bot, oldest first, with the period and the scene its routing comment names: the clock of the
  * other fronts of a battle (see fronts.js). A reply with no routing comment has `era` null; one that names no scene
- * of the book has `code` null.
+ * of the book has `code` null. `paused` is an answer to something said beside the story, which takes no time in it.
  * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
- * @returns {{era: string|null, code: string|null}[]}
+ * `gap` is how many minutes of the story have passed since the reply before it in the same period: by the HUD's clock, or
+ * by what the player wrote when the HUD has none. The list's own `pending` is the same for a message not answered yet.
+ * @returns {{era: string|null, code: string|null, paused: boolean, gap: number}[] & {pending: number}}
  */
 export function sceneTrail(messages) {
     const trail = [];
+    let aside = false, before = '', said = 0, era = null, back = 0;
+    const clocks = new Map();
     for (const m of messages ?? []) {
-        if (!m || m.is_user) continue;
+        if (!m) continue;
+        if (m.is_user) { aside = isAside(m.mes); if (!aside) said = Math.max(said, skipMinutes(m.mes)); continue; }
         const mes = String(m.mes ?? '');
         const current = mes.includes('MHA_CURRENT') ? lastMatch(RE_CURRENT, mes) : null;
         const choice = current ? parseSceneChoice(current[2]) : null;
-        trail.push({ era: current ? normalizeEra(current[1]) : null, code: choice?.code ?? null });
+        // A player who gives directions in brackets is playing all the same: then the HUD has moved on.
+        const stand = aside ? standOf(mes) : '';
+        era = current ? normalizeEra(current[1]) : era;
+        const time = parseHud(mes)?.fields?.time ?? '', passed = time && clocks.has(era) ? minutesBetween(clocks.get(era), time) : null;
+        const paused = aside && (!stand || stand === standOf(before));
+        trail.push({ era: current ? normalizeEra(current[1]) : null, code: choice?.code ?? null, paused, gap: paused ? 0 : passed?.sure ? passed.minutes : Math.max(passed?.minutes ?? 0, said) });
+        // A look back leaves the clock of the present alone. One that goes on for long is the bot putting its clock right.
+        if (time && (!passed?.back || ++back >= LOOK_BACK_ENDS)) { clocks.set(era, time); back = 0; }
+        said = 0;
+        if (!aside || stand) before = mes;
     }
+    trail.pending = said;
     return trail;
 }
+/** The clock and the scene line of a reply's HUD. */
+const standOf = mes => { const f = parseHud(mes)?.fields; return f ? `${f.time ?? ''}|${f.scene ?? f.stage ?? ''}` : ''; };
+/** Commands that ask the bot for a report and leave the scene where it is. */
+const RE_REPORT = /^(?:hud: ?\w+|status|save(?: state| game)?|checkpoint|pause|recap|(?:show|list) (?:the |my )?(?:ledger|inventory|profile|resources|relationships?|known information|divergences?|viable canon beats|blocked canon beats|status|hud|stats?))[.!]*$/i;
+/** Whether a message is nothing but a word beside the story: "[OOC: what is my name?]", "Status." */
+export function isAside(text) {
+    let t = String(text ?? '').trim(), rest = '';
+    if (!/\bOOC\b/i.test(t) && t.length > 60) return false;
+    for (let m; (m = /([([{])\s*\1?\s*\/?OOC\b/i.exec(t));) {
+        const close = { '(': ')', '[': ']', '{': '}' }[m[1]];
+        let depth = 0, end = m.index;
+        for (; end < t.length; end++) if (t[end] === m[1]) depth++; else if (t[end] === close && !--depth) break;
+        rest += `${t.slice(0, m.index)}\n`;
+        t = t.slice(end + 1);
+    }
+    const lines = (rest + t).split('\n').map(x => x.replace(/^[\s*_>-]+|[\s*_]+$/g, '')).filter(Boolean), left = lines.filter(x => !/^\/?OOC\b/i.test(x) && !RE_REPORT.test(x));
+    return !!String(text ?? '').trim() && !left.some(x => /[\p{L}\p{N}]/u.test(x));
+}
 
-function splitSceneLine(value) {
+export function splitSceneLine(value) {
     let v = String(value ?? '').replace(/\*+/g, '').trim();
     const eraMatch = new RegExp(`^(${ERA_TOKEN})`, 'i').exec(v);
     const era = eraMatch ? normalizeEra(eraMatch[1]) : null;
@@ -691,6 +782,9 @@ function splitSceneLine(value) {
     const beat = bar >= 0 ? v.slice(bar + 1).trim() : '';
     return { era, title, beat };
 }
+
+/** A greeting that is a page of the bot's manual: its catalog of periods, roles and commands says nothing of a scene. */
+export const isManual = m => !!m && !m.is_user && /\bMHA_Start_Handler\b|^\s*#{1,3}[^\n]*\bCATALOG\b/m.test(String(m.mes ?? '')) && !/MHA_CURRENT/.test(m.mes);
 
 const RECENCY = [1.0, 0.9, 0.5, 0.4, 0.3, 0.25, 0.2, 0.2, 0.15, 0.15];
 
@@ -750,6 +844,9 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
                 state.era = normalizeEra(ret[1]);
                 state.eraSource = 'return from film';
             }
+        } else if (!lastBot && arcIn(text)) {
+            state.era = arcIn(text);
+            state.eraSource = 'the episode you name';
         }
     }
 
@@ -797,14 +894,8 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
             // kept beside the short one; the characters book knows which of the two is a name.
             if (cast) for (const m of cast[1].matchAll(/([^,()[\]]+?)\s*(\([^)]*\))/g)) state.castFull.push({ name: m[1].trim(), full: `${m[1].trim()} ${m[2]}` });
             if (cast) state.cast = cast[1].replace(/\([^)]*\)?|\[[^\]]*\]?/g, '').split(',').map(x => x.trim()).filter(Boolean);
-            // Progression states the bot has assigned, e.g. "Izuku Midoriya=S03" or "Chizome Akaguro / Stain=SN07".
-            // The card asks for semicolons between them; in practice the bot also uses commas.
-            const assigned = String(current[2] ?? '').split(/Cast:/i)[0];
-            for (const part of assigned.split(/[;,|]/)) {
-                if (/^\s*Scene\s*[=:]/i.test(part)) continue;
-                const m = /^\s*([^=]{2,80}?)\s*=\s*([A-Z]{1,4}\d{2}[A-Z]{0,5})\b/.exec(part);
-                if (m) state.assignments.push({ names: m[1].split('/').map(x => x.trim()).filter(Boolean), code: m[2] });
-            }
+            // Progression states the bot has assigned.
+            state.assignments.push(...codesIn(current[2]));
             // The scene the bot picked from the menu, and how many of its replies ago that was.
             const choice = parseSceneChoice(current[2]);
             if (choice) {
@@ -1006,6 +1097,98 @@ const RE_SKIP_COMMAND = new RegExp(String.raw`\b(?:time[\s-]?skip|skip\s+(?:ahea
  * later", "a while later" and a bare "later" are left out: they are usually hours.
  */
 const RE_SKIP_VAGUE = new RegExp(String.raw`\b(?:much|long|(?:a\s+)?(?:long|good)\s+(?:while|time)|some\s+time|quite\s+(?:a\s+while|some\s+time))\s+later\b|\btime\s+(?:passes|passed|goes\s+by|went\s+by|flies|flew)\b|\b(?:a\s+lot\s+(?:of\s+|more\s+)?|lots\s+(?:of\s+|more\s+)?|much\s+(?:more\s+)?)time\s+(?:passes|passed|goes\s+by|went\s+by|has\s+passed|had\s+passed)\b`, 'i');
+/** After this many replies in a row dated before the one they follow, the clock is taken to be right as it is. */
+const LOOK_BACK_ENDS = 6;
+const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+/** The parts of a day, for a HUD that gives no clock, with an hour that stands for each. */
+const DAY_PARTS = [[/\bmidnight\b/i, 0], [/\blate[\s-]night\b|\bsmall hours\b|\bbefore dawn\b|\bpre-?dawn\b/i, 2], [/\bdawn\b|\bday ?break\b|\bsunrise\b|\bearly[\s-]morning\b/i, 6], [/\bmorning\b/i, 9], [/\bnoon\b|\bmidday\b/i, 12],
+    [/\bafternoon\b/i, 15], [/\bevening\b|\bdusk\b|\bsunset\b|\bnightfall\b/i, 19], [/\bnight\b/i, 22]];
+/** What a HUD's Time line says: "Mid-June · 14:26 (Afternoon)", "Day 3, 2:15 PM", "Late Autumn · Night". */
+function readClock(text) {
+    const t = String(text ?? ''), clock = /\b(\d{1,2}):(\d{2})(?!\d)\s*([ap])?\.?m?\b/i.exec(t) ?? /\b(\d{1,2})\.(\d{2})(?![\d.])\s*([ap])?\.?m?\b/i.exec(t), date = RE_DATE.exec(t);
+    let min = null;
+    if (clock && Number(clock[1]) < 24 && Number(clock[2]) < 60) min = (clock[3] ? (Number(clock[1]) % 12) + (clock[3].toLowerCase() === 'p' ? 12 : 0) : Number(clock[1])) * 60 + Number(clock[2]);
+    const nth = /\bday\s+(\d{1,3})\b/i.exec(t), week = WEEKDAYS.findIndex(d => new RegExp(`\\b${d}\\b`, 'i').test(t));
+    return {
+        min, half: min !== null && !!clock[3], hour: min !== null ? min / 60 : DAY_PARTS.find(([re]) => re.test(t))?.[1] ?? null,
+        day: dayOfYear(t), exact: date ? (date[3] ? 'day' : date[1] ? 'third' : 'month') : null,
+        nth: nth ? Number(nth[1]) : null, week: week < 0 ? null : week, next: /\b(?:next|following)\s+(?:day|morning|afternoon|evening|night)\b/i.test(t),
+    };
+}
+/**
+ * The time that passes in the story from one HUD Time line to the next. Two clocks give the minutes. Parts of the day
+ * give something only when one lies between them ("afternoon" to "evening" may be five minutes).
+ * @returns {{minutes: number, sure: boolean, back?: boolean}|null} null when the two lines do not tell; `sure` when both
+ *   have a clock, `back` when the later line lies before the earlier one: a slip or a look back
+ */
+export function minutesBetween(from, to) {
+    const a = readClock(from), b = readClock(to), sure = a.min !== null && b.min !== null, back = { minutes: 0, sure, back: true };
+    let days = 0;
+    if (a.day !== null && b.day !== null) {
+        days = (b.day - a.day + 365) % 365;
+        // "Late October" and "October 28" are the same time told differently.
+        if (a.exact !== b.exact && (days <= 16 || days >= 349)) days = 0;
+        if (days > 180) return back;
+    }
+    if (!days && a.nth !== null && b.nth !== null) {
+        if (b.nth < a.nth) return back;
+        days = b.nth - a.nth;
+    }
+    if (!days && a.week !== null && b.week !== null) days = (b.week - a.week + 7) % 7;
+    if (!days && b.next && !a.next) days = 1;
+    if (!sure && (a.hour === null || b.hour === null)) return days ? { minutes: days * 1440, sure: false } : null;
+    let rest = sure ? b.min - a.min : (b.hour - a.hour) * 60;
+    if (!days && !sure) {
+        // Round the clock: from "Night" to "Late Night" or back it is the same night.
+        rest = (rest + 1440) % 1440;
+        if (rest <= 420 || rest >= 1080) rest = 0;
+    } else if (!days) {
+        // AM or PM given once and left out the next time: the reading that lies nearer.
+        if (a.half !== b.half && (a.half ? b : a).min < 780) rest = Math.min(...[0, 720].map(h => (rest + h + 1440) % 1440));
+        // The clock put back by an hour is a slip of the bot's. Put back by half a day it is the next morning, unless
+        // the line has a date that says it is still the same day.
+        const night = a.hour >= 18 && b.hour <= 12;
+        const today = (a.exact === 'day' && b.exact === 'day') || (a.nth !== null && b.nth !== null) || (a.week !== null && b.week !== null);
+        if (rest < 0 && (rest > -180 || (today && !night))) return rest > -180 ? { minutes: 0, sure } : back;
+        if (rest < 0) rest += 1440;
+    }
+    return { minutes: Math.max(0, Math.round(days * 1440 + rest)), sure };
+}
+/** The start of a sentence, a line or a clause, with the small words that may stand before a skip: "And then, about". */
+const SKIP_START = String.raw`(?:^|[.!?…:;\n(\[])[\s.…>-]*(?:(?:a+nd|then|so|as|after|once|about|around|roughly|only|just|almost|nearly|over|another|some|maybe|exactly|until|when)[\s,]+){0,3}`;
+const RE_SPAN = new RegExp(String.raw`${SKIP_START}(?:(${SKIP_NUMBER})\s+(?:more\s+|whole\s+|long\s+)?)?(minute|hour|day|week|month|year)(s?)\s+(?:later|pass(?:es|ed)?|go(?:es)?\s+by|went\s+by|ha(?:ve|s)\s+(?:passed|gone\s+by))\b(?!\s+(?:since|than)\b|,?\s+\w+(?:\s+would|\s+will|'d|'ll)\b)`, 'gi');
+const RE_NEXT = /(?:^|[.!?…:;\n(\[])[\s.…>-]*(?:on\s+)?(?:the\s+)?(?:next|following)\s+(?:day|morning|afternoon|evening|night)\b(?:\s+([\p{L}']+))?/giu;
+const RE_NEXT_GOES_ON = /^(?:at|in|on|by|around|after|before|when|while|as|comes?|came|arrives?|arrived|i|i'm|we|he|she|they|it|it's|you|the|a|an|my|his|her|their|our|everyone|everybody|nobody|and|with|there)$/i;
+/** A length not given: "Much later", "Aaand as more time passed", "And then after my rest, time passes". */
+const RE_A_WHILE = new RegExp(String.raw`${SKIP_START}(?:(?:(?:much|way)\s+)+|(?:a\s+)?(?:long|good)\s+(?:while|time)\s+|quite\s+(?:a\s+while|some\s+time)\s+)later\b(?!\s+than\b)|(?:${SKIP_START}|,\s*(?:a+nd\s+|then\s+)*)(?:(?:some|more|much|enough|a\s+lot(?:\s+of)?|lots(?:\s+of)?|a\s+(?:long|good))\s+)*time\s+(?:passes|passed|goes\s+by|went\s+by|flies|flew|has\s+passed)\b(?!\s+(?:so|very|too|as|slow|quick|like|differently|since)\w*)`, 'i');
+const RE_TIME_SKIP = new RegExp(String.raw`(?<!\b(?:no|not|don't|dont|without|a)\s)\btime[\s-]?skip\b(?:[^.\n]{0,40}?\b(${SKIP_NUMBER})\s+(minute|hour|day|week|month|year)(s?)\b)?|${SKIP_START}(?:let'?s\s+|please\s+|we\s+|can\s+we\s+|now\s+)*(?:skip\s+(?:ahead|forward)|fast[\s-]?forward)\b(?!\s+of\b)(?:[^.\n]{0,40}?\b(${SKIP_NUMBER})\s+(minute|hour|day|week|month|year)(s?)\b)?`, 'i');
+/** Words of someone who is telling of another time. */
+const RE_RECALL = /\b(?:remember(?:s|ed|ing)?|recall(?:s|ed|ing)?|memor(?:y|ies)|back then|ago|that day|flashbacks?|reminisc\w+|when i was|used to)\b/i;
+const SPAN_MINUTES = Object.freeze({ minute: 1, hour: 60, day: 1440, week: 10080, month: 43200, year: 525600 });
+function countMinutes(number, unit, plural) {
+    const word = String(number ?? '').toLowerCase().replace(/^a\s+/, '').replace(/\s+of$/, '').trim();
+    return (/^half\b/.test(word) ? 0.5 : /^\d+$/.test(word) ? Number(word) : (SKIP_COUNT[word] ?? (plural ? 3 : 1))) * SPAN_MINUTES[unit.toLowerCase()];
+}
+/** The minutes a player's message lets pass: "3 hours later", "The next morning,", a line that says only "LATER". 0 when it says nothing of the kind. */
+export function skipMinutes(text) {
+    // What someone says in quotation marks is not the player letting time pass.
+    let t = String(text ?? '').replace(/[*_~]+/g, '').replace(/"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/g, ' " ');
+    let most = 0;
+    // In a message that remembers something, only the present tense ("A week passes") and a line of its own ("2 WEEKS LATER") count.
+    if (RE_RECALL.test(t)) {
+        for (const m of t.matchAll(RE_SPAN)) if (/(?:pass|passes|go(?:es)?\s+by)$/i.test(m[0])) most = Math.max(most, countMinutes(m[1], m[2], m[3]));
+        t = t.split('\n').filter(l => l.trim().split(/\s+/).length <= 5).join('\n');
+    }
+    for (const m of t.matchAll(RE_SPAN)) most = Math.max(most, countMinutes(m[1], m[2], m[3]));
+    for (const m of t.matchAll(RE_NEXT)) if (!m[1] || /^\p{Lu}/u.test(m[1]) || RE_NEXT_GOES_ON.test(m[1])) most = Math.max(most, 720);
+    const command = RE_TIME_SKIP.exec(t);
+    if (command) most = Math.max(most, command[2] ? countMinutes(command[1], command[2], command[3]) : command[5] ? countMinutes(command[4], command[5], command[6]) : 180);
+    if (RE_A_WHILE.test(t)) most = Math.max(most, 180);
+    // No length given. In the middle of a battle it is a matter of an hour or two.
+    if (/^[\s.…>:-]*later[\s.…:!-]*$/im.test(t) || /(?:^|[.!?…\n(\[])[\s.…>-]*(?:a+nd\s+|then\s+)?(?:some\s?time|a\s+while)\s+later\b/i.test(t)) most = Math.max(most, 120);
+    return Math.round(most);
+}
+
 /** A skip shorter than this stays inside its period and needs no hint. */
 const SKIP_MIN_DAYS = 7;
 /** The clock has to move this far between two replies to count as a skip the bot made. */
@@ -1328,11 +1511,22 @@ const CHAPTER_NAME_SHARE = 0.25;
 const isRecap = (title, chars) => /^looking back on\b/i.test(title)
     || (/\b(?:completed|concluded)\b/i.test(title) && chars >= RECAP_MIN_CHARS);
 
+/** Runs work written as a series of small steps to its end, and gives its result. */
+export function runThrough(steps) {
+    for (;;) {
+        const step = steps.next();
+        if (step.done) return step.value;
+    }
+}
+
+/** Builds the search index for one story lorebook at one go (see indexing). */
+export const buildIndex = entries => runThrough(indexing(entries));
+
 /**
- * Builds the search index for one story lorebook.
+ * Builds the search index for one story lorebook, a small step at a time: every `yield` is a place to pause.
  * @param {{uid: number, comment: string, content: string, meta: object}[]} entries Entries carrying `mha_story` metadata
  */
-export function buildIndex(entries) {
+export function* indexing(entries) {
     const docs = new Map();
     const eras = new Map();
     const special = { continuity: [], routing: [], reference: [] };
@@ -1351,6 +1545,7 @@ export function buildIndex(entries) {
     const plainSpellings = new Map();
 
     for (const e of entries) {
+        yield;
         const meta = e.meta ?? {};
         const dossier = meta.dossier ?? {};
         const title = titleOf(e.comment);
@@ -1394,7 +1589,7 @@ export function buildIndex(entries) {
             // A reference page is cut to fit the moment when it is chosen, so its text stays at hand.
             text: meta.kind === 'reference' ? String(e.content ?? '') : null,
             // What-ifs that keep it out or give it another title, and what they change in a text kept here (see whatif.js).
-            whatIf: whatIfsOf(meta),
+            whatIf: withBranches(whatIfsOf(meta), meta, dossier, title, String(e.content ?? '')),
             edits: meta.kind === 'reference' && Array.isArray(meta.edits) ? meta.edits : null,
             tf: new Map(),
             len: 0,
@@ -1507,6 +1702,7 @@ export function buildIndex(entries) {
         eraIndex.rarity = t => idf(allN, dfOf(t));
         eraIndex.weight = t => eraIndex.idf(t) * (proper.has(t) ? 1 : COMMON_WORD_FACTOR);
         for (const doc of eraIndex.docs) {
+            yield;
             const ranked = [...doc.tf].map(([t, tf]) => [t, tf * eraIndex.weight(t)]).sort((a, b) => b[1] - a[1]);
             doc.sig = ranked.slice(0, SIGNATURE_SIZE).map(x => x[0]);
             doc.sigSum = doc.sig.reduce((sum, t) => sum + eraIndex.weight(t), 0) || 1;
@@ -1521,6 +1717,13 @@ export function buildIndex(entries) {
     const eraOrder = [...eras.keys()].sort(compareEras);
     const whatIfs = new Set([...docs.values()].flatMap(d => [...(d.whatIf ? [...d.whatIf.when, ...d.whatIf.unless, ...d.whatIf.titles.flatMap(x => x[0])] : []), ...(d.edits ?? []).flatMap(x => [...Object.keys(x.p ?? {}), ...Object.keys(x.n ?? {})].flatMap(k => k.split('+')))]));
     return { docs, eras, eraOrder, special, branches, proper, labels, size: docs.size, whatIfs };
+}
+
+/** A scene that needs All Might alive is not one of canon's any more once he has died at Kamino (see ruledOutBy in whatif.js). */
+function withBranches(whatIf, meta, dossier, title, text) {
+    if (meta.branch || (meta.kind ?? 'scene') !== 'scene') return whatIf;
+    const by = ruledOutBy(meta.era, `${pad2(dossier.chapter ?? 0)}.${pad2(dossier.position ?? 0)}`, title, dossier.title ?? '', text, Number(dossier.chapter ?? 0) >= SIDE_FROM);
+    return by.length ? { when: [], titles: [], ...whatIf, unless: [...(whatIf?.unless ?? []), ...by] } : whatIf;
 }
 
 /** How many combinations of what-ifs are kept ready. */
@@ -1906,7 +2109,7 @@ function stalledAt(eraIndex, era, scored, progress) {
  * @returns {string} Empty when there is nothing to offer
  */
 export function formatMenu(menu) {
-    if (!(menu.current ?? menu.next[0] ?? menu.opening[0] ?? menu.others[0])) return '';
+    if (!(menu.current ?? menu.next[0] ?? menu.opening[0] ?? menu.others[0] ?? menu.ending?.scenes[0])) return '';
     // (A menu with nothing on offer is not written, whatever has been played.)
     // A chapter's title is given once, on the first of its scenes.
     let named = new Set();
@@ -1930,10 +2133,11 @@ export function formatMenu(menu) {
     ];
     if (menu.current) lines.push(`Current: ${menuLine(menu.current)}`);
     else if (menu.lastNamed) lines.push(`Last scene named in this story: ${menuLine(menu.lastNamed)}`);
+    lines.push(...(menu.passed ?? []));
     for (const doc of menu.next) lines.push(`Next: ${menuLine(doc)}`);
     if (menu.apart) lines.push('The chapters of this period are separate lives in different years. Stay with the one this story is about.');
     for (const doc of menu.opening) lines.push(`${menu.apart ? 'A life begins with' : 'The era opens with'}: ${menuLine(doc)}`);
-    for (const doc of menu.others) lines.push(`${menu.current ? 'Also possible' : 'Possible'}: ${menuLine(doc)}`);
+    for (const doc of menu.others) lines.push(`${doc.later ? 'Only once the story has got that far' : menu.current ? 'Also possible' : 'Possible'}: ${menuLine(doc)}`);
     if (menu.played?.length) {
         const earlier = menu.playedEarlier ? `${menu.playedEarlier} earlier ${menu.playedEarlier === 1 ? 'scene' : 'scenes'}, then ` : '';
         lines.push(`Already played in this story, oldest first: ${earlier}${menu.played.map(doc => `${doc.code} ${doc.title}`).join(' · ')}. They have happened and are not on offer again. Where this story went differently from canon in them, the story stands.`);
@@ -1972,7 +2176,8 @@ export function formatMenu(menu) {
  * Chooses what the menu offers: the scene the bot last named, the beats that follow it in the book, and the
  * scenes of the era that best match the conversation.
  */
-function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null, moved = 0, sides = []) {
+function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null, moved = 0, sides = [], limit = Infinity, behind = null) {
+    const isGone = doc => !!behind?.codes.has(doc.code);
     const brief = doc => ({ uid: doc.uid, code: doc.code, title: doc.title, chapterTitle: doc.chapterTitle });
     const current = choice.status === 'chosen' ? choice.doc : null;
     // Scenes the bot has named earlier in this chat have been played. They are not offered again, the beats listed
@@ -1998,7 +2203,7 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
             : at < 0 ? [] : eraIndex.ordered.slice(at + 1);
         for (const doc of after) {
             if (next.length >= Math.max(0, cfg.menuNext)) break;
-            if (played.has(doc.uid) || (apart && doc.chapter !== from.chapter)) continue;
+            if (played.has(doc.uid) || isGone(doc) || (apart && doc.chapter !== from.chapter)) continue;
             next.push(doc);
             listed.add(doc.uid);
         }
@@ -2015,7 +2220,7 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
     for (const s of scored) {
         if (others.length >= room) break;
         // A recap is reference for after the event, not a scene to play.
-        if (s.isNeighbour || s.doc.recap || listed.has(s.doc.uid) || played.has(s.doc.uid)) continue;
+        if (s.isNeighbour || s.doc.recap || listed.has(s.doc.uid) || played.has(s.doc.uid) || isGone(s.doc)) continue;
         // A candidate has to share at least a name with the conversation, or most of the HUD's own line.
         if (s.names < 1 && s.line < 0.5) continue;
         others.push(s.doc);
@@ -2026,15 +2231,21 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
     // The years long before the story are mostly chosen in the player's first message, whose names fit half of their
     // scenes: there the beginning is offered as well, that of the life in question where the chapters are lives.
     const fresh = isPastPeriod(era) && !from;
-    const inLine = eraIndex.ordered.filter(doc => !played.has(doc.uid));
+    const inLine = eraIndex.ordered.filter(doc => !played.has(doc.uid) && !isGone(doc));
     const opening = from || (others.length && !fresh) ? []
         : apart ? inLine.filter((doc, i) => doc.chapter !== inLine[i - 1]?.chapter && (!others.length || doc.chapter === others[0].chapter))
             : inLine.slice(0, others.length ? 1 : 3);
     for (const doc of opening) if (others.includes(doc)) others.splice(others.indexOf(doc), 1);
     // The line of what has been played names the most recent ones and counts the rest.
     const shown = playedDocs.slice(-PLAYED_SHOWN);
+    // What the player's words point to may lie well past where the story stands. It is offered all the same: that is how a
+    // story moves on by more than a chapter. But the bot is told so.
+    // Without any scene named so far, the best match shows about where the story stands.
+    const best = current || lastNamed ? null : others.find(doc => !isSide(doc));
+    const reach = progress && !moved ? Math.max(limit, best ? best.chapter + 1 : 0) : Infinity;
     const menu = {
-        era, apart, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(brief),
+        era, apart, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(doc => ({ ...brief(doc), ...(doc.chapter > reach && !isSide(doc) ? { later: true } : {}) })),
+        passed: from ? (behind?.events ?? []).filter(e => e.all.has(from.code)).map(e => e.text) : [],
         lastNamed: lastNamed && brief(lastNamed), played: shown.map(brief), playedEarlier: playedDocs.length - shown.length,
         ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })), skip: ending.skip ?? null, chain: ending.chain ?? [], byMatch: !!ending.byMatch },
     };
@@ -2171,10 +2382,64 @@ export function afterFlashback(messages) {
     return null;
 }
 
+/** For so many of the bot's replies the code of a passing moment is remembered. */
+const MOMENT_KEPT = 4;
+
+/**
+ * The state codes the bot gave earlier in this period to people its latest comment says nothing about, the newest first.
+ * It is told to write a code for everyone, and leaves out those who are somewhere else at the moment: when they come
+ * back they are still what they were.
+ * @param {{mes: string, is_user: boolean}[]} messages The chat, oldest first
+ * @param {string|null} era The period the story stands in
+ * @returns {{names: string[], code: string}[]}
+ */
+export function earlierCodes(messages, era) {
+    const out = [], have = new Set();
+    let replies = 0;
+    if (!era) return out;
+    for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].is_user) continue;
+        replies++;
+        if (!/MHA_CURRENT/.test(messages[i].mes ?? '')) continue;
+        const comment = lastMatch(RE_CURRENT, plainLetters(messages[i].mes));
+        if (!comment) continue;
+        if (normalizeEra(comment[1]) !== era) break;
+        for (const a of codesIn(comment[2])) {
+            const keys = a.names.map(n => n.toLowerCase());
+            // A letter behind the number is a passing moment ("badly wounded after her escape"): it is over before long.
+            if (!keys.some(k => have.has(k)) && (replies <= MOMENT_KEPT || !/\d[A-Z]+$/.test(a.code))) out.push(a);
+            for (const k of keys) have.add(k);
+        }
+    }
+    return out;
+}
+
+/** The states a comment assigns, "Izuku Midoriya=S03" or "Chizome Akaguro / Stain=SN07". The card asks for semicolons between them; in practice the bot also uses commas. */
+function codesIn(body) {
+    const out = [];
+    for (const part of String(body ?? '').split(/Cast:/i)[0].split(/[;,|]/)) {
+        if (/^\s*Scene\s*[=:]/i.test(part)) continue;
+        const m = /^\s*([^=]{2,80}?)\s*=\s*([A-Z]{1,4}\d{2}[A-Z]{0,5})\b/.exec(part);
+        if (m) out.push({ names: m[1].split('/').map(x => x.trim()).filter(Boolean), code: m[2] });
+    }
+    return out;
+}
+
 /** The greeting and one reply that only talks about the setup: up to here a chat counts as just beginning. */
 const GUESS_REPLIES = 2;
 
-const saysAny = (text, terms, flags = 'iu') => (terms ?? []).filter(t => new RegExp(`(?<![\\p{L}\\p{N}])${plainLetters(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, flags).test(text));
+/** The patterns of saysAny, which are the same thousands with every message. */
+const sayers = new Map();
+const sayer = (term, flags) => {
+    const key = `${flags} ${term}`;
+    let re = sayers.get(key);
+    if (!re) {
+        if (sayers.size > 20000) sayers.clear();
+        sayers.set(key, re = new RegExp(`(?<![\\p{L}\\p{N}])${plainLetters(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, flags));
+    }
+    return re;
+};
+const saysAny = (text, terms, flags = 'iu') => (terms ?? []).filter(t => sayer(t, flags).test(text));
 /**
  * Names of those years that are also a word or an everyday name: "I have died twice", "Mina is my sister". One of them
  * alone does not make a chat with no other sign of this world a story of it.
@@ -2236,15 +2501,24 @@ export function earlierYears(index, era, state, replies = 0, memory = null) {
     return { periods, guess, sure, text };
 }
 
+/** How far the story has got when an event the bot never named to its end is over by the story's clock. */
+function goneBy(progress, codes) {
+    const at = code => { const [c, p] = String(code ?? '').split('.').map(Number); return c < SIDE_FROM ? c * 100 + p : -1; };
+    const last = [...codes, progress.furthest].filter(Boolean).sort((a, b) => at(b) - at(a))[0];
+    return at(last) > at(progress.furthest) ? { ...progress, furthest: last, chapter: Math.max(Number(progress.chapter) || 0, Number(last.split('.')[0])) } : progress;
+}
+
 /**
  * Chooses which story entries should be active for this turn.
  * @param {ReturnType<typeof buildIndex>} index
  * @param {ReturnType<typeof readState>} state
  * @param {Partial<typeof DEFAULT_SETTINGS>} [settings]
- * @param {{eraOverride?: string|null, pins?: number[], branches?: string[], progress?: ReturnType<typeof readProgress>}} [prefs]
+ * @param {{eraOverride?: string|null, pins?: number[], branches?: string[], progress?: ReturnType<typeof readProgress>, behind?: object|null}} [prefs]
  *   Per-chat choices, and how far the bot has taken the story in this era (see readProgress)
  */
 export function select(index, state, settings = {}, prefs = {}) {
+    const behind = prefs.behind?.codes?.size ? prefs.behind : null;
+    if (behind?.done.size && prefs.progress) prefs = { ...prefs, progress: goneBy(prefs.progress, behind.done) };
     const cfg = { ...DEFAULT_SETTINGS, ...settings };
     const limits = SENSITIVITY[cfg.sensitivity] ?? SENSITIVITY[DEFAULT_SETTINGS.sensitivity];
     const era = normalizeEra(prefs.eraOverride) ?? state.era;
@@ -2305,7 +2579,8 @@ export function select(index, state, settings = {}, prefs = {}) {
     const ownStory = (prefs.progress?.streak ?? 0) >= GUARD_OWN_AFTER;
     const pointed = cfg.leadOnMatch && cfg.sceneMenu && cfg.neighbourEras && cfg.maxScenes > 0 && nextEra && ownStory
         ? saidScene(index, era, nextEra, state, scored, cfg) : null;
-    let passing = scored.filter(x => x.passes && !recapAhead(x) && (!x.isNeighbour || x === pointed || x.combined > bestInEra * NEIGHBOUR_MARGIN));
+    const isBehind = x => !!behind && x.doc.era === era && !x.viaLine && behind.codes.has(x.doc.code);
+    let passing = scored.filter(x => x.passes && !recapAhead(x) && !isBehind(x) && (!x.isNeighbour || x === pointed || x.combined > bestInEra * NEIGHBOUR_MARGIN));
     if (anchor) {
         const ahead = x => x.doc.era === anchor.era && x.doc.chapter === anchor.chapter && x.doc.position > anchor.position + 1
             && x.combined <= anchorScore * AHEAD_MARGIN;
@@ -2352,7 +2627,7 @@ export function select(index, state, settings = {}, prefs = {}) {
     let usedChars = 0;
     let sceneCount = 0;
     if (anchor) {
-        pick(anchor, choice.age === 0 ? 'chosen by the bot' : 'chosen by the bot earlier');
+        pick(anchor, state.scene?.start ? 'named in your first message' : choice.age === 0 ? 'chosen by the bot' : 'chosen by the bot earlier');
         usedChars += anchor.chars;
         sceneCount++;
         // The beat that follows it in the chapter, so the story can move on without waiting a turn for its entry.
@@ -2415,7 +2690,7 @@ export function select(index, state, settings = {}, prefs = {}) {
         && [...chosen.values()].some(p => p.era === nextEra && /\(neighbouring era\)$/.test(p.reason));
     const first = pointed && chosen.has(pointed.doc.uid) ? pointed.doc : null;
     const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift, first, side) : null;
-    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null, moved, sides) : null;
+    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null, moved, sides, result.progress?.limit, behind) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)
         .map(x => ({ uid: x.doc.uid, title: x.doc.title, era: x.doc.era, score: x.combined, coverage: x.coverage, hits: x.hits.map(label) }));
@@ -2426,7 +2701,7 @@ export function select(index, state, settings = {}, prefs = {}) {
     const activeBranches = new Set(prefs.active ?? [...(prefs.branches ?? []), ...(state.branches ?? [])]);
     const at = storyPeriod(era);
     for (const code of activeBranches) {
-        if (prefs.active && at !== null && at < (BY_ID.get(code)?.from ?? 0)) continue;
+        if (prefs.active && (at ?? -1) < ((BY_ID.get(code) ?? ROUTE_NOTES.get(code))?.from ?? 0)) continue;
         for (const doc of index.branches.get(code) ?? []) {
             if (doc.kind === 'outcome' || !doc.applicableEras || (era && doc.applicableEras.includes(era))) pick(doc, `branch ${code}`);
         }

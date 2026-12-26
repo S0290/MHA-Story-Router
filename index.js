@@ -11,15 +11,25 @@
  *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, buildIndex, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, readChanges, readProgress, sceneTrail, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
-import { CHARACTER_DEFAULTS, buildCharacterIndex, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, dossierPageExtras, findMentions, namesSomeone, normalizeName, addRecordInfo, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed } from './characters.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, runThrough, indexing, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, parseHud, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
+import { CHARACTER_DEFAULTS, buildCharacterIndex, playerIn, withoutNames, withoutSharedNames, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, pageExtrasOf, findMentions, namesSomeone, normalizeName, readingRecords, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, isWorldBook, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } from './world.js';
-import { FRONTS_DEFAULTS, readTimetables, frontsNow } from './fronts.js';
+import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, spanOf } from './fronts.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
-import { WHATIF_DEFAULTS, WHAT_IFS, BY_ID, BRANCHES, allowed, applyEdits } from './whatif.js';
+import { WHATIF_DEFAULTS, WHAT_IFS, BY_ID, BRANCHES, allowed, applyEdits, withoutGone } from './whatif.js';
 import { NOTEBOOK_DEFAULTS } from './looks.js';
 import { createNotebook } from './notebook.js';
-import { LOOKS_MAX, canonNames, formatSwaps, pageOwners, parseSwaps, peopleTable, personOf, recastText, renameIn, swapsNow } from './recast.js';
+import { FOLDER, LOOK_TITLES, choosePicture, createPictureFolder, fileNameFor, lookNow, lookOfPlace, plainName, readFileName, sortPictures, stateCode, wornIn } from './pictures.js';
+import { EPISODE_FOLDER, chooseEpisode, sortEpisodes } from './episodes.js';
+import { PACK_FAULTS, addPack } from './pack.js';
+import { OPENING, RECAP_MAX, RECAP_SIZES, ownRecap, readDiary, recapNote, recapPart, recapText, slimChat, tokensOf } from './diary.js';
+import { bookHtml, cleanStars, findMoments, glanceOf, numbersOf, peopleMet, starOf, starred, toggleStar, turnsOf } from './chronicle.js';
+import { LICENSES, drawLicense, guessLicense, licenseMessage, licenseNow, licensePrefs, licenseText } from './license.js';
+import { createSceneBar, shortPlace } from './scenebar.js';
+import { FREEDOMS, RE_NO_NAME, blankGreeting, changesOf, commandOf, rolesIn, startMessage } from './quickstart.js';
+import { asMessage, guessYou, newsPrefs } from './news.js';
+import { PLACE_FOLDER, choosePlace, sortPlaces } from './places.js';
+import { LOOKS_MAX, canonNames, formatSwaps, idOf, pageOwners, parseSwaps, peopleTable, personOf, recastText, renameIn, swapsNow } from './recast.js';
 
 const MODULE = 'mha_story_router';
 const LOG = '[MHA - Helper Bot Extension]';
@@ -29,14 +39,14 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.34.1';
+const VERSION = '1.44.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
 const SETTINGS_VERSION = 3;
 const FRESH_MS = 120000;
 
-/** @type {Map<string, {index: ReturnType<typeof buildIndex>, count: number}>} */
+/** @type {Map<string, {index: object, count: number}>} */
 const indexCache = new Map();
 /** Rule tables shipped with the extension, for the original regex-keyed characters and world books. */
 const shipped = { characters: null, world: null };
@@ -44,7 +54,7 @@ const shipped = { characters: null, world: null };
 let wordTables = {};
 /** Pages already read for the people who are of the other sex in this chat. */
 let turned = { who: '', table: null, pages: new Map() };
-/** @type {Map<string, {index: ReturnType<typeof buildIndex>, count: number}>} Wording index of each world book's situation entries */
+/** @type {Map<string, {index: object, count: number}>} Wording index of each world book's situation entries */
 const situationCache = new Map();
 const SITUATION_ERA = 'WORLD';
 /** @type {Map<string, {index: ReturnType<typeof buildPlaceIndex>, count: number}>} Wording index of each world book's place entries */
@@ -57,6 +67,8 @@ const SITUATION_MIN_SCORE = 35;
  * @type {Map<string, Map<number, string>>}
  */
 const datedText = new Map();
+/** Per characters book, the text of its pages by uid with their what-if changes: what a state says of somebody's clothes is read from it (see dress). */
+const pageText = new Map();
 
 /**
  * How much of the chosen entries is dated later than the story's period, and so left out of what is sent: world
@@ -161,6 +173,8 @@ function chatPrefs() {
         branches: Array.isArray(saved.branches) ? saved.branches : [],
         // Where this story differs from canon, in the player's words (see formatFacts in core.js).
         facts: cleanFacts(Array.isArray(saved.facts) ? saved.facts : []),
+        // Which of them came with the first message of the quick start.
+        opener: Array.isArray(saved.opener) ? saved.opener.map(String) : [],
         // Changes the bot has noted (see readChanges in core.js) that the player has struck out.
         struck: Array.isArray(saved.struck) ? saved.struck.map(String) : [],
         // What-ifs the player has switched off: nothing in the chat switches them on again (see whatif.js).
@@ -170,6 +184,19 @@ function chatPrefs() {
         swapsOff: Array.isArray(saved.swapsOff) ? saved.swapsOff.map(String) : [],
         // How often the bot was asked about a turning point that this chat had behind it before it could be asked.
         asked: saved.asked && typeof saved.asked === 'object' && !Array.isArray(saved.asked) ? { ...saved.asked } : {},
+        // "The story so far" for the bot (diary.js): how long, the player's own wording of it, and which part of the story this chat is.
+        diary: {
+            recap: Object.hasOwn(RECAP_SIZES, saved.diary?.recap) ? saved.diary.recap : '',
+            text: typeof saved.diary?.text === 'string' ? saved.diary.text.slice(0, RECAP_MAX) : '',
+            upTo: Math.max(0, Math.round(Number(saved.diary?.upTo)) || 0),
+            part: Math.max(1, Math.round(Number(saved.diary?.part)) || 1),
+            // The moments the player has marked (chronicle.js).
+            stars: cleanStars(saved.diary?.stars),
+        },
+        // What the player has written on their hero license by hand (license.js).
+        license: licensePrefs(saved.license),
+        // What the newspaper knows about the player, and the articles they have struck out (news.js).
+        news: newsPrefs(saved.news),
     };
 }
 
@@ -182,6 +209,8 @@ const swapLines = prefs => prefs.swaps ?? (Array.isArray(settings().swapsEverywh
 function saveChatPrefs(prefs) {
     const c = ctx();
     if (!c.chatMetadata) return;
+    // A fact the player has taken out of the list is not the first message's any more: written again by hand, it is theirs.
+    if (prefs.opener?.length) prefs.opener = prefs.opener.filter(f => prefs.facts.includes(f));
     c.chatMetadata[MODULE] = prefs;
     c.saveMetadataDebounced();
 }
@@ -192,13 +221,137 @@ function saveChatPrefs(prefs) {
 
 const isStoryEntry = e => !!(e && typeof e === 'object' && e.extensions && typeof e.extensions.mha_story === 'object' && e.extensions.mha_story);
 
+/**
+ * A book is read once, before its first use. That takes some seconds, so it is done in small steps while nobody is
+ * waiting (see readAhead); a message sent before that is over does the steps that are left.
+ * What is being read of a book → its steps, and how many entries the book had.
+ * @type {Map<string, {count: number, run: Generator}>}
+ */
+const reading = new Map();
+
+/** The steps of one piece of that reading: those already begun, if the book is still the same. */
+function stepsOf(what, world, count, begin) {
+    const key = `${what} ${world}`;
+    let steps = reading.get(key);
+    if (!steps || steps.count !== count) reading.set(key, steps = { count, run: begin() });
+    return steps;
+}
+
+function finish(what, world, count, begin) {
+    const steps = stepsOf(what, world, count, begin);
+    try {
+        return runThrough(steps.run);
+    } finally {
+        if (reading.get(`${what} ${world}`) === steps) reading.delete(`${what} ${world}`);
+    }
+}
+
+/** How long after a chat was opened the books are read, so that the chat itself comes up first; in milliseconds. */
+const AHEAD_AFTER = 1200;
+
+/** How long the page may be kept busy at one go while a book is read ahead, in milliseconds. */
+const READ_SLICE = 20;
+
+/** The same while a message waits for the book: longer slices, for the page has nothing better to do, but it still answers. */
+const HURRY_SLICE = 120;
+let hurry = false;
+
+/** Lets the page do what it has to. A timer is held back to once a second in a tab nobody looks at, so a waiting message does without. */
+const breathe = () => new Promise(resolve => {
+    if (!hurry || typeof MessageChannel !== 'function') return void setTimeout(resolve, 0);
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => { port1.close(); resolve(); };
+    port2.postMessage(0);
+});
+
+/** The same with a pause after every slice. Whoever needs the result before that finishes it (see finish). */
+async function finishSlowly(what, world, count, begin) {
+    const steps = stepsOf(what, world, count, begin), key = `${what} ${world}`;
+    while (reading.get(key) === steps) {
+        const until = performance.now() + (hurry ? HURRY_SLICE : READ_SLICE);
+        try {
+            while (performance.now() < until) if (steps.run.next().done) { reading.delete(key); return; }
+        } catch (error) {
+            reading.delete(key);
+            throw error;
+        }
+        await breathe();
+    }
+}
+
+/** The lorebooks that are on: the general ones, and those of the character and the chat. */
+function booksInUse() {
+    const c = ctx(), data = c.characters?.[c.characterId]?.data?.extensions ?? {};
+    const general = Array.isArray(worldInfo?.selected_world_info) ? worldInfo.selected_world_info : [];
+    return [...new Set([...general, data.world, c.chatMetadata?.world_info].filter(x => typeof x === 'string' && x))];
+}
+
+/** Whether the books are being read ahead right now, and whether another chat was opened meanwhile. */
+let readingAhead = null, readOn = false;
+
+/** Reads the MHA books before the first message needs them, so that the page does not stand still then. */
+function readAhead() {
+    if (readingAhead) { readOn = true; return readingAhead; }
+    return readingAhead = readBooks().finally(() => { readingAhead = null; if (readOn) { readOn = false; setTimeout(readAhead, 0); } });
+}
+
+/** How long a message waits for the books at most; what is not read by then is read at one go, as it always was. In milliseconds. */
+const WAIT_FOR_BOOKS = 60000;
+
+/** A message is on its way before the books have been read: the rest is read now, with the page alive. */
+async function booksReady() {
+    if (hurry) return;
+    let timer;
+    hurry = true;
+    try {
+        const late = new Promise(resolve => { timer = setTimeout(resolve, WAIT_FOR_BOOKS, true); });
+        // One reading may be of the books of the chat before: then once more.
+        for (let i = 0; i < 2; i++) if (await Promise.race([readAhead().then(() => false), late])) return;
+    } finally {
+        clearTimeout(timer);
+        hurry = false;
+    }
+}
+
+async function readBooks() {
+    const c = ctx(), cfg = settings();
+    if (typeof c.loadWorldInfo !== 'function' || !(cfg.enabled || cfg.routeWorld || cfg.routeCharacters)) return;
+    try {
+        for (const world of booksInUse()) {
+            // One that was looked at already is ready, or is none of ours.
+            if (bookInfo.has(world)) continue;
+            const book = await c.loadWorldInfo(world);
+            const entries = Object.values(book?.entries ?? {}).map(e => ({ ...e, world }));
+            if (!entries.some(e => e.extensions?.mha_story || e.extensions?.mha_router)) continue;
+            await finishSlowly('kind', world, entries.length, () => classifying(world, entries));
+            const kind = bookInfo.get(world)?.kind;
+            if (kind === 'story' && cfg.enabled) {
+                const story = entries.filter(isStoryEntry);
+                if (!indexCache.has(world)) await finishSlowly('story', world, story.length, () => indexingStory(world, story));
+            }
+            if (kind === 'world' && cfg.routeWorld && !situationCache.has(world)) await finishSlowly('notes', world, entries.length, () => indexingNotes(world, entries));
+            if (kind === 'world' && cfg.routeWorld) {
+                await breathe();
+                getPlaceIndex(world, entries);
+            }
+        }
+    } catch (error) {
+        // Nothing is lost: the first message reads what is missing.
+        console.warn(LOG, 'could not read the lorebooks ahead', error);
+    }
+}
+
 function getIndex(world, entries) {
     const cached = indexCache.get(world);
     if (cached && cached.count === entries.length) return cached.index;
+    return finish('story', world, entries.length, () => indexingStory(world, entries));
+}
+
+function* indexingStory(world, entries) {
     const started = performance.now();
     // The timetables of the events fought on several fronts are not scenes: they are read apart (see fronts.js).
     const isTimetable = e => e.extensions.mha_story.kind === 'timetable';
-    const index = buildIndex(entries.filter(e => !isTimetable(e)).map(e => ({ uid: e.uid, comment: e.comment, content: e.content, meta: e.extensions.mha_story })));
+    const index = yield* indexing(entries.filter(e => !isTimetable(e)).map(e => ({ uid: e.uid, comment: e.comment, content: e.content, meta: e.extensions.mha_story })));
     index.timetables = readTimetables(entries.filter(isTimetable).map(e => ({ uid: e.uid, meta: e.extensions.mha_story })));
     indexCache.set(world, { index, count: entries.length });
     console.log(LOG, `indexed "${world}": ${index.size} entries, ${index.eras.size} eras in ${Math.round(performance.now() - started)} ms`);
@@ -212,12 +365,16 @@ function getIndex(world, entries) {
 function getSituationIndex(world, entries) {
     const cached = situationCache.get(world);
     if (cached && cached.count === entries.length) return cached.index;
+    return finish('notes', world, entries.length, () => indexingNotes(world, entries));
+}
+
+function* indexingNotes(world, entries) {
     const rules = bookInfo.get(world).index;
     const started = performance.now();
     const notes = entries.filter(e => { const fact = rules.byUid.get(e.uid); return fact && fact.kind === 's' && fact.comment === e.comment; });
     // A note is found by its "match" wording when it has one (see matchTextOf); its size is that of the text sent.
     const docs = notes.map(e => ({ uid: e.uid, comment: e.comment, content: matchTextOf(e), meta: { id: `world-${e.uid}`, era: SITUATION_ERA, kind: 'scene', dossier: { chapter: 0, title: '', position: 0 } } }));
-    const index = buildIndex(docs);
+    const index = yield* indexing(docs);
     for (const e of notes) { const doc = index.docs.get(e.uid); if (doc) doc.chars = String(e.content ?? '').length; }
     situationCache.set(world, { index, count: entries.length });
     console.log(LOG, `indexed "${world}": ${docs.length} situation entries in ${Math.round(performance.now() - started)} ms`);
@@ -241,15 +398,22 @@ function classify(world, entries) {
     const loaded = `${!!shipped.characters}${!!shipped.world}`;
     const cached = bookInfo.get(world);
     if (cached && cached.count === entries.length && (cached.kind !== 'other' || cached.loaded === loaded)) return cached;
+    return finish('kind', world, entries.length, () => classifying(world, entries));
+}
+
+function* classifying(world, entries) {
+    const loaded = `${!!shipped.characters}${!!shipped.world}`;
     const info = { count: entries.length, kind: 'other', index: null, source: '', loaded };
     if (entries.some(isStoryEntry)) {
         info.kind = 'story';
     } else if (hasEmbeddedRules(entries, 'characters')) {
         // The entries are at hand here, so which dossiers repeat their person's page is read from the text itself.
         const facts = charactersFactsFromEntries(entries);
+        yield;
         facts.dossierKeepsPage = dossierPagesToKeep(entries);
+        yield;
         // And what each standalone page tells besides, sent beside the dossier that takes its place.
-        facts.dossierPageExtras = dossierPageExtras(entries);
+        facts.dossierPageExtras = yield* pageExtrasOf(entries);
         Object.assign(info, { kind: 'characters', source: 'rules on the entries', index: buildCharacterIndex(facts) });
     } else if (hasEmbeddedRules(entries, 'world')) {
         Object.assign(info, { kind: 'world', source: 'rules on the entries', index: buildWorldIndex(worldFactsFromEntries(entries)) });
@@ -262,7 +426,7 @@ function classify(world, entries) {
         // The long records are read once, so that single sections of them can be sent (see characters.js).
         try {
             const started = performance.now();
-            const records = addRecordInfo(info.index, entries);
+            const records = yield* readingRecords(info.index, entries);
             console.log(LOG, `read ${records.long.size} long records of "${world}" in ${Math.round(performance.now() - started)} ms`);
         } catch (error) {
             console.error(LOG, 'could not read the long records; no sections of them will be sent', error);
@@ -421,17 +585,19 @@ function decide(worlds) {
     const prefs = chatPrefs();
     // Who is of the other sex here, or goes by another name. The chat calls them by that name and the books do not, so
     // everything below reads it with the name of the books.
-    const people = bookInfo.get(worlds.characters[0])?.index ?? shipped.characters;
+    let people = bookInfo.get(worlds.characters[0])?.index ?? shipped.characters;
     const recast = whoIsRecast(people, prefs);
     const asCanon = recast.names ? m => (m ? { ...m, mes: recast.names(m.mes), ...(m.name ? { name: recast.names(m.name) } : {}) } : m) : null;
     let heard = null;
     const chat = () => (asCanon ? heard ??= wholeChat().map(asCanon) : wholeChat());
     const me = asCanon ? { name: recast.names(persona().name), text: recast.names(persona().text) } : persona();
     // The reply that ends a flashback is written in the present again: read the chat as it stood before it.
-    const read = asCanon ? currentMessages().map(asCanon) : currentMessages();
+    // A greeting that is a page of the bot's manual names half the world and says nothing of the scene.
+    const read = currentMessages().map(m => (isManual(m) ? { ...m, mes: '' } : asCanon ? asCanon(m) : m));
     const backNow = cfg.enabled && cfg.sceneMenu && !normalizeEra(prefs.eraOverride) ? afterFlashback(read) : null;
     const messages = backNow ?? read;
     const state = readState(messages, { readDepth: cfg.readDepth });
+    state.earlierCodes = earlierCodes(backNow ?? chat(), normalizeEra(prefs.eraOverride) ?? state.era);
     if (backNow) state.eraSource = 'return from flashback';
     let era = normalizeEra(prefs.eraOverride) ?? state.era;
     // The years long before the story are periods of their own. The bot hears of them when the moment calls for
@@ -462,13 +628,18 @@ function decide(worlds) {
     };
     // A scene tracker in the bot's replies, when the chat has one, says who else is physically there.
     // Whether they also get entries is a setting; who is physically there is read either way.
+    // A story about to begin with an episode the player has named: it is loaded for the first reply already.
+    if (cfg.enabled && cfg.sceneMenu && !state.scene) state.scene = startScene(indexCache.get(worlds.story[0])?.index, era, chat());
     const tracker = readTracker(backNow ?? chat());
     // What has come up in this story so far, for releasing a backstory that would otherwise give a secret away:
     // the messages of the whole chat, read only when a backstory is about to be held, and the player's facts.
-    const chatTexts = () => chat().map(m => String(m.mes ?? ''));
+    const chatTexts = () => chat().filter(m => !isManual(m)).map(m => String(m.mes ?? ''));
     const changes = cfg.storyChanges || cfg.playerCharacter || cfg.autoWhatIfs ? readChanges(chat()) : null;
     if (changes) changes.struck = prefs.struck;
     const routed = { ...state, era, changes, persona: me, setup: firstWords(chat()), askedBefore: prefs.asked, dossierRequests: dossierAsk, trackerPresent: cfg.trackerPresence ? tracker.present : [], trackerSeen: tracker.present, chatTexts, facts: prefs.facts ?? [] };
+    // "Kai" is the player's own character here and not Kai Chisaki.
+    if (people?.byName) people = withoutNames(people, playerIn(people, routed, cfg).shared);
+    const matched = withoutSharedNames(people, state);
     const rulesOf = world => bookInfo.get(world)?.index ?? null;
     // What-ifs: where this story has left canon for good, from the player's choices and from what the chat shows.
     const whatIfs = cfg.autoWhatIfs ? whatIfsNow(people, routed, prefs)
@@ -477,6 +648,10 @@ function decide(worlds) {
     const on = new Set(whatIfs.keys());
 
     const books = [];
+    // Where the events fought on several fronts stand, by the scenes the bot has named and the story's own clock.
+    const timetables = cfg.enabled ? indexCache.get(worlds.story[0])?.index?.timetables : null;
+    const trail = timetables?.has(era) ? sceneTrail(chat()) : null;
+    const behind = trail && cfg.sceneMenu ? leftBehind(timetables, trail, era, cfg, on) : null;
     if (cfg.enabled) {
         const seenIds = new Set();
         for (const world of worlds.story) {
@@ -486,7 +661,7 @@ function decide(worlds) {
             // that setting is on) and the menu can tell when the era is ending.
             const progress = cfg.sceneMenu ? readProgress(chat(), era) : null;
             const companyFor = kin => sideCompany(people, state.userText, kin, cfg.playerCharacter ? whoIsPlayed(people, changes?.players, me, routed.setup) : null);
-            const result = select(storyView(cached.index, on), state, cfg, { ...prefs, active: [...on], progress, companyFor });
+            const result = select(storyView(cached.index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind });
             if (result.menu?.text) result.menu.text = recast.say(result.menu.text);
             if (memory && cached.index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
                 const { uid, id, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;
@@ -526,7 +701,7 @@ function decide(worlds) {
             const result = selectWorld(worldView(rules, on), routed, cfg, { presentPeople: cast?.presentPeople ?? [], places: placeCache.get(world)?.index });
             const situations = situationCache.get(world)?.index;
             if (result.active && situations && cfg.maxSituations > 0) {
-                const matching = rankScenes(situations, SITUATION_ERA, state, { ...cfg, neighbourEras: false })
+                const matching = rankScenes(situations, SITUATION_ERA, matched, { ...cfg, neighbourEras: false })
                     .filter(x => x.passes && x.combined >= SITUATION_MIN_SCORE && allowed(rules.byUid.get(x.doc.uid).whatIf, on) && ((rules.byUid.get(x.doc.uid).def >> BigInt(eraIdx)) & 1n) === 1n);
                 // The chapter guard covers moment notes too: a note that belongs to a chapter the story has not
                 // reached stays out, as a story scene would. Notes with no known chapter are not affected.
@@ -547,8 +722,7 @@ function decide(worlds) {
     // on a front is read from the Cast line (and a scene tracker) only: someone the reply merely mentions, a far-off
     // blast of Dabi's fire for one, is not with the player.
     const present = (tracker.used ? cast?.physical : cast?.around) ?? [];
-    const timetables = cfg.enabled && cfg.otherFronts ? indexCache.get(worlds.story[0])?.index?.timetables : null;
-    const fronts = timetables?.size ? frontsNow(timetables, sceneTrail(chat()), era, new Set(cast?.physical ?? []), cfg, on) : null;
+    const fronts = trail && cfg.otherFronts ? frontsNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null;
     if (fronts?.text) fronts.text = recast.say(fronts.text);
     // The note on who is of the other sex goes into detail for people who are in the scene or spoken of.
     const about = new Set(cast?.around ?? []), lately = `${state.userText ?? ''}\n${state.botText ?? ''}`;
@@ -585,7 +759,7 @@ function decide(worlds) {
 }
 
 /** What the player opened the chat with. */
-const firstWords = messages => messages.filter(m => m?.is_user).slice(0, 2).map(m => String(m.mes ?? '').slice(0, 6000)).join('\n');
+const firstWords = messages => messages.filter(m => m?.is_user).slice(0, OPENING.messages).map(m => String(m.mes ?? '').slice(0, OPENING.chars)).join('\n');
 
 /**
  * Who is of the other sex in this chat, or goes by another name (see recast.js).
@@ -617,6 +791,17 @@ function persona() {
     return { name: String(c.name1 ?? ''), text: p && Number(p.persona_description_position) !== 9 ? String(p.persona_description ?? '') : '' };
 }
 
+/** Notes with every chosen state what it says of the clothes, for the pictures on the cards. */
+function dress(decision) {
+    for (const { world, result } of decision.characters ?? []) {
+        for (const pick of result.picks ?? []) {
+            const page = /^state /.test(pick.reason ?? '') ? pageText.get(world)?.get(pick.uid) : null;
+            if (page) pick.wears = wornIn(applyEdits(page.text, page.edits, decision.on));
+        }
+    }
+    return decision;
+}
+
 /** Recomputes the status panel from what is already loaded, without touching SillyTavern's lorebook loading. */
 function preview() {
     // Another chat has been opened since: it can have other books, so it needs a real rescan too.
@@ -627,7 +812,7 @@ function preview() {
     const cfg = settings();
     if (cfg.enabled && worlds.story.some(w => !indexCache.has(w))) return false;
     if (cfg.routeWorld && worlds.world.some(w => !situationCache.has(w))) return false;
-    lastDecision = decide(worlds);
+    lastDecision = dress(decide(worlds));
     lastDecision.later = countLater(lastDecision, cfg);
     markElsewhere(lastDecision, cfg);
     applyMenu(lastDecision);
@@ -682,9 +867,48 @@ function takeOut(allLists, worlds, cfg) {
 /** Name of the scene menu among SillyTavern's extension prompts. */
 const MENU_KEY = 'mha_story_router_menu';
 
+/** Name of the diary's recap among SillyTavern's extension prompts. */
+const RECAP_KEY = 'mha_story_router_diary';
+
+/** The diary of this chat, read anew once a message has come, gone or changed. */
+let diaryRead = { mark: '', diary: null };
+function diaryNow() {
+    // The texts themselves are compared: an edit may leave a message just as long as it was.
+    const chat = ctx().chat ?? [], id = ctx().chatId, had = diaryRead.of ?? [], same = !!diaryRead.diary && diaryRead.id === id && had.length === chat.length && chat.every((m, i) => had[i].mes === m?.mes && had[i].hidden === !!m?.is_system);
+    if (!same) diaryRead = { id, of: chat.map(m => ({ mes: m?.mes, hidden: !!m?.is_system })), diary: readDiary(chat) };
+    return diaryRead.diary;
+}
+
+/** The moments with a star. */
+let starsRead = { diary: null, mark: '', stars: new Set() };
+function starsNow() {
+    const diary = diaryNow(), own = chatPrefs().diary.stars, mark = own.join();
+    if (starsRead.diary !== diary || starsRead.mark !== mark) starsRead = { diary, mark, stars: starred(diary.moments, own) };
+    return starsRead.stars;
+}
+
+/** The recap the bot gets: the player's own wording, or one made from the diary in the length they chose. */
+function recapNow(own = chatPrefs().diary) {
+    if (!own.recap) return '';
+    const part = recapPart(diaryNow().moments), how = { size: own.recap, upTo: own.upTo, name: notebook.periodName, stars: starsNow() };
+    return own.text.trim() ? ownRecap(own.text, part, how) : recapText(part, how);
+}
+
+/** Hands the recap to SillyTavern, right after the main prompt: it is old news and should not weigh like the last message. */
+function applyRecap(on) {
+    try {
+        const c = ctx(), text = on ? recapNote(recapNow()) : '';
+        if (text && typeof c.setExtensionPrompt === 'function') c.setExtensionPrompt(RECAP_KEY, text, 0, 0, false, 0);
+        else if (c.extensionPrompts && RECAP_KEY in c.extensionPrompts) delete c.extensionPrompts[RECAP_KEY];
+    } catch (error) {
+        console.error(LOG, 'could not hand over the story so far', error);
+    }
+}
+
 /** Hands the scene menu to SillyTavern as a note inside the chat history, or removes it when there is none. */
 function applyMenu(decision) {
     const cfg = settings();
+    applyRecap(cfg.enabled && !!decision && !decision.otherWorld);
     const menu = cfg.enabled && cfg.sceneMenu ? decision?.books?.[0]?.result?.menu : null;
     // The state menu rides in the same note: one list of scenes, one list of the states people can move to.
     const states = cfg.routeCharacters && cfg.stateMenu ? decision?.characters?.[0]?.result?.stateMenuText : '';
@@ -754,7 +978,8 @@ function onEntriesLoaded(lists) {
     for (const world of [...worlds.world, ...worlds.characters]) {
         datedText.set(world, new Map(byWorld.get(world).filter(e => e.extensions?.mha_router?.dated === true).map(e => [e.uid, String(e.content ?? '')])));
     }
-    const decision = decide(worlds);
+    for (const world of worlds.characters) pageText.set(world, new Map(byWorld.get(world).map(e => [e.uid, { text: String(e.content ?? ''), edits: e.extensions?.mha_router?.edits }])));
+    const decision = dress(decide(worlds));
     if (decision.otherWorld) {
         lastDecision = { ...decision, removed: takeOut(allLists, worlds, cfg), later: countLater(decision, cfg) };
         applyMenu(lastDecision);
@@ -811,7 +1036,11 @@ function onEntriesLoaded(lists) {
     const who = JSON.stringify(decision.swaps.map(s => [s.id, s.to, s.rename]));
     if (turned.who !== who || turned.table !== table) turned = { who, table, pages: new Map() };
     const asHere = (e, text, edited = false) => {
-        const out = edited ? text : applyEdits(text, (e.extensions?.mha_story || e.extensions?.mha_router)?.edits, decision.on);
+        const meta = e.extensions?.mha_router;
+        let out = edited ? text : applyEdits(text, (e.extensions?.mha_story || meta)?.edits, decision.on);
+        // In a story where somebody is dead or missing, the pages about everybody else do not have them at work any more. A page
+        // written for that story, or made ready for it by hand, already says it right.
+        if (!edited && meta && ![].concat(meta.if ?? []).some(id => BRANCHES[id]) && !(meta.edits ?? []).some(d => Object.keys(d.p ?? {}).some(k => BRANCHES[k] && decision.on.has(k)))) out = withoutGone(out, { label: String(e.comment ?? ''), eras: meta.code_eras ?? meta.eras, state: meta.kind === 'state' }, decision.on);
         if (!table) return out;
         const kind = isStoryEntry(e) ? 'story' : e.extensions?.mha_router?.book === 'world' ? 'world' : 'characters';
         const label = String(e.comment ?? '').split(/\s+[—–]\s+/)[0];
@@ -908,6 +1137,7 @@ function onEntriesLoaded(lists) {
                     e.content = asHere(e, e.content);
                 }
                 switchOn(e, cfg.pastBudget !== false);
+
                 // A Quirk page of a later period, for someone who has those powers already in this story.
                 if (pick.ahead) {
                     e.content = undatedQuirkPage(e.content);
@@ -1029,7 +1259,7 @@ const PANEL_HTML = `
 <div id="mha_router_panel" class="mha-router">
   <div class="inline-drawer">
     <div class="inline-drawer-toggle inline-drawer-header">
-      <b>MHA - Helper Bot Extension <small class="mha-router-dim" title="The version this tab is running. After an update, refresh the page to load the new one.">${VERSION}</small></b>
+      <b>MHA - Helper Bot Extension <small class="mha-router-dim">(MHA Story Router)</small> <small class="mha-router-dim" title="The version this tab is running. After an update, refresh the page to load the new one.">${VERSION}</small></b>
       <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
     </div>
     <div class="inline-drawer-content">
@@ -1095,7 +1325,7 @@ const PANEL_HTML = `
         <span>Move the other fronts of a battle on and tell the bot where they stand</span>
       </label>
       <div class="mha-router-grid">
-        <label for="mha_router_fronts_every" title="The event moves to its next step when the bot names a scene of that step. In a battle it also moves one step on by itself after this many replies in a row in which it did not, so the other fronts go on while the player stays in one place or leaves the book's scenes. 0 moves it only by the scenes named.">Battle moves on by itself every (replies)</label>
+        <label for="mha_router_fronts_every" title="The event moves to its next step when the bot names a scene of that step. In a battle it also moves one step on by itself after this many replies in a row in which it did not, so the other fronts go on while the player stays in one place or leaves the book's scenes. When time passes in the story (its clock jumps, or you write &quot;3 hours later&quot;), the battle goes on by that much, whatever is set here. 0: no steps by itself.">Battle moves on by itself every (replies)</label>
         <input id="mha_router_fronts_every" class="text_pole" type="number" min="0" max="20" step="1">
         <label for="mha_router_fronts_ahead" title="A battle that moves on by itself goes at most this many steps past the furthest step whose scenes the bot has named, then waits for the story, so a long talk in the middle of a battle cannot run it to its end. Naming a later scene still brings every front up to it. 0: it never moves by itself.">Goes on by itself at most (steps past the last scene named)</label>
         <input id="mha_router_fronts_ahead" class="text_pole" type="number" min="0" max="20" step="1">
@@ -1215,6 +1445,8 @@ const PANEL_HTML = `
         <input id="mha_router_world_rules" class="text_pole" type="number" min="0" max="6" step="1">
         <label for="mha_router_world_theory">Quirk theory cards per turn (0 = off)</label>
         <input id="mha_router_world_theory" class="text_pole" type="number" min="0" max="6" step="1">
+        <label for="mha_router_world_everyday">Everyday life pages per turn: homes, work, shops, clinics (0 = off)</label>
+        <input id="mha_router_world_everyday" class="text_pole" type="number" min="0" max="6" step="1">
       </div>
       <label class="checkbox_label" for="mha_router_own_org" title="The HUD's Affiliation line names your organisation in full on every reply, while the story mostly says &quot;the Front&quot; or &quot;the League&quot;. With this on, that organisation's page for the current period is loaded every turn, on top of the limit on named entries (about 300 to 500 tokens). Only organisation pages count, not schools or agencies.">
         <input id="mha_router_own_org" type="checkbox">
@@ -1312,6 +1544,7 @@ function renderChatControls() {
     renderSwaps(prefs);
     renderWhatIfs(prefs);
     notebook.refresh();
+    showBar();
 }
 
 /** A line of a list in "This chat", with a button at its end. */
@@ -1456,8 +1689,10 @@ function earlierLine(e) {
 }
 
 function frontsHead(f) {
+    if (f.over) return `Other fronts: ${f.title}: over by the story's clock. Nothing is sent.`;
+    const clock = f.passed ? `, moved on by the story's clock (${spanOf(f.passed)})` : '';
     const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself${f.held ? ', as far as it goes until the bot names a later scene' : ''}` : '';
-    return `Other fronts: ${f.title}, step ${f.step + 1} of ${f.steps}${by}: ${f.label}`;
+    return `Other fronts: ${f.title}, step ${f.step + 1} of ${f.steps}${clock}${by}: ${f.label}`;
 }
 
 /** Said in the panel and by /mha-story in a chat that shows no sign of this world. */
@@ -1478,6 +1713,7 @@ function otherWorldLines(d) {
 function renderStatus() {
     showNotebookButton();
     notebook.refresh();
+    showBar();
     const box = $('#mha_router_status');
     if (!box.length) return;
     const d = lastDecision;
@@ -1549,7 +1785,7 @@ function renderStatus() {
         lines.push(`<div class="mha-router-pick"><b>${escapeHtml(frontsHead(f))}</b></div>`);
         if (f.here.length) lines.push(`<div class="mha-router-dim">${escapeHtml(`Left out, the player is there: ${f.here.join('; ')}`)}</div>`);
         if (f.text && d.menuShown) lines.push(`<details><summary>Sent to the bot (${f.shown.length} ${f.shown.length === 1 ? 'front' : 'fronts'})</summary><div class="mha-router-menu">${escapeHtml(f.text)}</div></details>`);
-        else if (!f.text) lines.push('<div class="mha-router-dim">Every front with a line at this step is one the player is on: nothing to send.</div>');
+        else if (!f.text && !f.over) lines.push('<div class="mha-router-dim">Every front with a line at this step is one the player is on: nothing to send.</div>');
     }
     if (d.duplicateBooks) lines.push('<div class="mha-router-warn">Two copies of the same MHA lorebook are active (for example an original and its slim copy). Only the first is used; switch the other off.</div>');
 
@@ -1662,12 +1898,645 @@ function nothingToShow() {
 function isMhaChat() {
     const d = lastDecision;
     if (d && !d.stale) return !d.otherWorld && !!(d.worlds.story.length + d.worlds.characters.length + d.worlds.world.length);
-    if (!ctx().chat?.length) return false;
+    return !!ctx().chat?.length && saysMha();
+}
+/** Whether the card or the latest messages speak of this world by name. */
+function saysMha() {
     const says = /My Hero Academia|\bMHA[-_](?:\d\d|FILM|VIG|CURRENT)/i;
     return says.test(cardText() ?? '') || (ctx().chat ?? []).slice(-10).some(m => says.test(String(m?.mes ?? '')));
 }
 
+/** The pictures on the cards (pictures.js), sorted anew when the folder or the book has changed. */
+const folder = createPictureFolder({ headers: () => ctx().getRequestHeaders() });
+let sorted = { files: null, people: null };
+function picturesNow() {
+    const files = folder.files(), people = peopleBook();
+    if (sorted.files !== files || sorted.people !== people) sorted = { files, people, ...sortPictures(files ?? [], name => ({ id: idOf(people, name) })) };
+    return sorted;
+}
+/** Who is of the other sex in the open chat. In a chat just opened it is worked out from the chat itself, once, until the books are looked at. */
+let swapsFound = { mark: '', people: null, swaps: [], at: -1000 };
+function swapsHere() {
+    if (lastDecision && !lastDecision.stale) return lastDecision.swaps ?? [];
+    // One drawing asks for every name on the page.
+    if (performance.now() - swapsFound.at < 100) return swapsFound.swaps;
+    const people = peopleBook(), prefs = chatPrefs(), mark = JSON.stringify([ctx().chatId, ctx().chat?.length, swapLines(prefs), prefs.swapsOff, prefs.facts, ctx().name1]);
+    if (swapsFound.mark !== mark || swapsFound.people !== people) swapsFound = { mark, people, swaps: isMhaChat() ? whoIsRecast(people, prefs).swaps : [] };
+    swapsFound.at = performance.now();
+    return swapsFound.swaps;
+}
+/** The what-ifs of the open chat, as far as they are known. */
+const switchedOn = () => (lastDecision && !lastDecision.stale ? lastDecision.on : undefined);
+const isSwapped = label => { const id = idOf(peopleBook(), label); return !!id && swapsHere().some(s => s.id === id); };
+/** The name a picture of somebody goes by: told as the other sex, they need pictures of their own. */
+const pictureName = (label, shownName) => (!isSwapped(label) ? label : plainName(shownName) === plainName(label) ? `${label} (swapped)` : shownName);
+/** The bot's last reply without its notes, and the names to look for in it: theirs, and those of the others on the page. */
+function lastReply(label, shownName) {
+    const said = String((ctx().chat ?? []).findLast(m => m && !m.is_user && !m.is_system)?.mes ?? '').replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ').slice(-6000);
+    const calls = name => [name, ...String(name).split(' ').filter(w => w.length > 3)], names = [...new Set([label, shownName].flatMap(calls))];
+    const others = (lastDecision?.characters ?? []).flatMap(c => c.result?.people ?? []).map(p => p.label).filter(l => l !== label).flatMap(calls).filter(n => !names.includes(n));
+    return { said, names, others };
+}
+/** The scene of the story the bot says it is playing, as its pictures name it ("MHA-18.04.31"), or null in a scene of the player's own. */
+function sceneNow() {
+    const d = lastDecision, r = d?.books?.[0]?.result;
+    return r && !d.stale && r.choice?.status === 'chosen' && r.choice.code ? { era: r.era, code: r.choice.code } : null;
+}
+/** The picture for a card. */
+function pictureOf(label, shownName, title, wears) {
+    const all = picturesNow(), id = idOf(peopleBook(), label), d = lastDecision, name = plainName(pictureName(label, shownName));
+    const era = d?.books?.[0]?.result?.era ?? d?.state?.era ?? null;
+    const pics = isSwapped(label) ? all.others.get(name) : all.people.get(id) ?? all.others.get(name);
+    const look = pics?.some(p => p.look) ? lookNow({ wears, has: pics.map(p => p.look).filter(Boolean), location: era === 'MHA-22' ? '' : d?.state?.location, ...lastReply(label, shownName) }) : null;
+    const pic = choosePicture(pics, { era, code: stateCode(title), scene: sceneNow()?.code, look });
+    return pic ? { ...pic, url: folder.urlOf(pic.file), again: () => folder.again(pic.file) } : null;
+}
+/** The picture of the place the scene is in (places.js), sorted anew when the folder or the book has changed. */
+const placeFolder = createPictureFolder({ headers: () => ctx().getRequestHeaders(), folder: PLACE_FOLDER, most: 1280 });
+let placed = { files: null, index: null };
+const worldNow = () => { const world = lastDecision?.worlds?.world?.[0]; return { index: bookInfo.get(world)?.index, wording: placeCache.get(world)?.index }; };
+function placesNow() {
+    const files = placeFolder.files(), { index } = worldNow();
+    if (placed.files !== files || placed.index !== index) placed = { files, index, ...sortPlaces(files ?? [], index) };
+    return placed;
+}
+let spotted = { key: '', pic: null };
+function placeNow() {
+    const d = lastDecision, location = d?.state?.location;
+    if (!location || d.stale || settings().placePictures === false || !placeFolder.files()?.length) return null;
+    const now = placesNow(), { index, wording } = worldNow(), era = d.books?.[0]?.result?.era ?? d.state.era ?? null, key = [era, location, ...(d.on ?? [])].join('|');
+    if (spotted.key !== key || spotted.now !== now || spotted.wording !== wording) spotted = { key, now, wording, pic: choosePlace(now.places, { location, era, index: index && worldView(index, d.on), wording }) };
+    return spotted.pic ? { label: spotted.pic.label, url: placeFolder.urlOf(spotted.pic.file), again: () => placeFolder.again(spotted.pic.file) } : null;
+}
+/** The picture of the episode the story is in (episodes.js), while the bot names the scene it plays. */
+const episodeFolder = createPictureFolder({ headers: () => ctx().getRequestHeaders(), folder: EPISODE_FOLDER, most: 1280 });
+let aired = { files: null, episodes: null, strangers: [] };
+function episodesNow() {
+    const files = episodeFolder.files();
+    if (aired.files !== files) aired = { files, ...sortEpisodes(files ?? []) };
+    return aired;
+}
+function episodeNow() {
+    const d = lastDecision, book = d?.books?.[0], r = book?.result;
+    if (!r || d.stale || r.choice?.status !== 'chosen' || settings().episodePictures === false || !episodeFolder.files()?.length) return null;
+    const pic = chooseEpisode(episodesNow().episodes, r.era, r.choice.code);
+    if (!pic) return null;
+    const period = indexCache.get(book.world)?.index?.eras.get(r.era), about = period?.chapterNames?.get(pic.chapter);
+    // Whoever is told as the other sex here would stand in the picture as canon has them.
+    if (about && (d.swaps ?? []).some(s => s.to !== s.sex && plainName(s.label).split(' ').some(word => word.length > 2 && about.has(word)))) return null;
+    return { label: period?.byCode.get(r.choice.code)?.chapterTitle || r.choice.title, url: episodeFolder.urlOf(pic.file), again: () => episodeFolder.again(pic.file) };
+}
+const PICTURE_FAULT = 'SillyTavern did not take the picture.';
+/** The file name for a new picture of somebody in a look: that of the one it replaces now, or with a period where an undated one would not be shown. */
+function lookName(name, look) {
+    const all = picturesNow(), pics = all.people.get(idOf(peopleBook(), name)) ?? all.others.get(plainName(name)) ?? [], d = lastDecision, title = `${name} - ${LOOK_TITLES[look]}`;
+    const era = d?.books?.[0]?.result?.era ?? d?.state?.era ?? null, now = choosePicture(pics, { era, look });
+    if (now?.look === look) return fileNameFor(title, now.mark);
+    const fresh = { file: 'new', name, look, era: null, until: null, code: null, mark: null };
+    return fileNameFor(title, choosePicture([...pics, fresh], { era, look })?.file === 'new' ? null : era);
+}
+/** Several files at once: the file names say what they show. */
+async function addPictures(into, files) {
+    let done = 0;
+    const wrong = [];
+    for (const file of files) {
+        const read = readFileName(file.name);
+        try {
+            if (!read) throw new Error('no picture');
+            await into.save(fileNameFor(read.name, read.mark), file);
+            done++;
+        } catch (error) { console.warn('[MHA - Helper Bot Extension]', file.name, error); wrong.push(file.name); }
+    }
+    await readFolder(into);
+    return { done, wrong };
+}
+const readFolder = which => which.read().catch(error => { console.warn('[MHA - Helper Bot Extension]', 'the picture folder could not be read', error); });
+const pictures = {
+    folder: FOLDER,
+    of: pictureOf,
+    count: () => (folder.files() ? folder.files().filter(readFileName).length : null),
+    strangers: () => (peopleBook()?.byName ? picturesNow().strangers.filter(f => !/\(swapped\)|^License - /.test(f)) : []),
+    nameFor: pictureName,
+    stateCode,
+    sceneMark: () => { const s = sceneNow(); return s ? `${s.era}.${s.code}` : null; },
+    looks: LOOK_TITLES,
+    load: () => readFolder(folder),
+    add: files => addPictures(folder, files),
+    /** One picture for one person: `mark` is a period, a state or nothing (always). */
+    async set(name, mark, file) {
+        try { await folder.save(LOOK_TITLES[mark] ? lookName(name, mark) : fileNameFor(name, mark), file); } catch (error) { console.warn('[MHA - Helper Bot Extension]', error); return PICTURE_FAULT; }
+        await pictures.load();
+        return '';
+    },
+    async remove(file) {
+        try { await folder.remove(file); } catch (error) { console.warn('[MHA - Helper Bot Extension]', error); return 'SillyTavern did not remove the picture.'; }
+        await pictures.load();
+        return '';
+    },
+};
+
+const places = {
+    folder: PLACE_FOLDER,
+    now: placeNow,
+    count: () => (placeFolder.files() ? placeFolder.files().filter(readFileName).length : null),
+    strangers: () => (worldNow().index ? placesNow().own : []),
+    load: () => readFolder(placeFolder),
+    add: files => addPictures(placeFolder, files),
+    on: () => settings().placePictures !== false,
+    setOn: on => { settings().placePictures = on; ctx().saveSettingsDebounced(); notebook.refresh(); },
+};
+
+const episodes = {
+    folder: EPISODE_FOLDER,
+    now: episodeNow,
+    count: () => (episodeFolder.files() ? episodeFolder.files().length - episodesNow().strangers.length : null),
+    strangers: () => (episodeFolder.files() ? episodesNow().strangers : []),
+    load: () => readFolder(episodeFolder),
+    add: files => addPictures(episodeFolder, files),
+    on: () => settings().episodePictures !== false,
+    setOn: on => { settings().episodePictures = on; ctx().saveSettingsDebounced(); notebook.refresh(); },
+};
+
+/** The picture pack (pack.js): one ZIP with the pictures of people, places and episodes. */
+const pack = {
+    async add(file, step) {
+        let result = null, fault = '';
+        try { result = await addPack(file, { [FOLDER]: folder, [PLACE_FOLDER]: placeFolder, [EPISODE_FOLDER]: episodeFolder }, step); } catch (error) {
+            console.warn('[MHA - Helper Bot Extension]', error);
+            fault = Object.values(PACK_FAULTS).includes(error?.message) ? error.message : 'The pack could not be read. Try it again, or unpack it by hand as the README says.';
+        }
+        await Promise.all([folder, placeFolder, episodeFolder].map(readFolder));
+        return { ...result, fault };
+    },
+};
+
+/** What the diary shows of a chapter: the episode it played, or else the place it was in. */
+const chapterPictures = new WeakMap();
+function chapterPicture(chapter) {
+    const cfg = settings(), files = [episodeFolder.files()?.length, placeFolder.files()?.length, cfg.episodePictures, cfg.placePictures, swapsHere().map(s => s.id).join(), [...(switchedOn() ?? [])].join(), !!worldNow().index].join('|'), known = chapterPictures.get(chapter);
+    if (known?.files === files) return known.pic;
+    let pic = null;
+    if (settings().episodePictures !== false && episodeFolder.files()?.length && !swapsHere().length) {
+        const hit = chapter.moments.map(m => m.code && chooseEpisode(episodesNow().episodes, chapter.era, m.code)).find(Boolean);
+        if (hit) pic = { url: episodeFolder.urlOf(hit.file), again: () => episodeFolder.again(hit.file) };
+    }
+    if (!pic && settings().placePictures !== false && placeFolder.files()?.length) {
+        const { index, wording } = worldNow(), hit = choosePlace(placesNow().places, { location: chapter.moments.at(-1).location || chapter.place, era: chapter.era, index: index && worldView(index, switchedOn()), wording });
+        if (hit) pic = { url: placeFolder.urlOf(hit.file), again: () => placeFolder.again(hit.file) };
+    }
+    chapterPictures.set(chapter, { files, pic });
+    return pic;
+}
+
+/** Whether something else keeps a summary of this chat that comes along by itself: Summaryception, or SillyTavern's own Summarize. */
+const summarized = () => !!ctx().chatMetadata?.summaryception?.layers?.some(l => (Array.isArray(l) ? l.length : l)) || !!ctx().extensionPrompts?.['1_memory']?.value;
+
+const isBusy = () => !!document.body.dataset.generating || document.getElementById('mes_stop')?.checkVisibility?.() === true;
+
+/** Starts a chat that goes on where this one stands (slimChat in diary.js). The old one is left as it is. */
+async function continueStory({ keep, recap }) {
+    const c = ctx(), no = text => ({ ok: false, text });
+    if (c.groupId) return no('A group chat cannot be continued this way.');
+    if (c.characterId === undefined || !(c.chat ?? []).length) return no('No chat is open.');
+    if (isBusy()) return no('The bot is still writing. Try again when it has finished.');
+    if (c.chat.length <= keep) return no('This chat is shorter than what you want to keep whole.');
+    const old = c.getCurrentChatId?.() ?? c.chatId, long = c.chat.length;
+    // The player may have gone elsewhere in the meantime, and SillyTavern would open the new chat under whoever is selected then.
+    // An edit leaves the number of messages as it is, and a fact or another choice for this chat all of the messages.
+    const words = () => ctx().chat.map(m => m?.mes ?? '').join('\u0001') + JSON.stringify(ctx().chatMetadata?.[MODULE] ?? null);
+    let copied = null;
+    const moved = () => { const n = ctx(); return (copied !== null && words() !== copied) || n.characterId !== c.characterId || n.groupId || (n.getCurrentChatId?.() ?? n.chatId) !== old || n.chat.length !== long || isBusy(); };
+    try {
+        await c.saveChat();
+        if (moved()) return no('Stopped, because the chat has changed in the meantime. Nothing was saved.');
+        const card = c.characters[c.characterId], prefs = chatPrefs(), part = prefs.diary.part + 1;
+        copied = words();
+        const messages = slimChat(c.chat, keep), metadata = structuredClone(c.chatMetadata ?? {});
+        // Its own mark, or SillyTavern would take the two chats for one; and the way back that a branch has.
+        metadata.integrity = c.uuidv4?.() ?? globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+        metadata.main_chat = old;
+        delete metadata.lastInContextMessageId;
+        metadata[MODULE] = { ...prefs, opener: [], diary: { ...prefs.diary, recap, part } };
+        const stamp = c.humanizedDateTime?.() ?? new Date().toISOString().replace(/[:.]/g, '-');
+        const file = `${String(c.name2 ?? card.name).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()} - Part ${part} - ${stamp}`;
+        const response = await fetch('/api/chats/save', {
+            method: 'POST', cache: 'no-cache', headers: c.getRequestHeaders(),
+            body: JSON.stringify({ ch_name: card.name, file_name: file, avatar_url: card.avatar, force: false, new_chat: true, chat: [{ user_name: c.name1, character_name: c.name2, create_date: stamp, chat_metadata: metadata }, ...messages] }),
+        });
+        if (!response.ok) throw new Error(`the server answered ${response.status}`);
+        if (moved()) return no(`The new chat is saved as "${file}". It was not opened, because you went on in the meantime. You find it under "Manage chat files".`);
+        await c.openCharacterChat(file);
+        if ((ctx().getCurrentChatId?.() ?? ctx().chatId) !== file || ctx().chat.length !== messages.length) return no(`The new chat was saved as "${file}", but it did not open. You find it under "Manage chat files".`);
+        return { ok: true, text: `This is part ${part}. The old chat is untouched, under "Manage chat files" as "${old}".` };
+    } catch (error) {
+        console.error(LOG, 'the story could not be continued in a new chat', error);
+        return no('That did not work, and the old chat is as it was. The browser console (F12) says why.');
+    }
+}
+
+/** The person of the books behind a name in the diary, a name given by the gender swap included. */
+let metKnown = { people: null, swaps: '', names: new Map() };
+function metAs(name) {
+    const people = peopleBook();
+    if (!people?.byName) return null;
+    const swaps = swapsHere(), mark = JSON.stringify(swaps.map(s => [s.id, s.rename]));
+    if (metKnown.people !== people || metKnown.swaps !== mark) metKnown = { people, swaps: mark, names: new Map() };
+    if (!metKnown.names.has(name)) {
+        // "Shoko" and "Shoko Todoroki" are both Shoto Todoroki under his new name.
+        const plain = plainName(name), swap = swaps.find(s => s.rename?.length && (s.rename.some(([, to]) => plainName(to) === plain) || [s.label, ...s.names].some(n => { const now = plainName(renameIn(n, s.rename)); return now === plain && now !== plainName(n); })));
+        const person = swap ?? personOf(people, name);
+        metKnown.names.set(name, person ? { id: person.id, label: person.label } : null);
+    }
+    return metKnown.names.get(name);
+}
+/** Whether a name in the diary is the player's own. */
+function isMe(name) {
+    const words = plainName(name).split(' ').filter(Boolean), mine = [persona().name, lastDecision?.stale ? '' : lastDecision?.player?.name, chatPrefs().license.name].map(x => plainName(x).split(' ').filter(Boolean)).filter(x => x.length);
+    if (!words.length || /^(?:you|user|me|player)$/.test(words.join(' '))) return true;
+    // "Kai" is the player's Kai; "Kai Chisaki" is not.
+    return mine.some(m => words.every(w => m.includes(w)) || (m.every(w => words.includes(w)) && !personOf(peopleBook(), name)));
+}
+
+/** Hands the browser a file to save. */
+function saveFile(blob, name) {
+    const url = URL.createObjectURL(blob), a = Object.assign(document.createElement('a'), { href: url, download: name.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+/** Loads a picture of ours, with a second try when the first request is lost; null when there is none to be had. */
+async function loadImage(pic) {
+    for (let url = pic?.url; url; url = pic.again?.()) {
+        const image = new Image();
+        image.src = url;
+        try { await image.decode(); return image; } catch { /* the second try, or none */ }
+    }
+    return null;
+}
+
+/** The whole diary as one HTML file with its pictures inside. `step` is told how far it is. */
+async function storyFile({ whole = true, pictures: withPictures = true, step = () => {} } = {}) {
+    const { moments, chapters } = diaryNow(), stars = starsNow(), struck = new Set(chatPrefs().struck), shown = new Set();
+    if (!moments.length) return 'There is nothing in the diary yet.';
+    const wanted = new Map(), note = (pic, most) => { if (!withPictures || !pic) return null; if (!wanted.has(pic.url)) wanted.set(pic.url, { pic, most }); return pic.url; };
+    const periods = [];
+    for (const c of chapters) {
+        const at = c.moments.at(-1), all = [];
+        shown.clear();
+        for (const name of c.people) {
+            const p = metAs(name), id = p?.id ?? name;
+            if (isMe(name) || (p && isMe(p.label)) || shown.has(id)) continue;
+            shown.add(id);
+            all.push({ label: name, pic: note(diary.face(name, at), 160) });
+        }
+        const chapter = { place: c.place, region: c.region, times: c.times, pic: note(chapterPicture(c), 900), people: all, moments: c.moments, turns: turnsOf(c.moments, struck) };
+        if (periods.at(-1)?.era === c.era) periods.at(-1).chapters.push(chapter); else periods.push({ era: c.era, name: notebook.periodName(c.era), chapters: [chapter] });
+    }
+    for (const p of periods) p.glance = glanceOf(p.chapters.flatMap(c => c.moments), { who: metAs, me: isMe, struck, stars });
+    const data = new Map(), list = [...wanted.values()], id = ctx().chatId;
+    let done = 0;
+    const work = async () => {
+        for (let x = list.shift(); x; x = list.shift()) {
+            const image = await loadImage(x.pic);
+            if (image) {
+                const s = Math.min(1, x.most / Math.max(image.naturalWidth, image.naturalHeight)), canvas = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(image.naturalWidth * s)), height: Math.max(1, Math.round(image.naturalHeight * s)) });
+                canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+                data.set(x.pic.url, canvas.toDataURL('image/jpeg', 0.82));
+            }
+            step(++done, wanted.size);
+        }
+    };
+    await Promise.all([1, 2, 3, 4].map(work));
+    const font = await fetch(new URL('./Bangers-Regular.ttf', import.meta.url)).then(r => (r.ok ? r.blob() : null)).then(b => b && new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ok(''); r.readAsDataURL(b); })).catch(() => '');
+    if (ctx().chatId !== id) return 'Another chat was opened meanwhile. Nothing was saved.';
+    const name = chatPrefs().license.name || start.playerName(), title = name ? `The story of ${name}` : 'My story';
+    const text = bookHtml({ title, about: `${periods.length === 1 ? periods[0].name : `${periods[0].name} to ${periods.at(-1).name}`} · ${moments.length.toLocaleString('en-US')} moments`, periods, stars, whole, pictures: data, font: font || '' });
+    saveFile(new Blob([text], { type: 'text/html' }), `${title}.html`);
+    const lost = wanted.size - data.size;
+    return `Saved as "${title}.html", ${(text.length / 1e6).toFixed(1)} MB. Your browser has put it into its folder for downloads.${lost ? ` ${lost} ${lost === 1 ? 'picture' : 'pictures'} could not be loaded.` : ''}`;
+}
+
+const diary = {
+    read: diaryNow,
+    chat: () => ctx().chatId,
+    sizes: Object.keys(RECAP_SIZES),
+    most: RECAP_MAX,
+    prefs: () => chatPrefs().diary,
+    /** The recap as it would go out in this length, or as it does. */
+    recap: size => recapNow(size === undefined ? undefined : { recap: size, text: '' }),
+    tokens: tokensOf,
+    /** Who somebody in the diary is, also under the name they have in this story; null for somebody the books do not know. */
+    who: metAs,
+    isMe,
+    struck: () => new Set(chatPrefs().struck),
+    stars: starsNow,
+    star(moment) {
+        // The page may be older than the diary: while a reply comes in, the chat is read anew.
+        const next = chatPrefs(), { moments } = diaryNow(), now = moments.find(m => m === moment) ?? moments.find(m => m.at === moment.at && starOf(m) === starOf(moment));
+        if (!now) return notebook.refresh();
+        next.diary.stars = toggleStar(moments, next.diary.stars, now);
+        saveChatPrefs(next);
+        notebook.refresh();
+    },
+    people: () => peopleMet(diaryNow().moments, metAs, isMe, new Set(chatPrefs().struck)),
+    turns: moments => turnsOf(moments, new Set(chatPrefs().struck)),
+    glance: moments => glanceOf(moments, { who: metAs, me: isMe, struck: new Set(chatPrefs().struck), stars: starsNow() }),
+    numbers: () => numbersOf(diaryNow().moments, { who: metAs, me: isMe, struck: new Set(chatPrefs().struck), stars: starsNow() }),
+    find: query => findMoments(diaryNow().moments, query, m => [notebook.periodName(m.era), ...m.cast.map(name => metAs(name)?.label)].filter(Boolean).join(' / ')),
+    book: storyFile,
+    set: change => changePrefs(next => { Object.assign(next.diary, change, 'text' in change ? { upTo: change.text ? recapPart(diaryNow().moments).length : 0 } : {}); }),
+    picture: chapter => chapterPicture(chapter),
+    /** The picture of somebody as they were then. */
+    face(name, moment) {
+        const all = picturesNow(), id = idOf(peopleBook(), name);
+        if (isSwapped(name)) return null;
+        const pics = all.people.get(id) ?? all.others.get(plainName(name)), pic = choosePicture(pics, { era: moment.era, scene: moment.code, look: lookOfPlace(moment.location) });
+        return pic ? { url: folder.urlOf(pic.file), again: () => folder.again(pic.file) } : null;
+    },
+    async goTo(at) {
+        notebook.close();
+        const find = () => document.querySelector(`#chat .mes[mesid="${at}"]`);
+        // An old message may not be drawn yet; SillyTavern's own command draws what is missing.
+        if (!find()) {
+            const wait = globalThis.toastr?.info?.('SillyTavern is drawing the older messages. That takes a few seconds in a long chat.', 'Diary', { timeOut: 0, extendedTimeOut: 0 });
+            await Promise.resolve(ctx().executeSlashCommandsWithOptions?.(`/chat-jump ${at}`)).catch(error => console.warn(LOG, 'could not go to the message', error));
+            if (wait) globalThis.toastr.clear(wait);
+        }
+        find()?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    },
+    /** What the form starts with: whoever hides old messages has them summed up up to there, so nothing after that is hidden. */
+    offer() {
+        const chat = ctx().chat ?? [], hidden = chat.findLastIndex(m => m?.is_system), own = summarized();
+        return { messages: chat.length, keep: own && hidden >= 0 ? Math.min(200, Math.max(10, chat.length - 1 - hidden)) : 20, summarized: own, group: !!ctx().groupId };
+    },
+    start: continueStory,
+};
+
+/** The newspaper (news.js). undefined: not loaded yet; null: the file is missing. */
+let newsFile, newsLoading = null;
+/** What the bot has noted about people, a line each, without what the player has struck out. */
+const notesNow = () => { const struck = new Set(chatPrefs().struck); return diaryNow().moments.flatMap(m => m.changed.filter(x => !struck.has(changeKey(x))).map(x => `${x.name}: ${x.text}`)); };
+const news = {
+    load: () => newsLoading ??= fetch(new URL('./news.json', import.meta.url)).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+        .then(x => { newsFile = x; }, error => { newsFile = null; newsLoading = null; console.error(LOG, 'could not load the newspaper', error); }),
+    data: () => newsFile,
+    prefs: () => chatPrefs().news,
+    set: change => changePrefs(next => { next.news = newsPrefs({ ...next.news, ...change }); }),
+    guess: state => guessYou({ affiliation: state?.affiliation, location: state?.location, persona: persona().text, name: start.playerName() }),
+    /** The periods this chat has been through. */
+    played: () => new Set((ctx().chat ?? []).filter(m => m && !m.is_user).map(m => /MHA_CURRENT\s+(MHA-\d\d)\b/.exec(String(m.mes ?? ''))?.[1]).filter(Boolean)),
+    /** The player's facts and what the bot has noted about people, a line each. */
+    said: () => [...chatPrefs().facts, ...notesNow()].join('\n'),
+    quote: article => intoMessage(asMessage(article)),
+};
+
+/** Puts a line into the message box, after what stands there. */
+function intoMessage(text) {
+    const box = document.getElementById('send_textarea');
+    if (!box) return;
+    box.value = [box.value.trim(), text].filter(Boolean).join('\n\n');
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    notebook.close();
+    box.focus();
+}
+
+/** SillyTavern's own module for personas, for the picture of the one in use. */
+let personas = null;
+import(new URL('../../../personas.js', import.meta.url).href).then(m => { personas = m; }, () => {});
+
+/** The hero license (license.js). */
+const license = {
+    states: LICENSES,
+    prefs: () => chatPrefs().license,
+    set(change) {
+        const next = chatPrefs();
+        next.license = licensePrefs({ ...next.license, ...change });
+        saveChatPrefs(next);
+        notebook.refresh();
+    },
+    guess() {
+        const d = lastDecision, here = d && !d.stale && !d.otherWorld ? d : null, chat = ctx().chat ?? [], hud = parseHud(String(chat.findLast(m => m && !m.is_user && parseHud(String(m.mes ?? '')))?.mes ?? ''))?.fields ?? {};
+        return guessLicense({
+            era: here?.books?.[0]?.result?.era ?? here?.state?.era ?? diaryNow().moments.at(-1)?.era ?? null, affiliation: hud.affiliation ?? here?.state?.affiliation ?? '', quirk: hud.quirk ?? '',
+            // What the player says about it counts more than any note, so it comes last.
+            persona: persona().text, name: chatPrefs().license.name || start.playerName(), player: here?.player ?? null, news: chatPrefs().news, said: [...notesNow(), ...chatPrefs().facts], location: hud.location ?? here?.state?.location ?? '',
+        });
+    },
+    now: () => licenseNow(license.prefs(), license.guess()),
+    text: licenseText,
+    draw: drawLicense,
+    /** The photo: the one chosen for it, that of the person of canon who is played, or the persona's. */
+    photo(name) {
+        const own = name && picturesNow().others.get(plainName(photoName(name)))?.[0], played = lastDecision?.stale ? null : lastDecision?.player?.name;
+        if (own) return { url: folder.urlOf(own.file), again: () => folder.again(own.file), file: own.file };
+        const pic = played && pictureOf(played, played), avatar = personas?.user_avatar;
+        return pic || (avatar && !/^user-default\.png$/i.test(avatar) ? { url: `User Avatars/${encodeURIComponent(avatar)}` } : null);
+    },
+    load: loadImage,
+    async setPhoto(name, file) {
+        try { await folder.save(fileNameFor(photoName(name), null), file); } catch (error) { console.warn(LOG, error); return PICTURE_FAULT; }
+        await pictures.load();
+        return '';
+    },
+    removePhoto: file => pictures.remove(file),
+    save: (canvas, card) => new Promise(ok => canvas.toBlob(blob => { if (blob) saveFile(blob, `${LICENSES.find(x => x[0] === card.state)?.[1] ?? 'License'} - ${card.name || 'my character'}.png`); ok(!!blob); }, 'image/png')),
+    quote: card => intoMessage(licenseMessage(card)),
+};
+const photoName = name => `License - ${name}`;
+
+/** The picture behind the bar: the place of the last reply, or else its episode. */
+let barPlace = { key: '', pic: null };
+function barPicture(last, era) {
+    const cfg = settings(), { index, wording } = worldNow(), key = [era, last.location, last.code, placeFolder.files()?.length, episodeFolder.files()?.length, cfg.placePictures, cfg.episodePictures, !!index, swapsHere().map(s => s.id).join(), [...(switchedOn() ?? [])].join()].join('|');
+    if (barPlace.key === key) return barPlace.pic;
+    const hit = cfg.placePictures !== false && placeFolder.files()?.length && last.location ? choosePlace(placesNow().places, { location: last.location, era, index: index && worldView(index, switchedOn()), wording }) : null;
+    const scene = !hit && cfg.episodePictures !== false && last.code && episodeFolder.files()?.length && !swapsHere().length ? chooseEpisode(episodesNow().episodes, era, last.code) : null;
+    barPlace = { key, pic: hit ? { url: placeFolder.urlOf(hit.file), again: () => placeFolder.again(hit.file) } : scene ? { url: episodeFolder.urlOf(scene.file), again: () => episodeFolder.again(scene.file) } : null };
+    return barPlace.pic;
+}
+/**
+ * What the bar above the chat shows: the last reply's HUD and those its note names as present. It is read from the chat
+ * alone. A look at the books after every reply would hold up a slow device for seconds.
+ */
+function barNow() {
+    if (settings().sceneBar === false || !(ctx().chat ?? []).some(m => m?.is_user) || !isMhaChat()) return null;
+    const last = diaryNow().moments.at(-1), d = lastDecision && !lastDecision.stale && !lastDecision.otherWorld ? lastDecision : null;
+    if (!last) return null;
+    const era = chatPrefs().eraOverride || last.era, met = new Set(), people = [], states = new Map();
+    // The state somebody is in is known from the reply before, and picks the better picture.
+    if (d && (d.books?.[0]?.result?.era ?? d.state?.era) === era) for (const { result } of d.characters ?? []) {
+        const by = new Map((result.picks ?? []).map(p => [p.uid, p]));
+        for (const p of result.people ?? []) { const state = (p.entries ?? []).map(uid => by.get(uid)).find(x => /^state /.test(x?.reason ?? '')); if (state) states.set(idOf(peopleBook(), p.label), { label: p.label, state }); }
+    }
+    for (const name of last.cast) {
+        const who = metAs(name);
+        // "two police officers" are nobody one could show.
+        if (isMe(name) || (who && isMe(who.label)) || (!who && !/^\p{Lu}/u.test(name)) || met.has(who?.id ?? name)) continue;
+        met.add(who?.id ?? name);
+        const now = who && states.get(who.id);
+        people.push({ name, pic: now ? pictureOf(now.label, name, now.state.title, now.state.wears) : diary.face(name, last) });
+    }
+    return { title: `${era} · ${notebook.periodName(era)}`, place: shortPlace(last.location), time: last.time, pic: barPicture(last, era), people };
+}
+const sceneBar = createSceneBar({
+    now: barNow,
+    open: () => notebook.open('now'),
+    off: () => { bar.setOn(false); globalThis.toastr?.info('The bar can be switched on again in the notebook, under Settings.', 'MHA - Helper Bot Extension'); },
+});
+const bar = {
+    on: () => settings().sceneBar !== false,
+    setOn(on) { settings().sceneBar = on; ctx().saveSettingsDebounced(); showBar(); notebook.refresh(); if (on) lookForBar(); },
+};
+function showBar() {
+    try { sceneBar.refresh(); } catch (error) { console.error(LOG, 'the scene bar could not be drawn', error); }
+}
+/** Draws the bar anew once a message has come, gone or changed, and has the lists of the pictures read first. */
+let looking = null;
+function lookForBar() {
+    clearTimeout(looking);
+    if (!bar.on()) return;
+    looking = setTimeout(async () => {
+        if (!isMhaChat()) return showBar();
+        showBar();
+        const missing = [folder, placeFolder, episodeFolder].filter(which => !which.files());
+        if (missing.length) { await Promise.all(missing.map(readFolder)); showBar(); }
+    }, 150);
+}
+
+/** What may stand in front of a fact in the first message, with a colon: the form's own word for it, and what players make of that. "Rumor:" is none. */
+const SAYS_SO = /(?:^|[\n.!?;])[\s"“”*_•(\[-]*(?:lore[\s-]?choices?|(?:what (?:is|was) |what['’]s )?(?:different|changed)(?: here| in this story)?|changes?|differences?|divergences?|facts?|what[\s-]?ifs?|au|setting)\s*\d{0,2}\s*:$/;
+
+/** The quick start: a form that writes the first message of a new story (quickstart.js). */
+const start = {
+    freedoms: FREEDOMS,
+    roles: rolesIn,
+    /** Whether the open chat is an MHA chat in which the player has not said anything yet. */
+    fresh() { const c = ctx(); return !c.groupId && !!c.chat?.length && !c.chat.some(m => m?.is_user) && isMhaChat(); },
+    playerName: () => { const name = String(ctx().name1 ?? '').trim(); return RE_NO_NAME.test(name) ? '' : name; },
+    message: choice => startMessage(choice, commandOf([cardText(), ...(ctx().chat?.[0]?.swipes ?? []), ctx().chat?.[0]?.mes])),
+    episode(era, code) {
+        const all = code && settings().episodePictures !== false && episodeFolder.files()?.length ? episodesNow().episodes : null;
+        // While choosing, the picture stands for the whole episode: one of a later scene will do.
+        const pic = all && (chooseEpisode(all, era, code) ?? all.get(`${era}.${Number(code.split('.')[0])}`)?.[0]);
+        return pic ? { label: pic.label, url: episodeFolder.urlOf(pic.file), again: () => episodeFolder.again(pic.file) } : null;
+    },
+    /** The person of canon the persona stands for, '' for somebody else: a player's own Kai is not Kai Chisaki. */
+    personaIs() {
+        const people = peopleBook(), who = people?.byName ? whoIsPlayed(people, [], persona(), '') : null;
+        return who?.name ? personOf(people, who.name)?.label ?? '' : '';
+    },
+    /** The person of canon who goes by this name. null: nobody; undefined: there is no book to look in. */
+    known(name) { const people = peopleBook(); return people?.byName ? personOf(people, name)?.label ?? null : undefined; },
+    face: (name, era) => diary.face(name, { era, code: null, location: '' }),
+    /** Puts the message into the message box and sends it, if asked to. */
+    async begin(what) {
+        if (start.busy) return '';
+        start.busy = true;
+        try { return await start.write(what); } finally { start.busy = false; }
+    },
+    async write({ message, changes, send }) {
+        if (!document.getElementById('send_textarea')) return 'The message box of SillyTavern was not found.';
+        if (!start.fresh()) return 'This chat has already begun. Open a new one first.';
+        const id = ctx().getCurrentChatId?.(), first = ctx().chat[0];
+        // A card whose greetings are the pages of a manual: with the empty one, the manual does not go out with every reply.
+        const page = blankGreeting(first);
+        if (page >= 0) await turnTo(first, page);
+        if (ctx().getCurrentChatId?.() !== id || ctx().chat[0] !== first || !start.fresh()) return 'Another chat was opened meanwhile. Nothing was sent.';
+        // The player has taken the first message back and begins again: what it had noted goes with it.
+        start.recheck();
+        if (ctx().getCurrentChatId?.() !== id) return 'Another chat was opened meanwhile. Nothing was sent.';
+        // What the form wrote itself is replaced as long as nobody has touched it. Everything else in the box is the player's, and stays.
+        const box = document.getElementById('send_textarea'), own = start.put?.id === id && box.value === start.put.box, theirs = own ? start.put.theirs : box.value.trim();
+        box.value = [theirs, message].filter(Boolean).join('\n\n');
+        start.put = { id, theirs, box: box.value, facts: changesOf(changes) };
+        start.writing = true;
+        try { box.dispatchEvent(new Event('input', { bubbles: true })); } finally { start.writing = false; }
+        notebook.close();
+        if (theirs) globalThis.toastr?.info(`There was something in the message box already. It stands above the new start now: look it over${send ? ', then send it yourself' : ''}.`, 'MHA - Helper Bot Extension');
+        if (send && !theirs) document.getElementById('send_but')?.click();
+        else box.focus();
+        return '';
+    },
+    /** Sent, or typed into: what stands in the message box from now on is the player's, even if it reads the same. */
+    letGo() { if (start.put && !start.writing) start.put.box = null; },
+    /** The first message is out: what it says is different here becomes a fact of the chat. Only what still stands in it, and nothing before. */
+    sent() {
+        const put = start.put, c = ctx();
+        if (!put || put.noted || c.getCurrentChatId?.() !== put.id) return;
+        const mine = (c.chat ?? []).filter(m => m?.is_user);
+        if (mine.length !== 1) return;
+        const next = chatPrefs();
+        put.noted = put.facts.filter(f => start.stands(f, mine[0].mes)).flatMap(f => cleanFacts(f)).filter(f => !next.facts.includes(f));
+        if (!put.noted.length) return;
+        next.facts = cleanFacts([...next.facts, ...put.noted].join('\n'));
+        // Kept with the chat: whatever the first message has brought along goes when the message goes.
+        next.opener = put.noted;
+        saveChatPrefs(next);
+        renderChatControls();
+    },
+    /**
+     * Whether a message still says this, as a sentence of its own: "I doubt Twice is alive" does not say "Twice is alive",
+     * and neither do "Rumor: Twice is alive" and '"Twice is alive," they say'. Quotation marks, brackets and list marks around it do not matter.
+     */
+    stands(fact, message) {
+        const text = String(message ?? '').toLowerCase();
+        // SillyTavern has filled in {{user}} and the like on sending.
+        return [fact, ctx().substituteParams?.(fact) ?? fact].map(x => String(x).toLowerCase().trim().replace(/[.!]+$/, '')).filter(Boolean).some(x => {
+            for (let at = text.indexOf(x); at >= 0; at = text.indexOf(x, at + 1)) {
+                const before = text.slice(0, at), head = before.replace(/["“”„«»*_•()[\]\s–—-]+$/, ''), after = text.slice(at + x.length);
+                const opens = !head || /[.!?;]$/.test(head) || (!head.endsWith(':') && before.slice(head.length).includes('\n')) || SAYS_SO.test(head);
+                if (opens && /^\s*(?:[.!;\n"“”»*_)\]]|$)/.test(after) && !/^[.!,]?["”»]\s*[a-z]/.test(after)) return true;
+            }
+            return false;
+        });
+    },
+    /** The first message was taken back or written anew: what it no longer says is no fact of this chat any more. */
+    recheck() {
+        const c = ctx(), next = chatPrefs(), first = (c.chat ?? []).find(m => m?.is_user);
+        // Sent again, it brings them along again, also when a rewording had taken them out before.
+        if (!first && start.put?.id === c.getCurrentChatId?.()) start.put.noted = null;
+        if (!next.opener.length || c.groupId) return;
+        const gone = next.opener.filter(f => !first || !start.stands(f, first.mes));
+        if (!gone.length) return;
+        next.opener = next.opener.filter(f => !gone.includes(f));
+        next.facts = next.facts.filter(f => !gone.includes(f));
+        saveChatPrefs(next);
+        renderChatControls();
+    },
+};
+
+/** Shows another of the greeting's pages. SillyTavern does nothing, and says nothing, when its arrows are switched off: then by hand. */
+async function turnTo(message, page) {
+    const c = ctx();
+    try { await c.swipe?.to?.(null, 'right', { message, forceSwipeId: page }); } catch (error) { console.warn(LOG, 'the first page could not be changed by a swipe', error); }
+    if (c.chat[0] !== message || message.mes === message.swipes[page]) return;
+    Object.assign(message, { swipe_id: page, mes: message.swipes[page], extra: structuredClone(message.swipe_info?.[page]?.extra ?? {}) });
+    c.updateMessageBlock?.(0, message);
+    await c.saveChat?.();
+}
+
+/** In a chat that has not begun, a line above the message box that leads to the quick start. */
+function showStartHint() {
+    // The books are often switched on for every chat: a bot that says nothing of this world and has no book of it gets no such line.
+    const old = document.getElementById('mha_start_hint'), sure = () => saysMha() || showsThisWorld(cardText() ?? '') || (!!lastDecision && isLinked(lastDecision.worlds));
+    const wanted = settings().startHint !== false && start.fresh() && sure();
+    if (!wanted) return old?.remove();
+    if (old) return;
+    const hint = $('<div id="mha_start_hint" class="mha-start-hint"><button type="button" class="mha-start-go"><i class="fa-solid fa-bolt" aria-hidden="true"></i> Quick start<span>: who are you, and when does it begin?</span></button><button type="button" class="mha-start-off" title="Do not show this again" aria-label="Do not show this again"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>');
+    hint.find('.mha-start-go').on('click', () => notebook.open('now'));
+    hint.find('.mha-start-off').on('click', () => { settings().startHint = false; ctx().saveSettingsDebounced(); hint.remove(); globalThis.toastr?.info('The quick start stays in the notebook: open it in a new chat.', 'MHA - Helper Bot Extension'); });
+    $('#form_sheld').prepend(hint);
+}
+
 const notebook = createNotebook({
+    diary,
+    news,
+    license,
+    bar,
+    start,
+    pictures,
+    pack,
+    places,
+    episodes,
     version: VERSION,
     looksMax: LOOKS_MAX,
     unsureText: UNSURE,
@@ -1758,6 +2627,7 @@ function addNotebookButtons() {
 function showNotebookButton() {
     const button = document.getElementById('mha_nb_button');
     if (button) button.style.display = settings().notebookButton !== false && isMhaChat() ? '' : 'none';
+    showStartHint();
 }
 
 function bindPanel() {
@@ -1813,6 +2683,7 @@ function bindPanel() {
     $('#mha_router_world_sit').val(cfg.maxSituations).on('change', function () { cfg.maxSituations = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxSituations); this.value = cfg.maxSituations; save(); rescan(); });
     $('#mha_router_world_rules').val(cfg.maxRules).on('change', function () { cfg.maxRules = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxRules); this.value = cfg.maxRules; save(); rescan(); });
     $('#mha_router_world_theory').val(cfg.maxTheory).on('change', function () { cfg.maxTheory = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxTheory); this.value = cfg.maxTheory; save(); rescan(); });
+    $('#mha_router_world_everyday').val(cfg.maxEveryday).on('change', function () { cfg.maxEveryday = clamp(this.value, 0, 6, WORLD_DEFAULTS.maxEveryday); this.value = cfg.maxEveryday; save(); rescan(); });
     $('#mha_router_own_org').prop('checked', cfg.ownOrganisation).on('change', function () { cfg.ownOrganisation = this.checked; save(); rescan(); });
     $('#mha_router_hide_later').prop('checked', cfg.hideLater).on('change', function () { cfg.hideLater = this.checked; save(); rescan(); });
     $('#mha_router_past_budget').prop('checked', cfg.pastBudget).on('change', function () { cfg.pastBudget = this.checked; save(); rescan(); });
@@ -2042,6 +2913,8 @@ function registerCommands() {
                 } else {
                     if (next.facts.length >= FACTS_LIMIT.lines) return `This chat already has ${FACTS_LIMIT.lines} facts, which is the limit. Remove one first with /mha-fact remove and its number.`;
                     next.facts = cleanFacts([...next.facts, raw]);
+                    const mine = cleanFacts(raw);
+                    next.opener = next.opener.filter(f => !mine.includes(f));
                 }
             }
             saveChatPrefs(next);
@@ -2163,6 +3036,8 @@ globalThis.mhaStoryRouterInterceptor = async function (chat, _contextSize, _abor
         generation ??= { type, dryRun: false, at: Date.now() };
         generation.at = Date.now();
         generation.core = chat.filter(m => m && !m.is_system).map(m => ({ mes: String(m.mes ?? ''), is_user: !!m.is_user }));
+        await booksReady();
+        if (generation) generation.at = Date.now();
     } catch (error) {
         console.error(LOG, 'interceptor failed', error);
     }
@@ -2176,8 +3051,14 @@ jQuery(() => {
 
         eventSource.on(eventTypes.GENERATION_STARTED, (type, _options, dryRun) => { generation = { type, dryRun: !!dryRun, at: Date.now(), core: null }; checkVersion(); });
         // A dossier asked for with /mha-dossier goes out with one real reply. Dry runs (previews) do not use it up.
-        eventSource.on(eventTypes.GENERATION_ENDED, () => { if (generation && !generation.dryRun && generation.type !== 'quiet') dossierAsk = []; generation = null; if (notebook.isOpen()) setTimeout(rescan, 300); });
+        eventSource.on(eventTypes.GENERATION_ENDED, () => { if (generation && !generation.dryRun && generation.type !== 'quiet') dossierAsk = []; generation = null; if (notebook.isOpen()) setTimeout(rescan, 300); lookForBar(); });
         eventSource.on(eventTypes.GENERATION_STOPPED, () => { generation = null; });
+        if (eventTypes.MESSAGE_SENT) eventSource.on(eventTypes.MESSAGE_SENT, () => { start.letGo(); if (ctx().chat?.filter(m => m?.is_user).length === 1) start.recheck(); start.sent(); showStartHint(); });
+        // Only while the first message is the only one, or when it is the one that was edited: an old chat that is cut short at the top keeps its facts.
+        if (eventTypes.MESSAGE_DELETED) eventSource.on(eventTypes.MESSAGE_DELETED, () => { if (!ctx().chat?.some(m => m?.is_user)) start.recheck(); });
+        if (eventTypes.MESSAGE_EDITED) eventSource.on(eventTypes.MESSAGE_EDITED, id => { if (Number(id) === ctx().chat?.findIndex(m => m?.is_user)) start.recheck(); });
+        document.addEventListener('input', event => { if (event.target?.id === 'send_textarea') start.letGo(); }, true);
+        for (const type of ['MESSAGE_RECEIVED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'MESSAGE_EDITED', 'MESSAGE_UPDATED']) if (eventTypes[type]) eventSource.on(eventTypes[type], lookForBar);
         if (supported) eventSource.on(eventTypes.WORLDINFO_ENTRIES_LOADED, lists => {
             try {
                 onEntriesLoaded(lists);
@@ -2187,15 +3068,17 @@ jQuery(() => {
                 applyMenu(null);
             }
         });
-        eventSource.on(eventTypes.WORLDINFO_UPDATED, name => { indexCache.delete(name); situationCache.delete(name); placeCache.delete(name); bookInfo.delete(name); datedText.delete(name); });
+        eventSource.on(eventTypes.WORLDINFO_UPDATED, name => { indexCache.delete(name); situationCache.delete(name); placeCache.delete(name); bookInfo.delete(name); for (const what of ['kind', 'story', 'notes']) reading.delete(`${what} ${name}`); datedText.delete(name); pageText.delete(name); });
         // A menu built for one chat must not reach another: it is rebuilt by the next scan of an MHA chat.
         eventSource.on(eventTypes.CHAT_CHANGED, () => {
             generation = null;
             dossierAsk = [];
             applyMenu(null);
             // What was picked belongs to the chat before; which books are on is still known, their link to that chat is not.
+            swapsFound.at = -1000;
             if (lastDecision) lastDecision = { ...lastDecision, stale: true, worlds: { ...lastDecision.worlds, attached: false } };
-            setTimeout(() => { renderChatControls(); renderStatus(); }, 0);
+            setTimeout(() => { renderChatControls(); renderStatus(); lookForBar(); }, 0);
+            setTimeout(readAhead, AHEAD_AFTER);
             checkVersion();
         });
 
@@ -2211,6 +3094,7 @@ jQuery(() => {
         loadFacts();
         // Write upgraded settings back once SillyTavern has finished starting (it ignores saves before that).
         eventSource.on(eventTypes.APP_READY, () => {
+            setTimeout(readAhead, AHEAD_AFTER);
             if (!settingsUpgraded) return;
             settingsUpgraded = false;
             ctx().saveSettingsDebounced();
