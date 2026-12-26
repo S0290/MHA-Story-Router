@@ -13,8 +13,9 @@
  */
 import { DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, runThrough, indexing, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, parseHud, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, playerIn, withoutNames, withoutSharedNames, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, pageExtrasOf, findMentions, namesSomeone, normalizeName, readingRecords, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed } from './characters.js';
-import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, isWorldBook, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } from './world.js';
-import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, battleNow, spanOf } from './fronts.js';
+import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, isWorldBook, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage, placesOfLocation } from './world.js';
+import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, battleNow, eventStates, spanOf } from './fronts.js';
+import { mapPrefs, placeOf } from './map.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 import { WHATIF_DEFAULTS, WHAT_IFS, BY_ID, BRANCHES, allowed, applyEdits, withoutGone } from './whatif.js';
 import { NOTEBOOK_DEFAULTS } from './looks.js';
@@ -39,7 +40,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.44.1';
+const VERSION = '1.45.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -195,6 +196,8 @@ function chatPrefs() {
         },
         // What the player has written on their hero license by hand (license.js).
         license: licensePrefs(saved.license),
+        // What the player has set on the map of Japan by hand (map.js).
+        map: mapPrefs(saved.map),
         // What the newspaper knows about the player, and the articles they have struck out (news.js).
         news: newsPrefs(saved.news),
     };
@@ -726,6 +729,8 @@ function decide(worlds) {
     const present = (tracker.used ? cast?.physical : cast?.around) ?? [];
     const fronts = trail && cfg.otherFronts ? frontsNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null;
     if (fronts?.text) fronts.text = recast.say(fronts.text);
+    // For the map in the notebook: which events of the period are still to come, under way or past. Nothing of it is sent.
+    const events = trail ? eventStates(timetables, trail, era, cfg, on) : null;
     // The note on who is of the other sex goes into detail for people who are in the scene or spoken of.
     const about = new Set(cast?.around ?? []), lately = `${state.userText ?? ''}\n${state.botText ?? ''}`;
     const isHere = s => s.names.some(n => about.has(normalizeName(n)) || lately.includes(n));
@@ -733,6 +738,7 @@ function decide(worlds) {
     return {
         unsure: here === 'unsure',
         at: Date.now(),
+        events,
         ms: performance.now() - started,
         fronts,
         earlier,
@@ -1970,6 +1976,22 @@ function placeNow() {
     if (spotted.key !== key || spotted.now !== now || spotted.wording !== wording) spotted = { key, now, wording, pic: choosePlace(now.places, { location, era, index: index && worldView(index, d.on), wording }) };
     return spotted.pic ? { label: spotted.pic.label, url: placeFolder.urlOf(spotted.pic.file), again: () => placeFolder.again(spotted.pic.file) } : null;
 }
+/** The picture of a place of the map in a period, whether or not the first page shows pictures of places. */
+function placePicture(name, era, ruined = false) {
+    if (!placeFolder.files()?.length) return null;
+    const { index, wording } = worldNow(), view = index && worldView(index, switchedOn()), find = location => choosePlace(placesNow().places, { location, era, index: view, wording });
+    // A picture of its own ruins when it lies in ruins, not one of ruins anywhere.
+    const plain = find(name), ruins = ruined ? find(`${name} → Ruins`) : null, pic = ruins && (!plain || ruins.place === plain.place) && plainName(name).includes(plainName(ruins.place)) ? ruins : plain;
+    return pic ? { label: pic.label, url: placeFolder.urlOf(pic.file), again: () => placeFolder.again(pic.file) } : null;
+}
+/** The place of the map the story is at (map.js), by the HUD's line; what the line does not name itself the world book may know. */
+function mapPlaceNow() {
+    const d = lastDecision, location = d?.state?.location;
+    if (!location || d.stale) return null;
+    const { index, wording } = worldNow(), era = d.books?.[0]?.result?.era ?? d.state.era ?? null;
+    const known = index ? placesOfLocation(index, location, era, wording).sort((a, b) => b.tier - a.tier).flatMap(p => [...p.names, ...p.around]) : [];
+    return { location, id: placeOf(location, known) };
+}
 /** The picture of the episode the story is in (episodes.js), while the bot names the scene it plays. */
 const episodeFolder = createPictureFolder({ headers: () => ctx().getRequestHeaders(), folder: EPISODE_FOLDER, most: 1280 });
 let aired = { files: null, episodes: null, strangers: [] };
@@ -2552,6 +2574,20 @@ const notebook = createNotebook({
     rescan: () => rescan(),
     /** Texts of the books as this story tells them: another name, "she" for "he". */
     sayer: () => whoIsRecast(peopleBook(), chatPrefs()).say,
+    map: {
+        folder: new URL('./maps/', import.meta.url).href,
+        here: mapPlaceNow,
+        picture: placePicture,
+        /** `what`: a place or 'country'; `state`: '' for what canon says. It counts from the period the story is in. */
+        set: (what, state, era) => {
+            const next = chatPrefs(), own = state ? { state, from: era } : null;
+            if (what === 'country') next.map.country = own;
+            else if (own) next.map.places[what] = own;
+            else delete next.map.places[what];
+            saveChatPrefs(next);
+            notebook.refresh();
+        },
+    },
     find: text => searchTitles(firstIndex(), text),
     pin: (uid, on) => changePrefs(next => { const rest = next.pins.map(Number).filter(x => x !== Number(uid)); next.pins = on ? [...rest, Number(uid)] : rest; }),
     setEra: era => changePrefs(next => { next.eraOverride = era; }),

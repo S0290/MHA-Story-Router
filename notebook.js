@@ -6,8 +6,9 @@
 import { lookNow, sideOf } from './looks.js';
 import { TO_NEWS, LICENSE_FIELDS } from './license.js';
 import { STANDINGS, articleOn, caseNow, edition, editions, paperOf } from './news.js';
+import { STATES, MOODS, CITIES, spotOn, closeUpFrame, mapPeriods, countryIn, mapIn, historyOf } from './map.js';
 
-const PAGES = [['now', 'Now', 'fa-bolt'], ['story', 'Story', 'fa-map'], ['people', 'Characters', 'fa-users'], ['diary', 'Diary', 'fa-book-open'], ['news', 'News', 'fa-newspaper'], ['settings', 'Settings', 'fa-gear']];
+const PAGES = [['now', 'Now', 'fa-bolt'], ['story', 'Story', 'fa-route'], ['map', 'Map', 'fa-map-location-dot'], ['people', 'Characters', 'fa-users'], ['diary', 'Diary', 'fa-book-open'], ['news', 'News', 'fa-newspaper'], ['settings', 'Settings', 'fa-gear']];
 const LOOK_NAMES = [['auto', 'Automatic', 'fa-wand-magic-sparkles'], ['day', 'Hero day', 'fa-sun'], ['night', 'Night patrol', 'fa-moon'], ['vigilante', 'Vigilante rooftop', 'fa-person-running'], ['villain', 'Villain hideout', 'fa-skull']];
 
 /** What the periods are called on the map; a period that is not here goes by the title the book gives it. */
@@ -938,6 +939,136 @@ export function createNotebook(api) {
     }
 
     // -----------------------------------------------------------------------------------------------------------
+    // The map of Japan
+    // -----------------------------------------------------------------------------------------------------------
+
+    const GLYPHS = { quiet: '', uneasy: '', fight: 'fa-burst', ruins: 'fa-house-crack', hold: 'fa-shield-halved', build: 'fa-hammer' };
+    /** The period the map shows (null: the story's), the place that is open, and whether later periods may be seen. */
+    let mapEra = null, mapPlace = null, mapAhead = false;
+
+    function buildMap() {
+        const m = parts.japan = {};
+        const sheet = (id, alt) => { const img = h('img', { alt, draggable: 'false' }), pins = h('div', { class: 'mha-nb-pins' }); const el = h('div', { class: `mha-nb-sheet mha-nb-${id}` }, h('div', { class: 'mha-nb-land' }, img, pins)); m[id] = { img, pins, el }; return el; };
+        m.head = h('div', { class: 'mha-nb-grow' });
+        m.range = h('input', { type: 'range', min: 0, step: 1, 'data-key': 'map-range', 'aria-label': 'Period', oninput: () => { mapEra = m.eras[Number(m.range.value)]; refresh(); } });
+        m.back = button('', () => step(-1), { key: 'map-back', label: 'One period back', glyph: 'fa-chevron-left' });
+        m.on = button('', () => step(1), { key: 'map-on', label: 'One period on', glyph: 'fa-chevron-right' });
+        m.under = h('div', { class: 'mha-nb-under' });
+        m.card = h('div', { class: 'mha-nb-box mha-nb-spot', 'aria-live': 'polite' });
+        m.list = h('div', { class: 'mha-nb-box' });
+        const step = by => { const at = m.eras.indexOf(m.era) + by; if (m.eras[at]) { mapEra = m.eras[at]; refreshNow(); } };
+        return h('div', { class: 'mha-nb-page' },
+            h('section', { class: 'mha-nb-box' }, m.head, h('div', { class: 'mha-nb-row mha-nb-time' }, m.back, m.range, m.on), m.under),
+            h('div', { class: 'mha-nb-atlas' }, h('div', { class: 'mha-nb-side' }, sheet('japan', 'Map of Japan'), m.list), h('div', { class: 'mha-nb-side' }, sheet('tokyo', 'Map of Tokyo and the coast to Aichi'), m.card)));
+    }
+
+    function choosePin(id) {
+        mapPlace = mapPlace === id ? null : id;
+        refreshNow();
+        // In a narrow window the card is far below the map that was pressed.
+        if (mapPlace && globalThis.matchMedia?.('(max-width: 860px)').matches) parts.japan.card.scrollIntoView({ block: 'nearest' });
+    }
+
+    /** One pin: a round sign with its state, and the name beside it. */
+    function pin(p, at, here, small) {
+        const where = `left:${at.x.toFixed(2)}%;top:${at.y.toFixed(2)}%`, mark = GLYPHS[p.state] && !small ? icon(GLYPHS[p.state]) : null;
+        const looks = ['mha-nb-pin', small && 'mha-nb-dot', here && 'mha-nb-here', p.id === mapPlace && 'mha-nb-chosen', !small && `mha-nb-${p.side}`].filter(Boolean).join(' ');
+        if (small) return h('span', { class: looks, style: where, 'data-state': p.state, 'aria-hidden': 'true' });
+        return h('button', { type: 'button', class: looks, style: where, 'data-state': p.state, 'data-key': `pin-${p.id}`, 'aria-pressed': String(p.id === mapPlace), 'aria-label': `${p.name}: ${STATES[p.state].toLowerCase()}${here ? ', you are here' : ''}`, onclick: () => choosePin(p.id) },
+            h('span', { class: 'mha-nb-sign' }, mark), h('span', { class: 'mha-nb-tag' }, p.name));
+    }
+
+    function drawSheets(places, country, here) {
+        const m = parts.japan, url = name => `${api.map.folder}${name}-${country.mood}.jpg`;
+        for (const id of ['japan', 'tokyo']) if (m[id].img.getAttribute('src') !== url(id)) m[id].img.setAttribute('src', url(id));
+        const f = closeUpFrame(), city = ([name, lon, lat], id) => { const at = spotOn(id, lon, lat); return at && h('span', { class: 'mha-nb-city', style: `left:${at.x.toFixed(2)}%;top:${at.y.toFixed(2)}%`, 'aria-hidden': 'true' }, name); };
+        // The open one lies on top, and one with fighting above a quiet one.
+        const order = p => (p.id === mapPlace ? 3 : p.id === here ? 2 : p.state === 'fight' ? 1 : 0), sorted = [...places].sort((a, b) => order(a) - order(b));
+        put(m.japan.pins, [
+            CITIES.filter(([, lon, lat]) => !spotOn('tokyo', lon, lat)).map(c => city(c, 'japan')),
+            h('button', { type: 'button', class: 'mha-nb-frame', 'data-key': 'map-frame', style: `left:${f.x}%;top:${f.y}%;width:${f.w}%;height:${f.h}%`, 'aria-label': 'To the close-up of Tokyo and the coast', onclick: () => m.tokyo.img.scrollIntoView({ block: 'nearest' }) }, h('span', { class: 'mha-nb-tag' }, 'Close-up')),
+            sorted.filter(p => p.japan).map(p => pin(p, p.japan, p.id === here, !!p.tokyo)),
+        ]);
+        put(m.tokyo.pins, [CITIES.map(c => city(c, 'tokyo')), sorted.filter(p => p.tokyo).map(p => pin(p, p.tokyo, p.id === here, false))]);
+    }
+
+    /** On a phone the maps are wider than the window: they start where the story is, or else in the middle of the pins. */
+    function centre(places, here) {
+        const m = parts.japan;
+        if (m.centred) return;
+        for (const id of ['japan', 'tokyo']) {
+            const el = m[id].el, at = places.find(p => p.id === here)?.[id]?.x ?? 50;
+            if (el.scrollWidth > el.clientWidth) el.scrollLeft = el.scrollWidth * at / 100 - el.clientWidth / 2;
+        }
+        m.centred = true;
+    }
+
+    /** "As in canon", or what the player says it is like in their story. */
+    const ownState = (key, label, options, value, set) => h('label', { class: 'mha-nb-own' }, label, h('select', { 'data-key': key, onchange: e => set(e.target.value) },
+        h('option', { value: '' }, 'As in canon'), Object.entries(options).map(([id, name]) => h('option', { value: id, selected: id === value }, name))));
+
+    function drawSpot(places, at, here, say) {
+        const p = places.find(x => x.id === mapPlace);
+        if (!p) {
+            const fights = places.filter(x => x.state === 'fight');
+            return [h('h3', {}, fights.length ? 'Where the fighting is' : 'Pick a place'), fights.length && at.current ? h('p', {}, fights.map(x => x.name).join(', ')) : null, dim('Press a pin, and you see what the place is like at this point of the story.')];
+        }
+        const pic = api.map.picture(p.at, at.era, p.ruined), figure = pic && h('figure', { class: 'mha-nb-view' }, picture(pic, {}, () => figure.remove()));
+        const before = historyOf(p.id, at.era, at);
+        return [
+            figure,
+            h('div', { class: 'mha-nb-row' }, h('h3', { class: 'mha-nb-grow' }, p.name), h('span', { class: 'mha-nb-state', 'data-state': p.state }, GLYPHS[p.state] ? icon(GLYPHS[p.state]) : null, ' ', STATES[p.state])),
+            p.id === here ? h('p', { class: 'mha-nb-youhere' }, icon('fa-location-dot'), ' You are here.') : null,
+            p.own ? h('p', {}, h('b', {}, 'You have set this. '), `In canon: ${STATES[p.canon].toLowerCase()}. `, say(p.text)) : h('p', {}, say(p.text)),
+            p.after ? h('p', {}, h('b', {}, 'Afterward: '), say(p.after)) : null,
+            p.live.length ? h('div', {}, h('h4', {}, 'Right now'), h('ul', {}, p.live.map(l => h('li', {}, say(l.now))))) : null,
+            p.guess ? dim('Canon never says where this is. The spot is a guess.') : p.sure ? null : dim('Canon gives no exact spot. It lies about here.'),
+            at.current ? ownState(`map-own-${p.id}`, 'In your story it is', STATES, at.own[p.id]?.state ?? '', state => { focusNext = `map-own-${p.id}`; api.map.set(p.id, state, at.era); }) : null,
+            before.length ? fold('map-before', 'What happened here before', false, h('ul', { class: 'mha-nb-past-of' }, before.map(x => h('li', {}, h('b', {}, `${periodName(x.era)}: `), say(x.text))))) : null,
+        ];
+    }
+
+    function updateMap(d, say) {
+        const m = parts.japan, now = eraNow(d), own = api.prefs().map ?? { places: {}, country: null };
+        const all = mapPeriods([...Object.keys(PERIODS), ...(api.index()?.eraOrder ?? [])]), known = all.includes(now) ? now : null;
+        // Periods the story has not come to stay closed: the map would tell what becomes of a place.
+        m.eras = mapAhead ? all : all.slice(0, all.indexOf(known ?? 'MHA-00') + 1);
+        m.era = m.eras.includes(mapEra) ? mapEra : known ?? 'MHA-00';
+        const at = { era: m.era, current: m.era === known, events: d && !d.stale ? d.events ?? null : null, active: new Set(d && !d.stale ? d.on ?? [] : []), own: own.places };
+        const country = countryIn(m.era, own.country), places = mapIn(at), spot = api.map.here(), here = at.current ? spot?.id ?? null : null;
+        if (mapPlace && !places.some(p => p.id === mapPlace)) mapPlace = null;
+        put(m.head, [
+            h('h3', {}, country.title), h('p', {}, h('b', {}, periodName(m.era)), at.current ? ' · where your story is' : known ? ' · a look at another time' : ''),
+            country.text ? dim(say(country.text)) : null,
+        ]);
+        m.range.max = m.eras.length - 1;
+        m.range.value = m.eras.indexOf(m.era);
+        m.range.setAttribute('aria-valuetext', periodName(m.era));
+        m.range.disabled = m.eras.length < 2;
+        m.back.disabled = m.era === m.eras[0];
+        m.on.disabled = m.era === m.eras.at(-1);
+        put(m.under, [
+            h('div', { class: 'mha-nb-row mha-nb-wrap' },
+                known && !at.current ? button('Back to your story', () => { mapEra = null; refreshNow(); }, { on: true, small: true, key: 'map-now' }) : null,
+                mapAhead || m.eras.length < all.length ? button(mapAhead ? 'Hide what is still to come' : 'Show later periods too', () => { mapAhead = !mapAhead; refreshNow(); }, { small: true, key: 'map-ahead', pressed: mapAhead }) : null,
+                at.current ? ownState('map-country', 'The country in your story', MOODS, own.country?.state ?? '', state => { focusNext = 'map-country'; api.map.set('country', state, m.era); }) : null),
+            !known ? dim('The map follows your story as soon as the bot has written its HUD.') : null,
+            at.current && spot && !spot.id ? dim(`You are at: ${spot.location}. The books don't say where in Japan that is, so there is no pin for it.`) : null,
+        ]);
+        drawSheets(places, country, here);
+        centre(places, here);
+        put(m.card, drawSpot(places, at, here, say));
+        const used = [...new Set(places.map(p => p.state))];
+        put(m.list, [
+            h('h3', {}, 'All places'),
+            h('div', { class: 'mha-nb-legend' }, Object.keys(STATES).filter(s => used.includes(s)).map(s => h('span', { class: 'mha-nb-state', 'data-state': s }, GLYPHS[s] ? icon(GLYPHS[s]) : null, ' ', STATES[s]))),
+            h('div', { class: 'mha-nb-chips' }, [...places].sort((a, b) => a.name.localeCompare(b.name)).map(p => h('button', { type: 'button', class: `mha-nb-small mha-nb-chip${p.id === mapPlace ? ' mha-nb-on' : ''}`, 'data-key': `chip-${p.id}`, 'data-state': p.state, 'aria-pressed': String(p.id === mapPlace), onclick: () => choosePin(p.id) }, h('span', { class: 'mha-nb-sign', 'aria-hidden': 'true' }), ' ', p.name))),
+            dim('The map is only for you. Nothing of it is sent to the bot.'),
+        ]);
+    }
+
+
+    // -----------------------------------------------------------------------------------------------------------
     // The window
     // -----------------------------------------------------------------------------------------------------------
 
@@ -953,7 +1084,7 @@ export function createNotebook(api) {
         parts.start = buildStart();
         Object.assign(parts.start, { hidden: true, role: 'tabpanel' });
         parts.start.setAttribute('aria-labelledby', 'mha_nb_tab_now');
-        parts.pages = { now: parts.now, story: buildStory(), people: buildPeople(), diary: buildDiary(), news: buildNews(), settings: parts.settings };
+        parts.pages = { now: parts.now, story: buildStory(), map: buildMap(), people: buildPeople(), diary: buildDiary(), news: buildNews(), settings: parts.settings };
         for (const [id, el] of Object.entries(parts.pages)) { el.id = `mha_nb_page_${id}`; el.setAttribute('role', 'tabpanel'); el.setAttribute('aria-labelledby', `mha_nb_tab_${id}`); }
         parts.fault = h('p', { class: 'mha-nb-wrong', role: 'status' });
         body = h('div', { class: 'mha-nb-body' }, parts.fault, parts.start, Object.values(parts.pages));
@@ -983,6 +1114,7 @@ export function createNotebook(api) {
         if (!dialog?.open) return;
         const d = api.decision(), look = lookNow(api.look(), d && !d.stale && !d.otherWorld ? { affiliation: d.state?.affiliation, time: d.state?.time, player: d.player, persona: api.persona() } : {});
         dialog.dataset.look = look;
+        dialog.dataset.page = page;
         title.textContent = look === 'villain' ? 'Villain notebook' : look === 'vigilante' ? 'Vigilante notebook' : 'Hero notebook';
         const key = focusNext || document.activeElement?.dataset?.key, inside = !!focusNext || dialog.contains(document.activeElement);
         focusNext = '';
@@ -996,6 +1128,7 @@ export function createNotebook(api) {
             if (starting) updateStart();
             else if (page === 'now') put(parts.now, drawNow(d, say));
             else if (page === 'story') updateStory(d, say);
+            else if (page === 'map') updateMap(d, say);
             else if (page === 'people') updatePeople(d);
             else if (page === 'diary') updateDiary();
             else if (page === 'news') updateNews(d, say);
@@ -1022,7 +1155,8 @@ export function createNotebook(api) {
     function open(id) {
         if (!dialog) build();
         if (PAGES.some(([x]) => x === id)) page = id;
-        shownEra = framing = shownPaper = shownPerson = null;
+        shownEra = framing = shownPaper = shownPerson = mapEra = mapPlace = null;
+        mapAhead = parts.japan.centred = false;
         sought = parts.recap.find.value = '';
         parts.license.said.textContent = parts.file.said.textContent = '';
         framed = added.pictures = added.places = '';

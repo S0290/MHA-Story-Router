@@ -61,6 +61,7 @@ the wand menu ("MHA Hero notebook"), from the button at the top of the settings 
   that was loaded for the last reply and why.
 - **Story:** a map of every period with its scenes. Pin a scene, fix the chat to a period, search all scenes, and write down
   what is different in your story.
+- **Map:** Japan as it is in the period your story is in, with what is going on at each place (since 1.45.0).
 - **Characters:** your hero license, the gender swap as a form with a field for the description, a dossier to send, and the what-ifs as switches.
 - **Diary:** what has happened in this chat so far, by period and place, with a search, stars, the history of everybody you have met, the numbers, and the way into a new chat when this one has become too long.
 - **News:** the newspaper of the period the story is in (since 1.42.0).
@@ -70,6 +71,15 @@ the wand menu ("MHA Hero notebook"), from the button at the top of the settings 
 if you like, one of its episodes), who you are (a character of your own with a role that fits the period, or somebody from canon) and how it goes on
 (canon around you, close to canon, or free play). Every question has an answer already, and "Surprise me" picks all of them. From this it writes your first message, which you
 can still change: "Start the story" sends it, "Only put it into the message box" leaves the sending to you. Anything of yours that is in the message box already stays there, and nothing is sent until you have looked it over. A line above the message box leads there; the ✕ beside it puts the line away for good.
+
+**The map** (since 1.45.0). Two maps, all of Japan and a close-up of the middle with Tokyo, open at the period your story is in, with a ring around the
+place you are at. The country itself changes: calm at first, red and lawless after the breakout from the prisons, rebuilding after the war. Each place has a color for
+its state (quiet, uneasy, fighting, damaged, stronghold, rebuilding); press it for a picture, what is going on there and what happened there before. While a battle is
+fought on several fronts, the places light up and show what each front is doing right now. With the slider you look back at earlier periods. Later ones stay
+closed until you press "Show later periods too", and a place that has not mattered yet has no pin.
+
+The what-ifs that are on are taken into account. For everything else that went another way, choose the state of a place, or of the whole country, yourself: it counts for
+this chat only. Canon does not say where many of its places are; for those the map says "about here". Nothing of the map is sent to the bot, so it costs no tokens.
 
 **The newspaper.** 150 finished articles for MHA-01 to MHA-24: news the public can know, sports, weather, letters, adverts.
 Nothing is written by the AI, so it costs no tokens and no waiting, and the bot does not see it. An article appears once the
@@ -1642,6 +1652,7 @@ On an entry of any of the three books (in the story book inside `mha_story`), fo
 - `everyday.js`, `everyday.data.js` — which everyday subject a message is about, by its words (no SillyTavern dependencies)
 - `quickstart.js` — the quick start: the roles of each period and the first message (no SillyTavern dependencies)
 - `chronicle.js` — stars, search, people, numbers and the story as a file, all made from the diary (no SillyTavern dependencies)
+- `map.js`, `map.data.js`, `maps/` — the map: what each place is like in each period, the places, and the painted maps (no SillyTavern dependencies)
 - `license.js` — the hero license: what the story says about it, and the drawing of the card
 - `scenebar.js` — the bar above the chat
 - `news.js`, `news.json` — the newspaper: which articles an edition has, and the articles (no SillyTavern dependencies)

@@ -286,6 +286,26 @@ function eventsNow(timetables, trail, era, cfg, on) {
 }
 
 /**
+ * How far the events of a period have got, for the map: still to come, under way or past, in the book's order.
+ * An event is past once the bot has named a scene that follows it, also when none of its own was played.
+ * @returns {{id: string, state: 'before'|'now'|'past', step: number, lines: Record<string, {label: string, now: string}>}[]}
+ */
+export function eventStates(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set()) {
+    const arcs = (era ? timetables?.get(era) ?? [] : []).filter(arc => !arc.unless?.some(id => on.has(id)));
+    const known = eventsNow(timetables, trail, era, cfg, on), now = underWay(known)?.arc.id ?? null;
+    const codes = (trail ?? []).filter(r => r.code && (!r.era || r.era === era)).map(r => r.code.split('.').map(Number));
+    // Everything before the furthest event that has begun is past as well.
+    const reached = Math.max(-1, ...known.map(x => arcs.indexOf(x.arc)));
+    return arcs.map((arc, i) => {
+        const progress = known.find(x => x.arc === arc)?.progress, follows = codes.some(([chapter, scene]) => arc.ends.some(x => x.chapter === chapter && scene >= x.from));
+        const state = arc.id === now ? 'now' : progress || i < reached || follows ? 'past' : 'before';
+        const lines = {};
+        if (state === 'now') for (const f of arc.fronts) lines[f.id] = { label: applyEdits(f.label, arc.edits, on), now: applyEdits(arc.steps[progress.step].now[f.id] ?? '', arc.edits, on) };
+        return { id: arc.id, state, step: progress?.step ?? -1, lines };
+    });
+}
+
+/**
  * The scenes the story's clock has left behind: those of an event that has gone on, or is over, while the player was
  * somewhere else and the bot named none of them. The scene menu does not offer them any more.
  * On the front the player was on last, the scenes stay on offer until the whole length of the event has passed. So do

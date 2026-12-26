@@ -181,7 +181,7 @@
 #mha_nb textarea { resize: vertical; min-height: 5em; }
 #mha_nb input::placeholder, #mha_nb textarea::placeholder { color: var(--nb-soft); opacity: 0.8; }
 
-#mha_nb .mha-nb-tabs { display: grid; grid-template-columns: repeat(6, auto); gap: 8px; padding: 10px 14px 0; flex: none; }
+#mha_nb .mha-nb-tabs { display: grid; grid-template-columns: repeat(7, auto); gap: 8px; padding: 10px 14px 0; flex: none; }
 #mha_nb .mha-nb-tabs button { padding: 6px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #mha_nb .mha-nb-tabs span { margin-left: 7px; }
 #mha_nb .mha-nb-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 14px 18px; }
@@ -344,6 +344,72 @@
 .mha-scene-bar .mha-bar-off { flex: none; width: 38px; opacity: 0.75; }
 .mha-scene-bar button:hover, .mha-scene-bar button:focus-visible { opacity: 1; }
 .mha-scene-bar button:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+/* The map of Japan */
+@media (min-width: 601px) {
+    #mha_nb[data-page=map] { width: min(1180px, calc(100vw - 24px)); height: min(960px, calc(100vh - 24px)); height: min(960px, calc(100dvh - 24px)); }
+}
+#mha_nb .mha-nb-page > div.mha-nb-atlas { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+#mha_nb .mha-nb-side { display: grid; gap: 12px; min-width: 0; }
+/* On a phone the land is wider than its sheet and is swiped sideways. */
+#mha_nb .mha-nb-sheet { overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; border: 3px solid var(--nb-ink); border-radius: 12px; background: #2f8fb5; }
+#mha_nb .mha-nb-land { position: relative; overflow: hidden; width: max(100%, 560px); }
+#mha_nb .mha-nb-japan .mha-nb-land { aspect-ratio: 1500 / 1658; }
+#mha_nb .mha-nb-tokyo .mha-nb-land { width: max(100%, 640px); aspect-ratio: 1700 / 852; }
+#mha_nb .mha-nb-land > img { display: block; width: 100%; height: 100%; max-width: none; }
+#mha_nb .mha-nb-pins { position: absolute; inset: 0; }
+#mha_nb [data-state] { --st: #2f9e58; --on-st: #fff; }
+#mha_nb [data-state=uneasy] { --st: #d8c22a; --on-st: #231d00; }
+#mha_nb [data-state=fight] { --st: #d3202f; }
+#mha_nb [data-state=ruins] { --st: #5c5a66; }
+#mha_nb [data-state=hold] { --st: #2467c4; }
+#mha_nb [data-state=build] { --st: #e08a00; --on-st: #231400; }
+#mha_nb button.mha-nb-pin { position: absolute; width: 28px; height: 28px; min-height: 0; margin: -14px 0 0 -14px; padding: 0; border: 0; background: none; box-shadow: none; overflow: visible; transform: none; }
+#mha_nb button.mha-nb-pin:hover { transform: none; z-index: 5; }
+#mha_nb button.mha-nb-pin:focus-visible { z-index: 6; border-radius: 50%; }
+#mha_nb .mha-nb-sign { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: 2px; border: 3px solid #fff; border-radius: 50%; background: var(--st); color: var(--on-st); font-size: 11px; box-shadow: 0 0 0 2px #10131f; }
+#mha_nb .mha-nb-pin[data-state=quiet] .mha-nb-sign, #mha_nb .mha-nb-pin[data-state=uneasy] .mha-nb-sign { width: 16px; height: 16px; margin: 6px; }
+#mha_nb .mha-nb-tag { position: absolute; top: 50%; left: calc(100% + 3px); transform: translateY(-50%); padding: 0 6px; border: 2px solid #10131f; border-radius: 6px; background: #fff; color: #10131f; font-family: var(--nb-loud); font-size: 0.88em; line-height: 1.35; letter-spacing: 0.03em; white-space: nowrap; }
+#mha_nb .mha-nb-left .mha-nb-tag { left: auto; right: calc(100% + 3px); }
+#mha_nb .mha-nb-up .mha-nb-tag, #mha_nb .mha-nb-down .mha-nb-tag { top: auto; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); }
+#mha_nb .mha-nb-down .mha-nb-tag { bottom: auto; top: calc(100% + 2px); }
+#mha_nb .mha-nb-frame .mha-nb-tag { top: auto; bottom: 100%; left: auto; right: -3px; transform: none; border-radius: 6px 6px 0 0; background: #10131f; color: #fff; font-size: 0.78em; }
+#mha_nb .mha-nb-chosen .mha-nb-tag, #mha_nb .mha-nb-pin:hover .mha-nb-tag { background: #ffc93c; }
+#mha_nb .mha-nb-pin[data-state=fight] .mha-nb-sign { animation: mha-nb-beat 1.1s ease-in-out infinite; }
+@keyframes mha-nb-beat { 50% { transform: scale(1.18); } }
+#mha_nb .mha-nb-dot { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border: 2px solid #fff; border-radius: 50%; background: var(--st); box-shadow: 0 0 0 1.5px #10131f; pointer-events: none; }
+#mha_nb .mha-nb-here::after { content: ''; position: absolute; inset: -7px; border: 3px solid #ffd21f; border-radius: 50%; box-shadow: 0 0 0 2px #10131f, inset 0 0 0 2px #10131f; pointer-events: none; }
+#mha_nb button.mha-nb-frame { position: absolute; min-height: 0; margin: 0; padding: 0; border: 3px dashed #fff; border-radius: 6px; background: rgba(16, 19, 31, 0.12); box-shadow: 0 0 0 1.5px #10131f; transform: none; }
+#mha_nb .mha-nb-city { position: absolute; transform: translate(-50%, -50%); padding: 0 4px; border-radius: 4px; background: rgba(16, 19, 31, 0.55); color: #fff; font-size: 0.74em; line-height: 1.4; pointer-events: none; }
+#mha_nb .mha-nb-state { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 1px 10px; border: 2px solid var(--nb-ink); border-radius: 999px; background: var(--st); color: var(--on-st); font-size: 0.88em; font-weight: 700; }
+#mha_nb .mha-nb-youhere { font-weight: 700; }
+#mha_nb .mha-nb-view { margin: 0; }
+#mha_nb .mha-nb-view img { display: block; width: 100%; aspect-ratio: 5 / 2; object-fit: cover; object-position: 50% 45%; border: 3px solid var(--nb-ink); border-radius: 8px; }
+#mha_nb .mha-nb-time { margin-top: 6px; }
+#mha_nb .mha-nb-time input[type=range] { flex: 1; min-width: 0; height: 26px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; filter: none; appearance: none; -webkit-appearance: none; cursor: pointer; }
+#mha_nb .mha-nb-time input::-webkit-slider-runnable-track { height: 12px; border: 2px solid var(--nb-ink); border-radius: 8px; background: var(--nb-main); }
+#mha_nb .mha-nb-time input::-moz-range-track { height: 8px; border: 2px solid var(--nb-ink); border-radius: 8px; background: var(--nb-main); }
+#mha_nb .mha-nb-time input::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 24px; height: 24px; margin: -8px 0 0; border: 3px solid var(--nb-ink); border-radius: 50%; background: var(--nb-pop); box-shadow: 0 0 0 2px var(--nb-card); }
+#mha_nb .mha-nb-time input::-moz-range-thumb { width: 18px; height: 18px; border: 3px solid var(--nb-ink); border-radius: 50%; background: var(--nb-pop); }
+#mha_nb button:disabled { opacity: 0.45; cursor: default; }
+#mha_nb .mha-nb-wrap { flex-wrap: wrap; margin-top: 6px; }
+#mha_nb .mha-nb-own { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#mha_nb .mha-nb-own select { width: auto; margin: 0; }
+#mha_nb .mha-nb-legend, #mha_nb .mha-nb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+#mha_nb button.mha-nb-chip { display: inline-flex; align-items: center; gap: 6px; }
+#mha_nb .mha-nb-chip .mha-nb-sign { flex: none; width: 14px; height: 14px; margin: 0; border-width: 2px; box-shadow: 0 0 0 1px #10131f; }
+@media (max-width: 860px) {
+    #mha_nb .mha-nb-page > div.mha-nb-atlas { grid-template-columns: minmax(0, 1fr); }
+    #mha_nb .mha-nb-side { display: contents; }
+    #mha_nb .mha-nb-side:first-child > .mha-nb-box { order: 1; }
+}
+@media (max-width: 600px) {
+    #mha_nb .mha-nb-tag { font-size: 0.8em; padding: 0 4px; }
+    #mha_nb .mha-nb-city { font-size: 0.68em; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #mha_nb .mha-nb-pin[data-state=fight] .mha-nb-sign { animation: none; }
+}
+
 @media (max-width: 600px) {
     .mha-scene-bar { height: 48px; }
     .mha-bar-face { width: 34px; height: 34px; }
@@ -356,6 +422,8 @@
     #mha_nb .mha-nb-tabs { padding: 8px 10px 0; gap: 6px; }
     #mha_nb .mha-nb-tabs button { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.82em; min-height: 46px; }
     #mha_nb .mha-nb-tabs span { margin: 0; }
+    #mha_nb .mha-nb-tabs { grid-template-columns: repeat(7, minmax(0, auto)); gap: 4px; }
+    #mha_nb .mha-nb-tabs button { padding: 4px 1px; font-size: 0.74em; }
     #mha_nb .mha-nb-body { padding: 10px 10px 24px; }
     #mha_nb .mha-nb-burst { width: 68px; height: 68px; font-size: 1.8em; }
     #mha_nb .mha-nb-scene { gap: 10px; }
