@@ -14,7 +14,7 @@
 import { DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, runThrough, indexing, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, parseHud, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, playerIn, withoutNames, withoutSharedNames, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, pageExtrasOf, findMentions, namesSomeone, normalizeName, readingRecords, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, isWorldBook, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage } from './world.js';
-import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, spanOf } from './fronts.js';
+import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, battleNow, spanOf } from './fronts.js';
 import { hasEmbeddedRules, charactersFactsFromEntries, worldFactsFromEntries } from './embedded.js';
 import { WHATIF_DEFAULTS, WHAT_IFS, BY_ID, BRANCHES, allowed, applyEdits, withoutGone } from './whatif.js';
 import { NOTEBOOK_DEFAULTS } from './looks.js';
@@ -39,7 +39,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.44.0';
+const VERSION = '1.44.1';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -652,6 +652,11 @@ function decide(worlds) {
     const timetables = cfg.enabled ? indexCache.get(worlds.story[0])?.index?.timetables : null;
     const trail = timetables?.has(era) ? sceneTrail(chat()) : null;
     const behind = trail && cfg.sceneMenu ? leftBehind(timetables, trail, era, cfg, on) : null;
+    // Who is in the scene is worked out even when character routing is off: the world book needs it for Quirks, and an event
+    // on several fronts for telling which of them the player is on.
+    const castRules = rulesOf(worlds.characters[0]) ?? shipped.characters;
+    const cast = castRules ? selectCharacters(castRules, routed, cfg) : null;
+    const battle = trail && cfg.sceneMenu && cfg.otherFronts ? battleNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null;
     if (cfg.enabled) {
         const seenIds = new Set();
         for (const world of worlds.story) {
@@ -661,7 +666,7 @@ function decide(worlds) {
             // that setting is on) and the menu can tell when the era is ending.
             const progress = cfg.sceneMenu ? readProgress(chat(), era) : null;
             const companyFor = kin => sideCompany(people, state.userText, kin, cfg.playerCharacter ? whoIsPlayed(people, changes?.players, me, routed.setup) : null);
-            const result = select(storyView(cached.index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind });
+            const result = select(storyView(cached.index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind, battle });
             if (result.menu?.text) result.menu.text = recast.say(result.menu.text);
             if (memory && cached.index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
                 const { uid, id, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;
@@ -674,9 +679,6 @@ function decide(worlds) {
         }
     }
 
-    // Who is in the scene is worked out even when character routing is off: the world book needs it for Quirks.
-    const castRules = rulesOf(worlds.characters[0]) ?? shipped.characters;
-    const cast = castRules ? selectCharacters(castRules, routed, cfg) : null;
     const characters = [];
     if (cfg.routeCharacters) {
         const seen = new Set();
@@ -1689,9 +1691,9 @@ function earlierLine(e) {
 }
 
 function frontsHead(f) {
-    if (f.over) return `Other fronts: ${f.title}: over by the story's clock. Nothing is sent.`;
+    if (f.over) return `Other fronts: ${f.title}: over ${f.said ? 'in this story' : "by the story's clock"}. Nothing is sent.`;
     const clock = f.passed ? `, moved on by the story's clock (${spanOf(f.passed)})` : '';
-    const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself${f.held ? ', as far as it goes until the bot names a later scene' : ''}` : '';
+    const by = f.moved ? `, ${f.moved} ${f.moved === 1 ? 'step' : 'steps'} on by itself${f.held ? ', now it waits for the story' : ''}` : f.told ? ', as the bot says' : '';
     return `Other fronts: ${f.title}, step ${f.step + 1} of ${f.steps}${clock}${by}: ${f.label}`;
 }
 

@@ -286,7 +286,15 @@ fronts that can be seen or heard from far off, what someone elsewhere would noti
 in the book, so SillyTavern never loads them; the router reads them.
 
 - An event starts when the bot names one of its scenes with `Scene=`. Its step is the furthest step whose scenes
-  the bot has named. In a battle it also moves one step on by itself after three replies in a row in which it did
+  the bot has named. A story that takes its own way through the event names none (`Scene=none`), so from 1.44.1 the
+  scene menu also lists the event's stages while it is under way, and the bot writes the one its reply has reached into the
+  routing comment: `Scene=none; Stage=18`, or `Stage=over` when the event is over in this story, however it ended. The other
+  fronts follow at once, and the scenes the story has passed are not offered any more. An earlier stage counts only
+  when three replies in a row say one; that also puts right a scene it has named by mistake.
+- After replies that name no scene, the menu's "Next" lines are the scenes of the fronts the player is on, by who is in
+  the scene, and not those of the front that was named last. If you have left Toga for Shigaraki, you are offered
+  Shigaraki's scenes.
+- In a battle the event also moves one step on by itself after three replies in a row in which it did
   not move (a setting), so the other fronts go on while the player stays in one place or leaves the book's
   scenes. From 1.26.1 it goes at most two steps (a setting) past the furthest step the bot has named and then waits
   for the story, so a long talk in the middle of a battle cannot run it to its end. A quieter event that runs over days moves only by the scenes named and by the story's clock. Replies in
@@ -302,7 +310,8 @@ in the book, so SillyTavern never loads them; the router reads them.
   the scene menu: "[Elsewhere right now: …]", with the reminder that nobody in the scene knows any of it unless
   they can see or hear it or word reaches them, and that where the story has already changed what happened to
   these people, the story wins.
-- The front of the scene the bot last named is left out, and so is any front with someone in the reply's Cast
+- The front of the scene the bot last named is left out until a later reply has people of another front there and none of
+  its own (or three replies have named nobody of any front), and so is any front with someone in the reply's Cast
   line (or placed by a scene tracker): the role-play decides what happens there. Someone the reply only mentions
   does not count, so a far-off glimpse of Dabi's fire does not take Dabi's front out of the note.
 - An event ends when the bot names a scene of its aftermath, or when the period changes.

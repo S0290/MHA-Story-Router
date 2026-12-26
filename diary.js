@@ -87,7 +87,7 @@ function parseReply(mes) {
     const beat = clean(scene.beat) || (words(scene.title) > 4 ? clean(scene.title) : '');
     if (!era || (!beat && !scene.title)) return null;
     const body = now?.body ?? '';
-    const cast = (/Cast:\s*([^;>]*)/i.exec(body)?.[1] ?? '').split(/,(?![^(]*\))/).map(clean).filter(x => x && !/^[-–—\s]+$/.test(x) && isThere(x)).map(x => x.replace(/\s*\([^)]*\)/g, '').replace(/[\s–—-]+$/, '')).filter(x => x && !RE_NOBODY.test(x));
+    const cast = (/Cast:\s*((?:(?!\(?\bStage\s*=)[^;>])*)/i.exec(body)?.[1] ?? '').split(/,(?![^(]*\))/).map(clean).filter(x => x && !/^[-–—\s]+$/.test(x) && isThere(x)).map(x => x.replace(/\s*\([^)]*\)/g, '').replace(/[\s–—-]+$/, '')).filter(x => x && !RE_NOBODY.test(x));
     return {
         era, title: clean(scene.title), beat, time: clean(fields.time), location: clean(fields.location), condition: clean(fields.condition), line: steps(clean(fields.location)),
         code: parseSceneChoice(body)?.code ?? null, cast: [...new Set(cast)], changed: parseChanged(body), happened: parseHappened(body),

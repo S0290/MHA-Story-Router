@@ -476,10 +476,19 @@ export function parseSceneChoice(rest) {
     const m = RE_SCENE_FIELD.exec(String(rest ?? ''));
     if (!m) return null;
     // The value ends at a comma or at "Cast:" when the bot left the semicolon out.
-    const raw = m[1].split(/\bCast\s*:/i)[0].split(',')[0].trim();
+    const raw = m[1].split(/\bCast\s*:|\(?\bStage\s*[=:]/i)[0].split(',')[0].trim();
     const code = /(\d{1,3})\s*[.:·]\s*(\d{1,2})(?!\d)/.exec(raw);
     if (code) return { raw, code: `${pad2(code[1])}.${pad2(code[2])}`, none: false };
     return { raw, code: null, none: /^(?:none|no|null|n\/?a|original|free\s*play|off[- ]?canon|[-—]*)$/i.test(raw) };
+}
+
+/**
+ * "Stage=19" or "Stage=over" in a routing comment: how far an event on several fronts has got (see fronts.js). It may stand
+ * anywhere in the comment, in the braces of the example or in quotation marks; with a colon only where a field begins.
+ */
+function parseStage(rest) {
+    const m = /(?:(?:^|[|;,(\s])Stage\s*=|(?:^|[|;]|\bnone\b\s*,?)\s*Stage\s*:)\s*["'“{[]?\s*(\d{1,2}(?!\d)|over|ended|finished|done)\b/i.exec(String(rest ?? ''));
+    return !m ? null : /^\d/.test(m[1]) ? Number(m[1]) : 'over';
 }
 
 /**
@@ -613,7 +622,7 @@ export function parsePlayer(body) {
     for (; end < source.length; end++) {
         if (source[end] === '(') depth++;
         else if (source[end] === ')') depth = Math.max(0, depth - 1);
-        else if (source[end] === ';' && (!depth || !source.slice(end).includes(')')) && /^;\s*(?:(?:Cast|Changed|Happened|Scene)\s*[:=]|[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2})/i.test(source.slice(end))) break;
+        else if (source[end] === ';' && (!depth || !source.slice(end).includes(')')) && /^;\s*(?:(?:Cast|Changed|Happened|Scene|Stage)\s*[:=]|[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2})/i.test(source.slice(end))) break;
     }
     const said = source.slice(start.index + start[0].length, end).replace(/\s*-{2,}\s*$/, '').replace(/\s+/g, ' ').replace(/[\s;,.]+$/, '').trim();
     // "Name (what is different)", or with a comma, a dash or a colon in place of the bracket.
@@ -629,7 +638,7 @@ function readField(body, field) {
         while (i < source.length) {
             const rest = source.slice(i);
             // The next field of the comment: Cast, another Changed, or somebody's state code.
-            if (/^[\s;,|]*(?:Cast|Changed|Happened|Player|Scene)\s*[:=]/i.test(rest) || /^[\s;,|]*[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2}/.test(rest)) break;
+            if (/^[\s;,|]*(?:Cast|Changed|Happened|Player|Scene|Stage)\s*[:=]/i.test(rest) || /^[\s;,|]*[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2}/.test(rest)) break;
             const head = /^[\s;,|]*(?:and\s+)?([^;,|()]{2,60}?)\s*(?=\()/.exec(rest);
             if (!head) {
                 // Written with a dash or a colon instead of brackets.
@@ -701,7 +710,7 @@ export function readChanges(messages) {
         for (const answer of parseHappened(body)) answers.push({ ...answer, era, at: i });
         const player = parsePlayer(body);
         if (player) players.push({ ...player, era, at: i, speaker });
-        const cast = (/Cast:\s*([^;>]*)/i.exec(body)?.[1] ?? '').split(/,(?![^(]*\))/).map(x => x.trim()).filter(Boolean);
+        const cast = (/Cast:\s*((?:(?!\(?\bStage\s*=)[^;>])*)/i.exec(body)?.[1] ?? '').split(/,(?![^(]*\))/).map(x => x.trim()).filter(Boolean);
         // `there` is who stands in the scene in person: someone canon has dead by now, reply after reply, is alive here.
         replies.push({ era, names: [...cast.flatMap(x => [x, x.replace(/\s*\([^)]*\)/g, '')]), ...given.flatMap(g => g.names)], there: cast.filter(isThere).map(x => x.replace(/\s*\([^)]*\)/g, '')) });
         const branches = mes.includes('MHA_BRANCHES') ? lastMatch(RE_BRANCHES, mes) : null;
@@ -727,7 +736,8 @@ const DECLARED_FOR = 10;
  * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
  * `gap` is how many minutes of the story have passed since the reply before it in the same period: by the HUD's clock, or
  * by what the player wrote when the HUD has none. The list's own `pending` is the same for a message not answered yet.
- * @returns {{era: string|null, code: string|null, paused: boolean, gap: number}[] & {pending: number}}
+ * `stage` is what the bot says about how far an event on several fronts has got, for a reply that names no scene of it.
+ * @returns {{era: string|null, code: string|null, stage: number|'over'|null, paused: boolean, gap: number}[] & {pending: number}}
  */
 export function sceneTrail(messages) {
     const trail = [];
@@ -744,7 +754,7 @@ export function sceneTrail(messages) {
         era = current ? normalizeEra(current[1]) : era;
         const time = parseHud(mes)?.fields?.time ?? '', passed = time && clocks.has(era) ? minutesBetween(clocks.get(era), time) : null;
         const paused = aside && (!stand || stand === standOf(before));
-        trail.push({ era: current ? normalizeEra(current[1]) : null, code: choice?.code ?? null, paused, gap: paused ? 0 : passed?.sure ? passed.minutes : Math.max(passed?.minutes ?? 0, said) });
+        trail.push({ era: current ? normalizeEra(current[1]) : null, code: choice?.code ?? null, stage: current ? parseStage(current[2]) : null, paused, gap: paused ? 0 : passed?.sure ? passed.minutes : Math.max(passed?.minutes ?? 0, said) });
         // A look back leaves the clock of the present alone. One that goes on for long is the bot putting its clock right.
         if (time && (!passed?.back || ++back >= LOOK_BACK_ENDS)) { clocks.set(era, time); back = 0; }
         said = 0;
@@ -885,7 +895,7 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
             }
         }
         if (current) {
-            const cast = /Cast:\s*([^;>]*)/i.exec(current[2] ?? '');
+            const cast = /Cast:\s*((?:(?!\(?\bStage\s*=)[^;>])*)/i.exec(current[2] ?? '');
             // A note in brackets after a name says how the person is there ("Inko Midoriya (hallucination)", the
             // scene menu allows it for visions and echoes). The name is what counts, and a comma inside the note
             // must not split it into two names.
@@ -2130,6 +2140,7 @@ export function formatMenu(menu) {
         // that says how they speak.
         'Cast also names anyone who takes part unseen (inside a wall, behind a door, in the dark), by phone, text, chat or radio, and anyone who appears in the scene only as a vision, hallucination, dream or echo; a short note in brackets after the name may say so, for example Cast: {names}, {name} (on the phone), {name} (hallucination).',
         'Use the code of the scene below that your reply plays out. When the reply moves on to another listed scene, use that one. When it is an original scene that none of them describes, write Scene=none.',
+        ...(menu.stages ?? []),
     ];
     if (menu.current) lines.push(`Current: ${menuLine(menu.current)}`);
     else if (menu.lastNamed) lines.push(`Last scene named in this story: ${menuLine(menu.lastNamed)}`);
@@ -2176,7 +2187,7 @@ export function formatMenu(menu) {
  * Chooses what the menu offers: the scene the bot last named, the beats that follow it in the book, and the
  * scenes of the era that best match the conversation.
  */
-function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null, moved = 0, sides = [], limit = Infinity, behind = null) {
+function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null, moved = 0, sides = [], limit = Infinity, behind = null, battle = null) {
     const isGone = doc => !!behind?.codes.has(doc.code);
     const brief = doc => ({ uid: doc.uid, code: doc.code, title: doc.title, chapterTitle: doc.chapterTitle });
     const current = choice.status === 'chosen' ? choice.doc : null;
@@ -2198,12 +2209,17 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         // A side story goes on to its own end, and then back to where the period stood.
         const side = sideStand(eraIndex, from, progress);
         const at = side ? side.at : eraIndex.ordered.indexOf(from);
-        const after = moved && from === lastNamed ? eraIndex.ordered.filter(d => d.chapter === moved)
+        // In an event on several fronts the story goes on where the player is: with the scenes of the fronts whose people are
+        // there, from the stage the event has reached, and not with the front of the scene that was named last.
+        // (Unless the story has gone on to a chapter in which the event has no scenes.)
+        const inBattle = battle && from === lastNamed && battle.all.has(from.code) && !isSide(from) && (!moved || [...battle.all.keys()].some(code => eraIndex.byCode.get(code)?.chapter === moved));
+        const after = inBattle ? [...battle.next.map(code => eraIndex.byCode.get(code)).filter(Boolean), ...eraIndex.ordered.slice(Math.max(...[...battle.all.keys()].map(code => eraIndex.ordered.indexOf(eraIndex.byCode.get(code)))) + 1)]
+            : moved && from === lastNamed ? eraIndex.ordered.filter(d => d.chapter === moved)
             : side ? [...side.rest, ...eraIndex.ordered.slice(at + 1)]
             : at < 0 ? [] : eraIndex.ordered.slice(at + 1);
         for (const doc of after) {
             if (next.length >= Math.max(0, cfg.menuNext)) break;
-            if (played.has(doc.uid) || isGone(doc) || (apart && doc.chapter !== from.chapter)) continue;
+            if (played.has(doc.uid) || listed.has(doc.uid) || isGone(doc) || (apart && doc.chapter !== from.chapter)) continue;
             next.push(doc);
             listed.add(doc.uid);
         }
@@ -2243,8 +2259,10 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
     // Without any scene named so far, the best match shows about where the story stands.
     const best = current || lastNamed ? null : others.find(doc => !isSide(doc));
     const reach = progress && !moved ? Math.max(limit, best ? best.chapter + 1 : 0) : Infinity;
+    // Within an event the stage tells what is still to come, and not the number of the chapter.
+    const later = doc => (isSide(doc) ? false : battle?.all.has(doc.code) ? battle.all.get(doc.code) > battle.step + battle.near : doc.chapter > reach);
     const menu = {
-        era, apart, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(doc => ({ ...brief(doc), ...(doc.chapter > reach && !isSide(doc) ? { later: true } : {}) })),
+        stages: battle?.ask, era, apart, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(doc => ({ ...brief(doc), ...(later(doc) ? { later: true } : {}) })),
         passed: from ? (behind?.events ?? []).filter(e => e.all.has(from.code)).map(e => e.text) : [],
         lastNamed: lastNamed && brief(lastNamed), played: shown.map(brief), playedEarlier: playedDocs.length - shown.length,
         ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })), skip: ending.skip ?? null, chain: ending.chain ?? [], byMatch: !!ending.byMatch },
@@ -2513,10 +2531,11 @@ function goneBy(progress, codes) {
  * @param {ReturnType<typeof buildIndex>} index
  * @param {ReturnType<typeof readState>} state
  * @param {Partial<typeof DEFAULT_SETTINGS>} [settings]
- * @param {{eraOverride?: string|null, pins?: number[], branches?: string[], progress?: ReturnType<typeof readProgress>, behind?: object|null}} [prefs]
+ * @param {{eraOverride?: string|null, pins?: number[], branches?: string[], progress?: ReturnType<typeof readProgress>, behind?: object|null, battle?: object|null}} [prefs]
  *   Per-chat choices, and how far the bot has taken the story in this era (see readProgress)
  */
 export function select(index, state, settings = {}, prefs = {}) {
+    const battle = prefs.battle ?? null;
     const behind = prefs.behind?.codes?.size ? prefs.behind : null;
     if (behind?.done.size && prefs.progress) prefs = { ...prefs, progress: goneBy(prefs.progress, behind.done) };
     const cfg = { ...DEFAULT_SETTINGS, ...settings };
@@ -2614,7 +2633,9 @@ export function select(index, state, settings = {}, prefs = {}) {
         // A recap counts as the era's last chapter wherever the book files it, and the HUD line does not let it
         // through early.
         const chapterOf = doc => (doc.recap ? Math.max(doc.chapter, eraIndex.lastChapter) : doc.chapter);
-        const tooFar = x => !x.isNeighbour && !isSide(x.doc) && (x.doc.recap || !x.viaLine) && x.doc.era === era && chapterOf(x.doc) > limit;
+        // A scene of the event under way that is due by its stage is not ahead, whatever chapter the book files it in.
+        const isDue = doc => battle?.all.has(doc.code) && battle.all.get(doc.code) <= battle.step + 1;
+        const tooFar = x => !x.isNeighbour && !isSide(x.doc) && (x.doc.recap || !x.viaLine) && x.doc.era === era && chapterOf(x.doc) > limit && !isDue(x.doc);
         result.progress = { chapter: reached, limit, named: named > 0, own: own > 0, heldBack: passing.filter(tooFar).length, ...(moved && reached === moved ? { moved: true } : {}) };
         passing = passing.filter(x => !tooFar(x));
     }
@@ -2690,7 +2711,7 @@ export function select(index, state, settings = {}, prefs = {}) {
         && [...chosen.values()].some(p => p.era === nextEra && /\(neighbouring era\)$/.test(p.reason));
     const first = pointed && chosen.has(pointed.doc.uid) ? pointed.doc : null;
     const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift, first, side) : null;
-    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null, moved, sides, result.progress?.limit, behind) : null;
+    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null, moved, sides, result.progress?.limit, behind, battle) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)
         .map(x => ({ uid: x.doc.uid, title: x.doc.title, era: x.doc.era, score: x.combined, coverage: x.coverage, hits: x.hits.map(label) }));

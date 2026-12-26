@@ -19,6 +19,9 @@
  * The story's own clock counts as well. When the HUD jumps from 14:26 to 17:45, or the player writes "LATER", the event has
  * gone on by as much of its length (`lasts`, in minutes) as has passed, and is over once all of it has. A scene the bot
  * names after that is better knowledge and puts the event where that scene is; otherwise it never goes back.
+ * A story that goes its own way names no scenes ("Scene=none") and moves through the event all the same: the tower falls
+ * although nobody has played what comes before. So the scene menu gives the bot the stages of the event, and the bot writes
+ * the one its reply has reached into the routing comment ("Scene=none; Stage=18"), or that the event is over.
  * Each reply, the bot is sent the lines of the current step for every front that the player is not on.
  */
 import { normalizeEra } from './core.js';
@@ -85,25 +88,31 @@ export function readTimetables(entries) {
         if (!byEra.has(era)) byEra.set(era, []);
         byEra.get(era).push(arc);
     }
+    // The scenes of the other events of the period: once one of them is named, what the bot says of the stage is about that event.
+    for (const arcs of byEra.values()) for (const arc of arcs) arc.rivals = new Set(arcs.filter(x => x !== arc).flatMap(x => [...x.codeStep.keys()]).filter(code => !arc.codeStep.has(code)));
     return byEra;
 }
 
 /**
  * Where one event stands, read from every reply of the bot.
  * @param {ReturnType<typeof readTimetables> extends Map<any, (infer A)[]> ? A : any} arc
- * @param {{era: string|null, code: string|null, paused?: boolean}[]} trail Every reply of the bot, oldest first (see sceneTrail in core.js)
+ * @param {{era: string|null, code: string|null, stage?: number|'over'|null, paused?: boolean}[]} trail Every reply of the bot, oldest first (see sceneTrail in core.js)
  * @param {number} every Replies without movement after which a battle moves one step on by itself; 0 for never
  * @param {number} [ahead] How many steps at most it moves by itself past the furthest step whose scenes were named
- * @returns {{step: number, ended: boolean, over: boolean, passed: number, from: number, front: string|null, last: number, moved: number, held: boolean}|null} null
+ * @returns {{step: number, ended: boolean, over: boolean, said: boolean, told: boolean, code: string|null, passed: number, from: number, front: string|null, frontAt: number, last: number, moved: number, held: boolean}|null} null
  *   while the bot has named none of the event's scenes. `front` is the front of the last of its scenes the bot
  *   named, `last` the reply that named it, `moved` how many steps the event has moved by itself since a scene was
  *   last named, `held` whether it is waiting for the story because it has gone as far ahead as it may, `passed` the minutes
  *   by which the story's clock has moved it on since then, `from` the step it did so from, `over` whether it has ended by that clock
+ *   or, with `said`, by the bot's word, `told` whether the bot has said which stage it is at, `code` the scene named last, `frontAt` the reply that named it
  */
 export function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhead) {
     let step = -1, ticks = 0, started = false, ended = false, front = null, last = -1, moved = 0, named = -1;
     // Where the clock has brought it: from which step, how many minutes on, and the furthest step known one way or the other.
     let from = -1, passed = 0, over = false, known = -1, code = null;
+    // What the bot says of the stage, and whether that is about this event.
+    let told = -1, back = 0, mine = false, said = false, frontAt = -1;
+    const final = arc.steps.length - 1;
     const limit = Math.max(0, Math.round(Number(ahead)) || 0);
     const moves = () => started && !ended && arc.pace === 'battle' && every > 0 && limit > 0;
     // What is said beside the story takes no time in it.
@@ -128,12 +137,40 @@ export function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhe
         }
         return true;
     };
+    /** The bot says how far the event has got. @returns {boolean} whether that is news */
+    const hear = (stage, i) => {
+        if (stage === 'over') {
+            if (over) return false;
+            ended = over = said = true;
+            passed = 0;
+            last = i;
+            return true;
+        }
+        const at = Math.min(final, Math.max(0, stage - 1));
+        // The same stage once more says nothing new.
+        if (at >= known) back = 0;
+        if (at === told || (ended && !over)) return false;
+        // Back to an earlier stage only when three replies in a row say one (a scene named by mistake lies far ahead), or when
+        // it was merely the clock that had gone further. Small models lose their place in a long event now and then.
+        if (at < known && !passed && !over && ++back < BACK) return false;
+        named = Math.min(named, at);
+        if (at !== known) ticks = moved = 0;
+        step = at === known ? Math.max(step, at) : at;
+        told = known = from = at;
+        passed = 0;
+        ended = over = said = false;
+        back = 0;
+        last = i;
+        return true;
+    };
     (trail ?? []).forEach((r, i) => {
         // A reply in another period (a film, a flashback period) leaves this event's clock alone.
         if (r.era && r.era !== arc.era) return;
         const hit = r.code ? arc.codeStep.get(r.code) : null;
+        if (r.code) mine = hit ? true : mine && !arc.rivals?.has(r.code);
         // The scene that was named before, named again: nothing new about where the event stands, so its clock goes on.
-        if (hit && r.code === code && (passed || r.gap >= PASSES[arc.pace])) {
+        if (hit && r.code === code && (passed || told >= 0 || r.gap >= PASSES[arc.pace])) {
+            frontAt = i;
             last = i;
             if (!pass(r.gap)) tick(r.paused);
             return;
@@ -143,13 +180,15 @@ export function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhe
             started = true;
             ended = false;
             front = hit.front;
-            last = i;
+            last = frontAt = i;
             moved = 0;
             named = Math.max(named, hit.step);
             // The clock's reckoning gives way to a scene that is really played.
-            if (passed) step = named;
+            if (passed || told >= 0) step = named;
             passed = 0;
-            over = false;
+            told = -1;
+            back = 0;
+            over = said = false;
             from = known = named;
             if (hit.step > step) {
                 step = hit.step;
@@ -163,16 +202,69 @@ export function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhe
         const [chapter, scene] = (r.code ?? '').split('.').map(Number);
         if (started && r.code && arc.ends.some(x => x.chapter === chapter && scene >= x.from)) {
             ended = true;
-            over = false;
+            over = said = false;
             code = null;
             return;
         }
+        if (started && mine && !r.paused && r.stage && hear(r.stage, i)) return;
         if (!pass(r.gap)) tick(r.paused);
     });
     // What the player's newest message lets pass, before the bot has answered it.
     pass(trail?.pending);
     const held = moves() && step < arc.steps.length - 1 && step >= known + limit;
-    return started ? { step, ended, over, passed, from, front, last, moved, held } : null;
+    return started ? { step, ended, over, said, told: told >= 0, code, passed, from, front, frontAt, last, moved, held } : null;
+}
+
+/** After how many replies the front of the scene named last is left when nobody of any front is there to tell. */
+const FRONT_LEFT = 3;
+/** So many replies in a row have to say an earlier stage before the event goes back to it. */
+const BACK = 3;
+/**
+ * The fronts the player is on: those whose people are in the scene, and that of the scene the bot named last until the story has
+ * left it. It has when a later reply has people of another front there and none of its own.
+ */
+function frontsHere(arc, progress, trail, present) {
+    const here = new Set(arc.fronts.filter(f => [...f.people].some(n => present?.has(n))).map(f => f.id));
+    const since = (trail ?? []).slice(progress.frontAt + 1).filter(r => !r.paused && (!r.era || r.era === arc.era)).length;
+    if (progress.front && !(since >= FRONT_LEFT || (since > 0 && here.size))) here.add(progress.front);
+    return here;
+}
+/** Of the events under way, the one whose scenes the bot named last. */
+const latest = list => list.reduce((best, x) => (!best || x.progress.last > best.progress.last ? x : best), null);
+
+/**
+ * The event under way. When the bot has said of one that it is over in this story, then those whose scenes it named before are
+ * past as well, until it names a scene of theirs again.
+ */
+const underWay = events => {
+    const said = latest(events.filter(x => x.progress.said))?.progress.last ?? -1;
+    return latest(events.filter(x => !x.progress.ended && x.progress.last >= said));
+};
+
+/** So many steps past the one the event is at are near: further on, the menu says that the story has to get there first. */
+const NEAR = 3;
+/** An event with fewer steps than this needs no asking. */
+const ASK_FROM = 3;
+/**
+ * The event under way for the scene menu: which of its scenes come next where the player is, and what to ask the bot.
+ * @returns {{step: number, near: number, all: Map<string, number>, next: string[], ask: string[]}|null} `all` has the step of every scene
+ *   of the event, `next` the scenes from the present step on, those of the fronts the player is on; `ask` are lines for the menu
+ */
+export function battleNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = new Set()) {
+    const best = underWay(eventsNow(timetables, trail, era, cfg, on));
+    if (!best) return null;
+    const { arc, progress } = best, here = frontsHere(arc, progress, trail, present), codes = [...arc.codeStep], at = codes.findIndex(([code]) => code === progress.code);
+    // What is still to come: from the stage that is known, and not from where the event has merely gone by itself. On the front of the
+    // scene named last it is what follows that scene, until the bot says that the event is further on.
+    const start = progress.passed ? progress.step : progress.from;
+    const scenes = codes.filter(([, x], i) => (x.front === progress.front && !progress.told && at >= 0 ? i > at : x.step >= start)), mine = scenes.filter(([, x]) => here.has(x.front));
+    return {
+        step: progress.step, near: NEAR, all: new Map([...arc.codeStep].map(([code, x]) => [code, x.step])), next: [...mine, ...scenes.filter(([, x]) => !here.has(x.front))].map(([code]) => code),
+        ask: arc.steps.length < ASK_FROM ? [] : [
+            `"${applyEdits(arc.title, arc.edits, on)}" is under way, on several fronts at once, and it goes on while this story takes its own way through it. Whenever you write Scene=none during it, add the stage it has reached at the end of your reply: Scene=none; Stage={number}. Judge by what is happening in the scene and by what has really happened in this story so far, on every front; stages this story has skipped or changed do not matter. The last stage known for certain is ${start + 1}, ${start + 1 < arc.steps.length ? 'and it only goes forward: it may be well past that by now. Once the event is over in this story, however it ended, write' : 'and none comes after it. If the event is over by now in this story, however it ended, and people are only dealing with what it left behind, write'} Stage=over.`,
+            `Its stages: ${arc.steps.map((s, i) => `${i + 1} ${applyEdits(s.label, arc.edits, on)}`).join(' · ')}`,
+        ],
+    };
 }
 
 /** "about 3 hours" */
@@ -203,14 +295,14 @@ function eventsNow(timetables, trail, era, cfg, on) {
 export function leftBehind(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set()) {
     const codes = new Set(), done = new Set(), events = [];
     for (const { arc, progress: p } of eventsNow(timetables, trail, era, cfg, on)) {
-        if (!p.passed || arc.pace !== 'battle') continue;
-        const gone = [...arc.codeStep].filter(([, x]) => (p.over ? x.front !== p.front || x.step < p.from || p.passed >= arc.lasts : x.step < p.step && x.front !== p.front)).map(([code]) => code);
+        if (!p.said && (!(p.passed || p.told) || arc.pace !== 'battle')) continue;
+        const gone = [...arc.codeStep].filter(([, x]) => (p.over ? p.said || x.front !== p.front || x.step < p.from || p.passed >= arc.lasts : x.step < p.step && (p.told ? x.step < p.from : x.front !== p.front))).map(([code]) => code);
         if (!gone.length) continue;
         for (const code of gone) { codes.add(code); if (p.over) done.add(code); }
         const title = applyEdits(arc.title, arc.edits, on);
         events.push({
             all: new Set(arc.codeStep.keys()), over: p.over,
-            text: `Since that scene ${spanOf(p.passed)} of story time ${/ 1 /.test(` ${spanOf(p.passed)} `) ? 'has' : 'have'} passed. ${p.over ? `The event "${title}" is over by now` : `The event "${title}" has gone on to this point: ${applyEdits(arc.steps[p.step].label, arc.edits, on)}`}. The scenes of it that lie in between are not on offer any more. They have happened elsewhere, as in canon except where this story has gone another way: do not play them as if they were still to come.`,
+            text: `${p.passed ? `Since that scene ${spanOf(p.passed)} of story time ${/ 1 /.test(` ${spanOf(p.passed)} `) ? 'has' : 'have'} passed. ` : ''}${p.over ? `The event "${title}" is over by now` : `The event "${title}" has gone on to this point: ${applyEdits(arc.steps[p.step].label, arc.edits, on)}`}. The scenes of it that lie in between are not on offer any more. They have happened elsewhere, as in canon except where this story has gone another way: do not play them as if they were still to come.`,
         });
     }
     return codes.size ? { codes, done, events } : null;
@@ -224,28 +316,25 @@ export function leftBehind(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = n
  * @param {Set<string>} present Every normalised name of everyone in the current scene
  * @param {{frontsEvery?: number, frontsAhead?: number}} cfg
  * @param {Set<string>} [on] The what-ifs that hold in this story (see whatif.js)
- * @returns {{arc: string, uid: number, title: string, pace: string, step: number, steps: number, label: string, moved: number, held: boolean, over: boolean, passed: number,
+ * @returns {{arc: string, uid: number, title: string, pace: string, step: number, steps: number, label: string, moved: number, held: boolean, over: boolean, said?: boolean, told?: boolean, passed: number,
  *   here: string[], shown: string[], text: string}|null} null when no event of the period is under way or over by the story's clock. `here` are the
  *   labels of the fronts left out because the player is on them, `shown` those sent, `text` the note ('' when
  *   every front with a line is one the player is on)
  */
 export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = new Set()) {
     const events = eventsNow(timetables, trail, era, cfg, on);
-    // Of the events under way, the one whose scenes the bot named last.
-    const latest = list => list.reduce((best, x) => (!best || x.progress.last > best.progress.last ? x : best), null);
-    const best = latest(events.filter(x => !x.progress.ended));
+    const best = underWay(events);
     // One that is over by the story's clock has nothing to send; the panel says so.
     const past = best ? null : latest(events.filter(x => x.progress.over));
     if (past) return {
-        arc: past.arc.id, uid: past.arc.uid, title: applyEdits(past.arc.title, past.arc.edits, on), pace: past.arc.pace, over: true, passed: past.progress.passed,
+        arc: past.arc.id, uid: past.arc.uid, title: applyEdits(past.arc.title, past.arc.edits, on), pace: past.arc.pace, over: true, said: past.progress.said, passed: past.progress.passed,
         step: past.progress.step, steps: past.arc.steps.length, label: '', moved: 0, held: false, here: [], shown: [], text: '',
     };
     if (!best) return null;
     const { arc, progress } = best;
     const step = arc.steps[progress.step];
     // The player is on the front of the scene the bot last named, and on any front whose people are in the scene.
-    const here = new Set(progress.front ? [progress.front] : []);
-    for (const f of arc.fronts) if ([...f.people].some(n => present?.has(n))) here.add(f.id);
+    const here = frontsHere(arc, progress, trail, present);
     const labelOf = f => applyEdits(f.label, arc.edits, on);
     const lines = [];
     const far = [];
@@ -260,7 +349,7 @@ export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS
     const text = lines.length ? formatFronts(title, lines, far) : '';
     return {
         arc: arc.id, uid: arc.uid, title, pace: arc.pace,
-        step: progress.step, steps: arc.steps.length, label: step.label, moved: progress.moved, held: progress.held, over: false, passed: progress.passed,
+        step: progress.step, steps: arc.steps.length, label: step.label, moved: progress.moved, held: progress.held, over: false, told: progress.told, passed: progress.passed,
         here: arc.fronts.filter(f => here.has(f.id)).map(labelOf), shown, text,
     };
 }
