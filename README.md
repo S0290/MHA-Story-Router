@@ -418,6 +418,15 @@ and on the next turn the router loads that scene.
   Shigaraki calling Machia, scene 07.02, as `Scene=none` because the menu it had been shown after one such reply
   still offered 02.31 to 02.33; and once Shigaraki sensed "One For All", the three best matches were 17.34,
   11.02 and 07.09, three different chapters, so it stayed stuck. Three of the five lie in chapter 7.)
+  An event you walk away from is over once its time has passed (since 1.45.1). You begin the room contest in MHA-10, go to
+  bed instead, and the next morning you sit in class: the contest has 24 scenes left, and the menu kept offering the next
+  three of them, that day and the day after, until the bot named another scene. Now, when a night (seven hours or more on
+  the story's clock) has passed since the last scene named, or six replies in a row have named none, the menu goes on with
+  the chapters after it, and the bot is told that the rest was skipped and not to lead back to it. While no night has passed, one scene
+  of it stays on offer, in case you come back. If your message goes back to it, with a word that
+  belongs to that chapter alone ("contest"), its scenes are on offer again. The
+  guard opens by a chapter for each day that passed, up to three. After a period's last chapter the menu offers the next
+  period. Battles, side stories and the years long before the story keep their own rules.
   In a chat where the bot has never written a `Scene` field, the guard does nothing. In the test chat it kept out
   17 scenes from later chapters over 26 turns and changed nothing else.
   The world book's situation entries (notes about one particular moment) are held back the same way when the
@@ -1392,7 +1401,7 @@ before.
 | Menu position | How many messages from the end of the chat the note is placed (default 1: just before your newest message). |
 | Hold back scenes from chapters the story has not reached | The chapter guard (default on). Off returns to loading any scene of the era that matches by wording. |
 | In a story of its own, take its place in the period from the best match | On (default): after two replies in a row with `Scene=none`, the chapter guard counts from the scene that matches the moment best, not from the era's first chapter. Off: such a story counts as at the era's start until the bot names a scene. |
-| Move a story on when it has left the chapter it was following | On (default): see "The chapter guard" above. When the bot named a scene near the end of a chapter and then answered `Scene=none`, and three of the five best matches lie in the same later chapter, the story counts as being in that chapter and the menu offers where it begins. Off: the menu goes on offering the last beats of the old chapter. Needs the scene menu. |
+| Move a story on when it has left the chapter it was following | On (default): see "The chapter guard" above. When the bot named a scene near the end of a chapter and then answered `Scene=none`, and three of the five best matches lie in the same later chapter, the story counts as being in that chapter and the menu offers where it begins. It also drops what was left of an event you walked away from, once a night has passed or six replies in a row have named no scene. Off: the menu goes on offering the beats of the old chapter. Needs the scene menu. |
 | Remember scenes already played | On (default): scenes the bot has named earlier in the chat are not offered again, and the menu says what has been played. Needs the scene menu. |
 | At a time skip, show the bot the periods that follow | On (default): see "A time skip" above. Needs the scene menu. |
 | In a story of its own, lead into the next period when its scenes match the moment | On (default): see "A story that walks into the next era" above. Needs the scene menu and "Allow a scene from the era just before or after". |

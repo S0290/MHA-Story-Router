@@ -540,6 +540,8 @@ export function readProgress(messages, era) {
     let chapter = 0, code = null, named = 0, usesMenu = false, furthest = null, furthestAt = -1, latest = null, originals = 0, streak = 0;
     const played = [];
     const shared = new Set();
+    // Since the scene named last in this era: the replies, and the time on the story's own clock.
+    let idle = 0, minutes = 0, clock = '';
     for (const m of messages ?? []) {
         if (!m || m.is_user) continue;
         const mes = String(m.mes ?? '');
@@ -553,10 +555,17 @@ export function readProgress(messages, era) {
         if (choice.code && Number(choice.code.split('.')[0]) >= SHARED_FROM) shared.add(Number(choice.code.split('.')[0]));
         if (normalizeEra(current[1]) !== era) continue;
         // A reply in this era that answered the menu with no scene of the book: Scene=none.
+        const time = parseHud(mes)?.fields.time?.replace(/\*+/g, '').trim() ?? '';
         if (!choice.code) {
             originals++;
+            idle++;
+            const passed = clock && time ? minutesBetween(clock, time) : null;
+            if (passed && !passed.back) minutes += passed.minutes;
+            if (time && !passed?.back) clock = time;
             continue;
         }
+        idle = minutes = 0;
+        clock = time;
         named++;
         if (!played.includes(choice.code)) played.push(choice.code);
         latest = choice.code;
@@ -571,7 +580,46 @@ export function readProgress(messages, era) {
             code = choice.code;
         }
     }
-    return usesMenu ? { chapter, code, named, furthest, played, latest, originals, streak, shared: [...shared] } : null;
+    return usesMenu ? { chapter, code, named, furthest, played, latest, originals, streak, shared: [...shared], idle, minutes } : null;
+}
+
+/** A night: when that much time has passed since the last scene named, what was left of its chapter is over. */
+const LEFT_MINUTES = 420;
+/** The same after so many replies in a row that named no scene, whatever the clock says. */
+const LEFT_REPLIES = 6;
+/** From among how many of the next scenes the one is taken that stays on offer while no night has passed. */
+const LEFT_NEAR = 5;
+/** Each day that passes may carry the story a chapter further, up to this many. */
+const LEFT_CHAPTERS = 3;
+/**
+ * Whether the story has left behind what it was playing: the room contest was called, the player went to bed, and now it is
+ * the next day. Without this the rest of the contest stayed on offer as what comes next for as long as the bot named no
+ * other scene. In the real chats, of 36 stories that named a scene again after a night without one, 3 went on with the
+ * beats that had been on offer, and of 17 after six replies or more on the same day, 2. (Within a few hours it was every
+ * third.) A message that skips the night counts at once.
+ * @param {ReturnType<typeof readProgress>} progress
+ * @param {number} [skip] The minutes the player's newest message lets pass (see skipMinutes)
+ * @returns {{minutes: number, replies: number, days: number, skipped: boolean}|null}
+ */
+export function leftSince(progress, skip = 0) {
+    if (!progress?.named) return null;
+    const replies = progress.idle ?? 0, before = replies ? progress.minutes ?? 0 : 0, minutes = before + skip;
+    if (minutes < LEFT_MINUTES && replies < LEFT_REPLIES) return null;
+    return { minutes, replies, days: Math.min(LEFT_CHAPTERS, Math.max(1, Math.round(minutes / 1440))), skipped: !replies };
+}
+
+/** In how many scenes of a chapter a word stands, and what share of its scenes in the period that is, to tell of the chapter. */
+const TELLING_SCENES = 3, TELLING_SHARE = 0.8;
+/**
+ * Whether the player's message goes back to the chapter the story has left: it has a word that belongs to that chapter and
+ * hardly anywhere else in the period, like "contest". Then its scenes are on offer again.
+ */
+export function comesBack(eraIndex, code, text) {
+    const chapter = eraIndex.byCode.get(code)?.chapter;
+    return !!chapter && [...new Set(tokenize(String(text ?? '')))].some(word => {
+        const all = eraIndex.ordered.filter(d => d.tf.has(word)), here = all.filter(d => d.chapter === chapter).length;
+        return here >= TELLING_SCENES && here >= all.length * TELLING_SHARE;
+    });
 }
 
 /** How many changes are kept in front of the bot, and how long one may be. */
@@ -1976,7 +2024,7 @@ function saidScene(index, era, nextEra, state, scored, cfg) {
  * old code, and none of the new era's entries can load.
  * @returns {{era: string, title: string, last: object, atLast: boolean, scenes: {doc: object, opening: boolean}[]}|null}
  */
-function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null, drift = false, first = null, stand = null) {
+function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null, drift = false, first = null, stand = null, away = null) {
     const nextEra = followingEra(index, era);
     const nextIndex = nextEra ? index.eras.get(nextEra) : null;
     if (!nextIndex?.ordered.length || !eraIndex.ordered.length) return null;
@@ -1985,7 +2033,9 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
     const at = stand ? stand.at : Math.max(-1, ...named.filter(Boolean).map(doc => eraIndex.ordered.indexOf(doc)));
     const left = eraIndex.ordered.length - 1 - at;
     // A side story is played to its end before the period closes.
-    const closing = at >= 0 && left < ERA_END_ZONE && !(stand?.rest.length > 1);
+    // What was left of the era's last chapter has been skipped with it.
+    const over = !!away && !stand && at >= 0 && !eraIndex.ordered.some(d => d.chapter > eraIndex.ordered[at].chapter);
+    const closing = at >= 0 && (left < ERA_END_ZONE || over) && !(stand?.rest.length > 1 && !(away && !away.skipped));
     // A time skip can leave the era from anywhere in it. So can the story itself, by playing a scene the book
     // files in the following era: a story of its own does not pass through this era's last scenes first.
     if (!skip && !closing && !drift) return null;
@@ -2093,9 +2143,10 @@ function sidesOnOffer(eraIndex, from, progress, text, companyFor = () => []) {
  * named.
  * @param {object[]} scored rankScenes at the usual sensitivity
  * @param {ReturnType<typeof readProgress>} progress
+ * @param {ReturnType<typeof leftSince>} [away] After a night the story can have left its chapter from anywhere in it
  * @returns {number}
  */
-function stalledAt(eraIndex, era, scored, progress) {
+function stalledAt(eraIndex, era, scored, progress, away = null) {
     if (!progress?.named || (progress.streak ?? 0) < STALL_AFTER) return 0;
     const last = eraIndex.byCode.get(progress.latest);
     if (!last) return 0;
@@ -2103,13 +2154,22 @@ function stalledAt(eraIndex, era, scored, progress) {
     const chapter = eraIndex.ordered.filter(d => d.chapter === last.chapter);
     const at = chapter.indexOf(last);
     const left = chapter.length - 1 - at;
-    if (at < 0 || left < 1 || left > STALL_END_ZONE) return 0;
+    if (at < 0 || (!away && (left < 1 || left > STALL_END_ZONE))) return 0;
     const played = new Set(progress.played ?? []);
     const top = scored.filter(x => x.passes && !x.isNeighbour && !x.doc.recap && !isSide(x.doc) && x.doc.era === era && !played.has(x.doc.code)).slice(0, STALL_TOP);
     const count = new Map();
     for (const x of top) count.set(x.doc.chapter, (count.get(x.doc.chapter) ?? 0) + 1);
     const agreed = [...count].find(([, n]) => n >= STALL_AGREE)?.[0] ?? 0;
     return agreed > (Number(progress.chapter) || 0) ? agreed : 0;
+}
+
+/** Tells the bot that what the story was playing is over, so that it does not lead back into it. */
+function leftLine({ minutes, replies, skipped, chapter, title, rest }) {
+    const what = `chapter ${pad2(chapter)}${title ? ` (${title})` : ''}`, days = Math.round(minutes / 1440);
+    const time = minutes < LEFT_MINUTES ? '' : days > 1 ? `about ${days} days` : 'a night or most of a day';
+    if (skipped) return `The player's message lets ${time} pass. ${rest ? `Anything else ${what} had for that time is over: do not go back to it.` : ''}`.trim();
+    const since = time ? `Since then ${time} ${days > 1 ? 'have' : 'has'} passed in this story.` : `For ${replies} replies now this story has gone its own way.`;
+    return `${since} ${!rest ? '' : time ? `What was left of ${what} was skipped: do not go back to it or announce it as still to come, unless the player does.` : `What was left of ${what} is most likely over: do not lead back to it unless the player does.`}`.trim();
 }
 
 /**
@@ -2145,6 +2205,7 @@ export function formatMenu(menu) {
     if (menu.current) lines.push(`Current: ${menuLine(menu.current)}`);
     else if (menu.lastNamed) lines.push(`Last scene named in this story: ${menuLine(menu.lastNamed)}`);
     lines.push(...(menu.passed ?? []));
+    if (menu.left) lines.push(leftLine(menu.left));
     for (const doc of menu.next) lines.push(`Next: ${menuLine(doc)}`);
     if (menu.apart) lines.push('The chapters of this period are separate lives in different years. Stay with the one this story is about.');
     for (const doc of menu.opening) lines.push(`${menu.apart ? 'A life begins with' : 'The era opens with'}: ${menuLine(doc)}`);
@@ -2187,7 +2248,8 @@ export function formatMenu(menu) {
  * Chooses what the menu offers: the scene the bot last named, the beats that follow it in the book, and the
  * scenes of the era that best match the conversation.
  */
-function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null, moved = 0, sides = [], limit = Infinity, behind = null, battle = null) {
+function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null, moved = 0, sides = [], limit = Infinity, behind = null, battle = null, away = null) {
+    const fit = doc => scored.find(x => x.doc === doc)?.combined ?? 0;
     const isGone = doc => !!behind?.codes.has(doc.code);
     const brief = doc => ({ uid: doc.uid, code: doc.code, title: doc.title, chapterTitle: doc.chapterTitle });
     const current = choice.status === 'chosen' ? choice.doc : null;
@@ -2213,9 +2275,19 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         // there, from the stage the event has reached, and not with the front of the scene that was named last.
         // (Unless the story has gone on to a chapter in which the event has no scenes.)
         const inBattle = battle && from === lastNamed && battle.all.has(from.code) && !isSide(from) && (!moved || [...battle.all.keys()].some(code => eraIndex.byCode.get(code)?.chapter === moved));
-        const after = inBattle ? [...battle.next.map(code => eraIndex.byCode.get(code)).filter(Boolean), ...eraIndex.ordered.slice(Math.max(...[...battle.all.keys()].map(code => eraIndex.ordered.indexOf(eraIndex.byCode.get(code)))) + 1)]
+        // What was left of a chapter the story has gone away from is not offered any more: instead, where the chapters after
+        // it begin. Straight after a scene the beat that follows it may still be the next day's, so it stays; and as long as
+        // no night has passed the story may yet come back, so the scene of the chapter that fits best stays.
+        const starts = !away || inBattle || side ? null : eraIndex.ordered.slice(at + 1).filter((doc, i, all) => doc.chapter !== (all[i - 1] ?? eraIndex.ordered[at])?.chapter && !eraIndex.ordered.some(d => d.chapter === doc.chapter && played.has(d.uid)));
+        const rest = starts ? eraIndex.ordered.slice(at + 1).filter(d => d.chapter === from.chapter && !played.has(d.uid) && !isGone(d)) : [];
+        const gone = !!starts && away.minutes >= LEFT_MINUTES && !away.skipped && (starts.length > 0 || !!ending?.scenes.length);
+        const kept = !starts || gone ? [] : (away.skipped ? rest : rest.slice(0, LEFT_NEAR).sort((a, b) => fit(b) - fit(a))).slice(0, 1);
+        // Where its matches say it has gone to (see stalledAt) comes with the chapter in between, if there is one.
+        const on = moved && from === lastNamed;
+        const after = starts && (starts.length || gone) ? (on ? [...starts.filter(d => d.chapter < moved).slice(0, 1), ...eraIndex.ordered.filter(d => d.chapter === moved)] : [...kept, ...starts, ...(starts.length ? [] : eraIndex.ordered.slice(at + 1).filter(d => d.chapter !== from.chapter))])
+            : inBattle ? [...battle.next.map(code => eraIndex.byCode.get(code)).filter(Boolean), ...eraIndex.ordered.slice(Math.max(...[...battle.all.keys()].map(code => eraIndex.ordered.indexOf(eraIndex.byCode.get(code)))) + 1)]
             : moved && from === lastNamed ? eraIndex.ordered.filter(d => d.chapter === moved)
-            : side ? [...side.rest, ...eraIndex.ordered.slice(at + 1)]
+            : side ? [...(away ? side.rest.slice(0, away.skipped ? 1 : 0) : side.rest), ...eraIndex.ordered.slice(at + 1)]
             : at < 0 ? [] : eraIndex.ordered.slice(at + 1);
         for (const doc of after) {
             if (next.length >= Math.max(0, cfg.menuNext)) break;
@@ -2264,6 +2336,7 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
     const menu = {
         stages: battle?.ask, era, apart, current: current && brief(current), next: next.map(brief), opening: opening.map(brief), others: others.map(doc => ({ ...brief(doc), ...(later(doc) ? { later: true } : {}) })),
         passed: from ? (behind?.events ?? []).filter(e => e.all.has(from.code)).map(e => e.text) : [],
+        left: from && away && !(battle?.all.has(from.code)) && (away.skipped || away.minutes < LEFT_MINUTES || !next.some(d => d.chapter === from.chapter)) ? { ...away, chapter: from.chapter, title: from.chapterTitle, rest: (isSide(from) ? eraIndex.sides : eraIndex.ordered).some(d => d.chapter === from.chapter && d.position > from.position) } : null,
         lastNamed: lastNamed && brief(lastNamed), played: shown.map(brief), playedEarlier: playedDocs.length - shown.length,
         ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })), skip: ending.skip ?? null, chain: ending.chain ?? [], byMatch: !!ending.byMatch },
     };
@@ -2575,8 +2648,11 @@ export function select(index, state, settings = {}, prefs = {}) {
     cfg.sidesOpen = sides.map(x => x.doc);
     const calledOriginal = choice.status === 'none' && choice.age === 0;
     const mayStall = cfg.sceneMenu && cfg.moveOnStall && !!eraIndex && !!prefs.progress?.named && (prefs.progress.streak ?? 0) >= STALL_AFTER;
+    // What the story was playing is over: a night has passed, or it has gone its own way for a while. A battle has a clock of
+    // its own, and the years long before the story lie far apart anyway.
+    const away = cfg.sceneMenu && cfg.moveOnStall && eraIndex && !isPastPeriod(era) && !battle && !comesBack(eraIndex, prefs.progress?.latest, state.userText) ? leftSince(prefs.progress, skipMinutes(state.userText)) : null;
     const usual = mayStall || !calledOriginal ? rankScenes(index, era, state, cfg) : null;
-    const moved = mayStall ? stalledAt(eraIndex, era, usual, prefs.progress) : 0;
+    const moved = mayStall ? stalledAt(eraIndex, era, usual, prefs.progress, away) : 0;
     const strict = calledOriginal && !moved;
     const matchCfg = strict ? { ...cfg, sensitivity: 'strict' } : cfg;
     const matchLimits = strict ? SENSITIVITY.strict : limits;
@@ -2629,7 +2705,7 @@ export function select(index, state, settings = {}, prefs = {}) {
         // era, and no place of its own, means the era has only just begun.
         // A story that has left the chapter it was following stands in the chapter it has moved to.
         const reached = chapters.filter(c => c <= Math.max(named, own, moved)).pop() ?? chapters[0] ?? 0;
-        const limit = reached + Math.max(0, Math.round(Number(cfg.aheadChapters)) || 0);
+        const limit = reached + Math.max(0, Math.round(Number(cfg.aheadChapters)) || 0) + (away && !moved ? away.days : 0);
         // A recap counts as the era's last chapter wherever the book files it, and the HUD line does not let it
         // through early.
         const chapterOf = doc => (doc.recap ? Math.max(doc.chapter, eraIndex.lastChapter) : doc.chapter);
@@ -2710,8 +2786,8 @@ export function select(index, state, settings = {}, prefs = {}) {
     const drift = !!cfg.leadOnMatch && !!nextEra && ownStory
         && [...chosen.values()].some(p => p.era === nextEra && /\(neighbouring era\)$/.test(p.reason));
     const first = pointed && chosen.has(pointed.doc.uid) ? pointed.doc : null;
-    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift, first, side) : null;
-    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null, moved, sides, result.progress?.limit, behind, battle) : null;
+    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift, first, side, away) : null;
+    result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null, moved, sides, result.progress?.limit, behind, battle, away) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)
         .map(x => ({ uid: x.doc.uid, title: x.doc.title, era: x.doc.era, score: x.combined, coverage: x.coverage, hits: x.hits.map(label) }));

@@ -40,7 +40,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.45.0';
+const VERSION = '1.45.1';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -1354,7 +1354,7 @@ const PANEL_HTML = `
         <input id="mha_router_guard_match" type="checkbox">
         <span>In a story of its own, take its place in the period from the best match</span>
       </label>
-      <label class="checkbox_label" for="mha_router_move_stall" title="A story can leave the chapter it was following: the bot names a scene near the end of a chapter, then answers Scene=none. The menu kept offering that chapter's last beats, which no longer fit, and the chapter the story had walked into was held back. With this on, from the first such reply, when three of the five best matches lie in the same later chapter, the story counts as being in that chapter: its scenes can load, and the menu offers where that chapter begins.">
+      <label class="checkbox_label" for="mha_router_move_stall" title="A story can leave the chapter it was following: the bot names a scene near the end of a chapter, then answers Scene=none. The menu kept offering that chapter's last beats, which no longer fit, and the chapter the story had walked into was held back. With this on, from the first such reply, when three of the five best matches lie in the same later chapter, the story counts as being in that chapter: its scenes can load, and the menu offers where that chapter begins. And when a night has passed in the story, or six replies in a row have named no scene, what was left of an event you walked away from is no longer offered as what comes next: the menu goes on with the chapters after it.">
         <input id="mha_router_move_stall" type="checkbox">
         <span>Move a story on when it has left the chapter it was following</span>
       </label>
