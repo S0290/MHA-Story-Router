@@ -112,9 +112,29 @@ const STATE_FROM = Object.freeze({
 /** Names no story uses as a word: found shouted ("BAKUGO!") and in small letters ("hey deku") as well. */
 const NEVER_A_WORD = /(?<![A-Za-z@#_-])(?:deku|kacchan|izuku|midoriya|bakugou?|katsuki|todoroki|shou?to|ocha[ck]o|uraraka|iida|tenya|aizawa|eraserhead|toshinori|kirishima|eijirou?|kaminari|denki|jirou?|kyou?ka|yaoyorozu|tsuyu|asui|tokoyami|fumikage|mineta|ashido|hagakure|ojiro|aoyama|shinsou?|monoma|tetsutetsu|mirio|togata|amajiki|nejire|himiko|shigaraki|tomura|dabi|kurogiri|gigantomachia|chisaki|nighteye|hatsume|mirko|natsuo|fuyumi)(?![A-Za-z_])/gi;
 
-/** Names whose long vowel is often written out. */
-const WRITTEN_OUT = Object.freeze({ Shoto: 'Shouto', Kyoka: 'Kyouka', Kota: 'Kouta', Koji: 'Kouji', Koda: 'Kouda', Rikido: 'Rikidou', Sato: 'Satou', Koichi: 'Kouichi', Hado: 'Hadou', Shoda: 'Shouda', Juzo: 'Juuzou', Yosetsu: 'Yousetsu' });
-const LONG_VOWELS = new RegExp(`\\b(?:${Object.keys(WRITTEN_OUT).join('|')})\\b`, 'g');
+/**
+ * The words with a long vowel in the names of this world, as the wiki romanises them. People write each as "Jiro", "Jirou" or
+ * "Jirō", and mix them within one name: "Kyoka Jirou", "Hitoshi Shinsou". The book has only some of these.
+ */
+const LONG_WORDS = new Map(('Bakugō Banjō Chōjūrō Chūma Daigorō Danjūrō Eijirō Eizō Fūtō Gōto Hadō Harusaburō Hiryū Hōjō Hōyō Ichirō Ikajirō Itejirō Iwakō '
+    + 'Iyarō Jirō Jōi Jūrōta Jūzō Kagerō Kendō Kojirō Kotarō Kudō Kyōka Kyōtoku Kyūdai Kōda Kōga Kōichi Kōji Kōki Kōkū Kōsei Kōta Kūgo Mezō Mōra Nakaōji '
+    + 'Rikidō Ryō Ryū Ryūichi Ryūko Ryūkyū Satō Sekijirō Shindō Shinjirō Shinsō Shōda Shōji Shōko Shōta Shōto Shūichi Shūzenji Sōga Sōsaki Taishirō Tenkō '
+    + 'Tōchi Tōgata Tōru Tōteki Tōya Yō Yōsetsu Yū Yūga Yūyu Ōji Ōkameda').normalize('NFC').split(' ').map(w => [plainLetters(w), w]));
+const LONG_LETTERS = { ō: ['o', 'ou'], ū: ['u', 'uu'], Ō: ['O', 'Ou'], Ū: ['U', 'Uu'] };
+/** First names many other people have too: alone they count only as the book writes them, never in a spelling of ours. */
+const COMMON_ALONE = new Set(['Yo', 'Yu', 'Ryu', 'Ryo', 'Oji', 'Joi', 'Shoko', 'Ryuko', 'Ryuichi', 'Koki', 'Kosei', 'Ichiro', 'Kotaro', 'Tenko', 'Goto', 'Mora', 'Futo', 'Yuyu']);
+/** Family name first is not in the book for these. */
+const TURNED = new Set(['Shoto Todoroki', 'Ochako Uraraka', 'Toshinori Yagi', 'Keigo Takami', 'Futo Nagashira', 'Shinjiro Hohoemi', 'Ginji Kurau', 'Daikaku Miyagi', 'Hokuto Hario', 'Sansan Haruaki', 'Aorio Kuraishisu']);
+const waysToWrite = w => [...[...(LONG_WORDS.get(w) ?? w)].reduce((all, c) => all.flatMap(x => (LONG_LETTERS[c] ?? [c]).map(y => x + y)), ['']), ...(w === 'Toru' ? ['Tooru'] : [])];
+/** Every other way to write a name of the book: both orders where one of its two words has a long vowel. */
+function otherSpellings(name) {
+    const words = plainLetters(name).split(' ');
+    // "Shoto's sister", "Kota Izumi's mother": all of it written out.
+    if (words.length > 2 || /[’']s /.test(name)) return [plainLetters(name).replace(/[A-Za-z]+/g, w => (LONG_WORDS.has(w) ? waysToWrite(w).at(-1) : w))];
+    if (!(words.some(w => LONG_WORDS.has(w)) || TURNED.has(words.join(' ')))) return [];
+    if (words.length === 1) return COMMON_ALONE.has(words[0]) ? [] : waysToWrite(words[0]);
+    return waysToWrite(words[0]).flatMap(a => waysToWrite(words[1]).flatMap(b => [`${a} ${b}`, `${b} ${a}`]));
+}
 
 /** Ordinary words that also appear as a name or alias; never treated as a mention on their own. */
 const NOT_A_MENTION = new Set(['all', 'one', 'the', 'man', 'kid', 'boy', 'girl', 'big', 'sis', 'second', 'third', 'first',
@@ -409,12 +429,31 @@ export function buildCharacterIndex(facts, options = {}) {
         else e.usable = e.def | e.expl | (e.prim === everyEra && (e.def | e.expl) !== 0n ? 0n : e.prim);
     }
 
-    // The book has "Kyouka Jirou", "Bakugou" and "Eijirou", but not "Shouto" or "Kyouka" alone. Never where it is somebody else's name.
-    const taken = new Set(entries.flatMap(e => e.names.map(norm)));
+    // The book has "Kyouka Jirou" and "Bakugou", but not "Kyoka Jirou" or "Shouto". Never where it is somebody else's name.
+    const spelledFrom = new Map(), worked = new Map(), straight = new Set(), turned = new Set();
+    const bearers = new Map();
+    for (const e of entries) for (const n of new Set(e.names.map(norm))) bearers.set(n, [...(bearers.get(n) ?? []), e]);
     for (const e of entries) {
-        const more = e.names.map(n => plainLetters(n).replace(LONG_VOWELS, w => WRITTEN_OUT[w])).filter((n, i) => n !== plainLetters(e.names[i]) && !taken.has(norm(n)));
-        if (more.length) e.names = [...e.names, ...more];
+        // Most of a person's pages list the same names.
+        const same = e.names.join('|');
+        if (!worked.has(same)) {
+            const more = new Map(), own = new Set(e.names.map(norm));
+            for (const n of e.names) {
+                const first = norm(n).split(' ')[0].replace(/ou/g, 'o').replace(/uu|oo/g, x => x[0]);
+                const others = otherSpellings(n).filter(s => !own.has(norm(s)) && (bearers.get(norm(s)) ?? []).every(x => x.names.some(m => own.has(norm(m)))));
+                if (others.length) spelledFrom.set(norm(n), others.map(norm));
+                for (const s of others) {
+                    more.set(norm(s), s);
+                    if (norm(s).replace(/ou/g, 'o').replace(/uu|oo/g, x => x[0]).startsWith(`${first} `)) straight.add(norm(s));
+                    else turned.add(norm(s));
+                }
+            }
+            worked.set(same, [...more.values()]);
+        }
     }
+    for (const e of entries) e.names = [...e.names, ...worked.get(e.names.join('|'))];
+    // Ours alone, with the family name first: "Todoroki" does not become a first name by it (see sharedNames).
+    for (const n of straight) turned.delete(n);
 
     const byName = new Map();
     const byUid = new Map();
@@ -502,7 +541,11 @@ export function buildCharacterIndex(facts, options = {}) {
     for (const e of entries) {
         if (!e.nameEras?.length || !e.titleLabel) continue;
         if (!limits.has(e.titleLabel)) limits.set(e.titleLabel, new Map());
-        for (const x of e.nameEras) for (const n of x.names) limits.get(e.titleLabel).set(n, x.mask);
+        const of = limits.get(e.titleLabel);
+        for (const x of e.nameEras) for (const n of x.names) {
+            for (const s of spelledFrom.get(n) ?? []) if (!of.has(s)) of.set(s, x.mask);
+            of.set(n, x.mask);
+        }
     }
     if (limits.size) for (const e of entries) if (limits.has(e.titleLabel)) e.limits = limits.get(e.titleLabel);
 
@@ -544,7 +587,7 @@ export function buildCharacterIndex(facts, options = {}) {
     // What each standalone page tells that its dossier does not (read from the text by dossierPageExtras).
     const pageExtras = facts.dossierPageExtras instanceof Map ? facts.dossierPageExtras : new Map();
 
-    return { eras: facts.eras, eraIndex, entries, byName, byUid, routable, dossiers, pageExtras, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, localNames, sharedLabels, standsFor, whatIfs: new Set(facts.whatIfs ?? []) };
+    return { eras: facts.eras, eraIndex, entries, byName, turned, byUid, routable, dossiers, pageExtras, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, localNames, sharedLabels, standsFor, whatIfs: new Set(facts.whatIfs ?? []) };
 }
 
 /** How many combinations of what-ifs are kept ready. */
@@ -1486,7 +1529,7 @@ const EVERYDAY_NAMES = new Set(['anna', 'bruce', 'bruno', 'dai', 'daigo', 'david
  */
 function sharedNames(index, persona, setup, own, said = '') {
     const entriesOf = n => [...(index.byName.get(n) ?? []), ...(index.localNames ?? []).filter(x => x.key === n).flatMap(x => index.byName.get(norm(x.to)) ?? [])];
-    const isFirstName = n => entriesOf(n).some(e => e.names.some(x => { const w = norm(x).split(' '); return w.length > 1 ? w[0] === n && !x.includes('/') : w[0] === n && EVERYDAY_NAMES.has(n); }));
+    const isFirstName = n => entriesOf(n).some(e => e.names.some(x => { const w = norm(x).split(' '); return w.length > 1 ? w[0] === n && !x.includes('/') && !index.turned?.has(norm(x)) : w[0] === n && EVERYDAY_NAMES.has(n); }));
     const everything = norm([persona?.text, setup, said].filter(Boolean).join(' \n '));
     const says = n => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(n)}(?![\\p{L}\\p{N}])`, 'u').test(everything);
     // "Mei Hatsume" or "Hatsume" somewhere in the persona: the player means her. "Todoroki" alone does not mean Rei.

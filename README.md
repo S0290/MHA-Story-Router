@@ -1051,7 +1051,8 @@ lunch rush" and "adapted on the fly" bring nobody (since 1.31.1).
 The other way round, a one-word name used to be found only as the book writes it. Names no story has as a word (Bakugo,
 Aizawa, Deku, Todoroki and some fifty more) are now also found shouted and in small letters: "BAKUGO! GET DOWN!", "i walk
 up to aizawa". So are the spellings without a dot or an apostrophe and with a long vowel written out: "Mt Lady",
-"Burnin", "Shouto", "Kyouka" (since 1.31.1).
+"Burnin", "Shouto", "Kyouka" (since 1.31.1). A name with a long vowel is found however its two words are mixed and in either
+order: "Kyoka Jirou", "Jirou Kyoka", "Hitoshi Shinsou" (since 1.45.2).
 
 Some names are read as the word when what stands around them says so (since 1.31.1): "Nine lieutenants" and "Number
 Nine", "Thirteen years", "Twice the size", "Wash the grit off", "Snatch it", "Compress those files", "Overhaul the
