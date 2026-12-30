@@ -477,6 +477,27 @@ and on the next turn the router loads that scene.
   flashback or the last era. The status panel says "MHA-17 is ending" while this is shown. The bot still decides
   when to switch. To switch yourself at any time, write `Set stage MHA-18.` in your message: the router reads
   that on the same turn.
+- **When an arc is over** (since 1.47.0). The lead above waits for the bot to play a scene of the next era, and until then it
+  says "keep MHA-12". A story of its own plays none: the remedial course is done, the player lives through a day or two
+  that canon has no scene for, and the bot stayed in MHA-12 for twenty replies, until the player wrote "Set stage MHA-13". And a villain seldom comes to an era's last scenes at all, because those are the ambulances and the
+  hospital: then nobody told the bot anything. In the test chats six of 56 changes of era had to be made by hand, all of
+  them in such stories. Now the extension knows for every era of the main story what it turns on, and with which chapter that
+  is over. Once the story has played that and left it (a night has passed, or six replies in a row have named no scene), or
+  the era's last scene has been played and the story goes on, the bot is told:
+
+  ```
+  The main event of MHA-12, the remedial course for the license, is over in this story. After it comes MHA-13 (U.A. School Festival, usually November), which begins with the preparations for the School Festival.
+  A new day has begun since. So change the period in this reply: write MHA-13 in place of MHA-12 in the HUD's Scene line and in the comment. No canon scene is needed for that: an original scene is Scene=none there as well, for example: <!-- MHA_CURRENT MHA-13 | Scene=none; {assignments}; Cast: {names} --> […]
+  Keep MHA-12 longer only if your reply plays one of the MHA-12 scenes above or the player wants to stay with what this period is about.
+  ```
+
+  On the evening of the event itself it says to keep the era for the rest of the day. Where weeks lie between two eras (the
+  winter work studies and the raids in late March), it goes by the date in the HUD: until then the era stays, from day to
+  day. In a battle nothing is said, and nothing in a chat you have fixed to a period or after you have gone back to an arc
+  with "Set stage". When a new day begins and the bot has named no scene of the era for a while, or never, only the bot can tell where the
+  story stands: it is told what the era turns on and asked to change it if that lies behind the story, with or without the
+  player. Vigilantes gets the lead after an era's last scene. "Next arc" in the Hero notebook does it by hand: it puts "[Set
+  stage: MHA-13]" into your message. The lead can be switched off in the settings.
 - **A story that walks into the next era.** That lead needs the bot to have named one of the era's last scenes,
   and a story of its own names none. The player is a villain in MHA-06; Giran brings them to the League's bar;
   the book files that scene in chapter 10 of MHA-07; the bot went on writing MHA-06, and nothing told it
@@ -1411,6 +1432,7 @@ before.
 | Move a story on when it has left the chapter it was following | On (default): see "The chapter guard" above. When the bot named a scene near the end of a chapter and then answered `Scene=none`, and three of the five best matches lie in the same later chapter, the story counts as being in that chapter and the menu offers where it begins. It also drops what was left of an event you walked away from, once a night has passed or six replies in a row have named no scene. Off: the menu goes on offering the beats of the old chapter. Needs the scene menu. |
 | Remember scenes already played | On (default): scenes the bot has named earlier in the chat are not offered again, and the menu says what has been played. Needs the scene menu. |
 | At a time skip, show the bot the periods that follow | On (default): see "A time skip" above. Needs the scene menu. |
+| When an arc's main event is over, tell the bot to go on to the next arc | On (default): see "When an arc is over" above. Needs the scene menu. |
 | In a story of its own, lead into the next period when its scenes match the moment | On (default): see "A story that walks into the next era" above. Needs the scene menu and "Allow a scene from the era just before or after". |
 | Mark scenes that take place elsewhere | On (default): a loaded scene about people who are not in the current scene, somewhere else, is sent with one line saying so. |
 | Move the other fronts of a battle on and tell the bot where they stand | On (default): see "The other fronts of a battle" above. Needs a story book with timetables (from 1.26.0 on). |

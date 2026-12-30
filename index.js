@@ -11,7 +11,7 @@
  *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, runThrough, indexing, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, parseHud, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, MAIN_EVENT, followingEra, restage, runThrough, indexing, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, parseHud, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, playerIn, withoutNames, withoutSharedNames, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, pageExtrasOf, findMentions, namesSomeone, normalizeName, readingRecords, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, isWorldBook, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage, placesOfLocation } from './world.js';
 import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, battleNow, eventStates, spanOf } from './fronts.js';
@@ -40,7 +40,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.46.0';
+const VERSION = '1.47.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -659,7 +659,8 @@ function decide(worlds) {
     // on several fronts for telling which of them the player is on.
     const castRules = rulesOf(worlds.characters[0]) ?? shipped.characters;
     const cast = castRules ? selectCharacters(castRules, routed, cfg) : null;
-    const battle = trail && cfg.sceneMenu && cfg.otherFronts ? battleNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null;
+    // Also with the other fronts switched off: nobody is sent on to the next arc in the middle of a battle.
+    const fight = trail && cfg.sceneMenu && (cfg.otherFronts || cfg.leadWhenOver) ? battleNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null, battle = cfg.otherFronts ? fight : null;
     if (cfg.enabled) {
         const seenIds = new Set();
         for (const world of worlds.story) {
@@ -669,7 +670,7 @@ function decide(worlds) {
             // that setting is on) and the menu can tell when the era is ending.
             const progress = cfg.sceneMenu ? readProgress(chat(), era) : null;
             const companyFor = kin => sideCompany(people, state.userText, kin, cfg.playerCharacter ? whoIsPlayed(people, changes?.players, me, routed.setup) : null);
-            const result = select(storyView(cached.index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind, battle });
+            const result = select(storyView(cached.index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind, battle, inBattle: !!fight });
             if (result.menu?.text) result.menu.text = recast.say(result.menu.text);
             if (memory && cached.index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
                 const { uid, id, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;
@@ -1324,6 +1325,10 @@ const PANEL_HTML = `
         <input id="mha_router_lead_match" type="checkbox">
         <span>In a story of its own, lead into the next period when its scenes match the moment</span>
       </label>
+      <label class="checkbox_label" for="mha_router_lead_over" title="A story of its own seldom plays an arc's last scenes, so the bot used to stay in a finished arc until you wrote &quot;Set stage&quot;. With this on, once the arc's main event is over in your story, the bot is told so, and that the next arc begins with the next new day or time jump, also in a scene that is not from canon. Between arcs that lie weeks apart it goes by the story's date. When a new day begins and no scene of the arc has come up for a while, the bot is asked where the story stands. About 250 to 400 tokens on those turns only.">
+        <input id="mha_router_lead_over" type="checkbox">
+        <span>When an arc's main event is over, tell the bot to go on to the next arc</span>
+      </label>
       <label class="checkbox_label" for="mha_router_elsewhere" title="About a third of the canon scenes that load are about other people somewhere else. With this on, such a scene is sent with one line saying that nobody in the current scene sees it or knows of it. It is added to the copy that is sent; the lorebook is not changed.">
         <input id="mha_router_elsewhere" type="checkbox">
         <span>Mark scenes that take place elsewhere</span>
@@ -1654,6 +1659,9 @@ function progressText(result) {
 function endingText(result) {
     const next = result.menu.ending.era;
     if (result.menu.ending.skip) return `Time skip: the menu shows the bot the periods that follow ${result.era} and asks it to set the one the story now stands in. To set it yourself, write "Set stage ${next}." (or another code) in your message.`;
+    const over = result.menu.ending.over, how = `To go there at once, press "Next arc" in the Hero notebook or write "Set stage ${next}." in your message.`;
+    if (over?.kind === 'missed') return `A new day begins, and no scene of ${result.era} has come up for a while: the bot is asked whether the story has moved on to ${next}. ${how}`;
+    if (over) return `${result.era} is over in this story: the bot is asked to go on to ${next} ${over.gap && over.reached !== true ? 'when the story gets to that time' : over.morning || over.reached ? 'now' : 'with the next new day'}, also in a scene of your own. ${how}`;
     if (result.menu.ending.byMatch) return `What is happening matches scenes of ${next}, the period after ${result.era}: the menu shows them to the bot and asks it to switch the code if its reply plays one. To switch it yourself, write "Set stage ${next}." in your message.`;
     return `${result.era} is ending: the menu also shows the bot where ${next} begins and asks it to switch the code when the story gets there. To switch it yourself, write "Set stage ${next}." in your message.`;
 }
@@ -2323,6 +2331,25 @@ function intoMessage(text) {
     box.focus();
 }
 
+/** Going on to another arc by hand: a line in the player's message, which is what they would have to type otherwise. */
+const arcs = {
+    /** The arcs after this one, the next one first. Nothing follows a film or a flashback. */
+    after(era) {
+        const index = firstIndex(), list = [];
+        for (let next = index && era ? followingEra(index, era) : null; next && list.length < 40; next = followingEra(index, next)) list.push(next);
+        return list;
+    },
+    /** Whether the bot is told to go on by itself when this arc is over. */
+    alone: era => !!settings().sceneMenu && !!settings().leadWhenOver && MAIN_EVENT[followingEra(firstIndex(), era)]?.from !== 'never',
+    go(era) {
+        const box = document.getElementById('send_textarea'), changed = box && restage(box.value, era);
+        if (!changed) return intoMessage(`[Set stage: ${era}]`);
+        // The message sets a stage already, typed or from this button: only the arc in it changes.
+        box.value = changed;
+        intoMessage('');
+    },
+};
+
 /** SillyTavern's own module for personas, for the picture of the one in use. */
 let personas = null;
 import(new URL('../../../personas.js', import.meta.url).href).then(m => { personas = m; }, () => {});
@@ -2590,6 +2617,7 @@ const notebook = createNotebook({
     },
     find: text => searchTitles(firstIndex(), text),
     pin: (uid, on) => changePrefs(next => { const rest = next.pins.map(Number).filter(x => x !== Number(uid)); next.pins = on ? [...rest, Number(uid)] : rest; }),
+    arcs,
     setEra: era => changePrefs(next => { next.eraOverride = era; }),
     setFacts: text => changePrefs(next => { next.facts = cleanFacts(text); }),
     factsNote: () => $('#mha_router_facts_note').text(),
@@ -2687,6 +2715,7 @@ function bindPanel() {
     $('#mha_router_hold_ahead').prop('checked', cfg.holdAhead).on('change', function () { cfg.holdAhead = this.checked; save(); rescan(); });
     $('#mha_router_played').prop('checked', cfg.playedScenes).on('change', function () { cfg.playedScenes = this.checked; save(); rescan(); });
     $('#mha_router_skip_hint').prop('checked', cfg.skipHint).on('change', function () { cfg.skipHint = this.checked; save(); rescan(); });
+    $('#mha_router_lead_over').prop('checked', cfg.leadWhenOver).on('change', function () { cfg.leadWhenOver = this.checked; save(); rescan(); });
     $('#mha_router_lead_match').prop('checked', cfg.leadOnMatch).on('change', function () { cfg.leadOnMatch = this.checked; save(); rescan(); });
     $('#mha_router_guard_match').prop('checked', cfg.guardFromMatch).on('change', function () { cfg.guardFromMatch = this.checked; save(); rescan(); });
     $('#mha_router_move_stall').prop('checked', cfg.moveOnStall).on('change', function () { cfg.moveOnStall = this.checked; save(); rescan(); });

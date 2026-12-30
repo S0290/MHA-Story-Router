@@ -140,7 +140,21 @@ export function createNotebook(api) {
                 d.state.location || d.state.time ? dim([d.state.location, d.state.time].filter(Boolean).join(' · ')) : null,
                 canon ? h('p', { class: 'mha-nb-canon' }, h('b', {}, 'Canon scene: '), say(canon)) : r?.choice?.status === 'none' ? dim('A scene of your own: canon has no scene for it.') : null,
                 next.length ? fold('next', 'What canon has next', false, h('ul', {}, next.map(x => h('li', {}, say(x.title))))) : null,
+                arcPart(era, r?.menu?.ending),
                 api.prefs().eraOverride ? h('p', {}, `You fixed this chat to ${api.prefs().eraOverride}. `, button('Follow the story again', () => api.setEra(''), { small: true, key: 'era-auto' })) : null));
+    }
+
+    /** The way into the next arc, or into a later one. */
+    function arcPart(era, ending) {
+        const later = era && !api.prefs().eraOverride ? api.arcs.after(era) : [];
+        if (!later.length) return null;
+        const over = ending?.over?.kind === 'over', pick = later.length > 1 && h('select', { id: 'mha_nb_arc', 'data-key': 'arc' }, later.slice(1).map(e => h('option', { value: e }, `${periodNumber(e)} · ${periodName(e)}`)));
+        return h('div', { class: 'mha-nb-arc' },
+            over ? dim('What this arc is about is over in your story.') : null,
+            button(`Next arc: ${periodName(later[0])}`, () => api.arcs.go(later[0]), { small: true, on: over, key: 'arc-next', glyph: 'fa-forward' }),
+            fold('arcs', 'How this works, and other arcs', false,
+                dim(`${api.arcs.alone(era) ? 'The bot goes on to the next arc by itself, usually when a new day begins. The button is for when it does not: it' : 'The button'} puts a line into your message that sets the arc. Write on after it, or send it as it is. To go back to an arc, write "Set stage" and its number, for example "Set stage ${era}".`),
+                pick ? [h('label', { for: 'mha_nb_arc' }, 'Skip ahead to a later arc'), h('div', { class: 'mha-nb-row' }, h('div', { class: 'mha-nb-grow' }, pick), button('Go there', () => api.arcs.go(pick.value), { small: true, key: 'arc-go', label: 'Go to the arc chosen' }))] : null));
     }
 
     function personCard(person, byUid, say, asked) {

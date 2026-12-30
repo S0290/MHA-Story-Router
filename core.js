@@ -43,6 +43,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     // matches the moment well enough to be loaded, or the player's newest message points at one, the menu shows
     // that period's matching scenes and says how to move the story on to it.
     leadOnMatch: true,
+    /** Tell the bot when the main event of an arc is over in the story, and that the next arc begins with the next new day. */
+    leadWhenOver: true,
     // A story of its own names no scenes, so the chapter guard has nothing to go by. With this on its place in
     // the period is then taken from the scene that matches the moment best, not from the period's first chapter.
     guardFromMatch: true,
@@ -376,6 +378,25 @@ const RE_RETURN_CMD = /\b(?:return\s+from\s+(?:the\s+|this\s+)?(?:film|movie|fla
 const RE_USER_STAGE = new RegExp(
     String.raw`(?:\bset\s+(?:the\s+)?stage(?:\s+to)?|\bstart\s+(?:at|in|from)|\bcurrent\s+era\s*:|\bMHA_Start_Handler\b[^\n]{0,200}?)[\s:]*(${ERA_TOKEN})`
     + String.raw`|^[ \t]*(?:#{1,3}[ \t]*)?(${ERA_TOKEN})[ \t]*$`, 'im');
+/** The era a player's message sets with "Set stage", or null. */
+const stageIn = text => {
+    const cmd = RE_USER_STAGE.exec(String(text ?? ''));
+    return cmd ? normalizeEra(cmd[1] ?? cmd[2]) : null;
+};
+/** The player's message with the era of its "Set stage" changed, or null when it has none. */
+export function restage(text, era) {
+    const cmd = RE_USER_STAGE.exec(String(text ?? '')), token = cmd && (cmd[1] ?? cmd[2]);
+    if (!token) return null;
+    const at = cmd.index + cmd[0].lastIndexOf(token);
+    return text.slice(0, at) + era + text.slice(at + token.length);
+}
+/** Whether one arc comes after another of the same story: MHA-06 after MHA-05, not a film or a flashback. */
+const laterArc = (a, b) => {
+    const [x, y] = [a, b].map(e => /^MHA-(VIG-)?(\d\d)$/.exec(e ?? ''));
+    return !!x && !!y && x[1] === y[1] && Number(x[2]) > Number(y[2]);
+};
+/** "Set stage" for the arc the story is in already: after so many replies in it, it is a wish to stay. */
+const STAYED = 3;
 /**
  * What the periods are called, for a first message that says "Battle Trial" and nothing more. Those that are also a place
  * or a name count in a sentence only with "arc" or the like behind them: a visit to Kamino is not its raid.
@@ -527,12 +548,13 @@ const isSide = doc => doc.chapter >= SIDE_FROM;
  * says nothing about how far the period has got: it is the latest scene, never the furthest.
  * @param {{mes: string, is_user?: boolean}[]} messages The whole chat, hidden messages included, oldest first
  * @param {string|null} era The current era
- * @returns {{chapter: number, code: string|null, named: number, furthest: string|null, played: string[], latest: string|null, originals: number, streak: number, shared: number[]}|null}
+ * @returns {{chapter: number, code: string|null, named: number, furthest: string|null, played: string[], latest: string|null, originals: number, streak: number, shared: number[], idle: number, minutes: number, arc: {furthest: string|null, at: number, named: number, idle: number, minutes: number, risen: boolean, back: boolean}}|null}
  *   `furthest` is the code named in this era that lies furthest on in the book, `played` every code named in
  *   it in the order they were first named, `latest` the one named most recently, `originals` how many replies
  *   in this era answered the menu with no scene of the book, `streak` how many replies in a row up to the
  *   newest did so, whatever their era, `shared` the side stories without a fixed period that have been begun in any
- *   era. null when no routing comment in
+ *   era, `idle` and `minutes` the replies and the story's time since the scene named last, `arc` the same for the question
+ *   whether the arc is over (see arcOver). null when no routing comment in
  *   the chat has a Scene field, which means the bot is not using the scene menu and nothing can be said about
  *   progress
  */
@@ -542,9 +564,18 @@ export function readProgress(messages, era) {
     const shared = new Set();
     // Since the scene named last in this era: the replies, and the time on the story's own clock.
     let idle = 0, minutes = 0, clock = '';
+    // The same for the question whether the arc is over, counted from when the story last came to this era.
+    const fresh = back => ({ furthest: null, at: -1, named: 0, idle: 0, minutes: 0, risen: false, back });
+    let arc = fresh(false), stay = 0, before = null, asked = null;
     for (const m of messages ?? []) {
-        if (!m || m.is_user) continue;
+        if (!m) continue;
         const mes = String(m.mes ?? '');
+        if (m.is_user) {
+            asked = stageIn(mes);
+            // "Set stage" for the arc the story is in, or was in before: the player wants to be there.
+            if (asked === era && (stay >= STAYED || (stay && laterArc(before, era)))) arc = fresh(true);
+            continue;
+        }
         if (!mes.includes('MHA_CURRENT')) continue;
         const current = lastMatch(RE_CURRENT, mes);
         const choice = current ? parseSceneChoice(current[2]) : null;
@@ -553,24 +584,43 @@ export function readProgress(messages, era) {
         // How many replies in a row, up to the newest and whatever their era, named no scene of the book.
         streak = choice.code ? 0 : streak + 1;
         if (choice.code && Number(choice.code.split('.')[0]) >= SHARED_FROM) shared.add(Number(choice.code.split('.')[0]));
-        if (normalizeEra(current[1]) !== era) continue;
+        const here = normalizeEra(current[1]);
+        if (here !== era) {
+            before = here;
+            continue;
+        }
+        // The bot has gone back by itself: what was played before does not end the arc a second time.
+        if (laterArc(before, era) && !arc.back) arc = fresh(false);
+        before = era;
+        stay++;
         // A reply in this era that answered the menu with no scene of the book: Scene=none.
         const time = parseHud(mes)?.fields.time?.replace(/\*+/g, '').trim() ?? '';
         if (!choice.code) {
             originals++;
             idle++;
+            arc.idle++;
             const passed = clock && time ? minutesBetween(clock, time) : null;
-            if (passed && !passed.back) minutes += passed.minutes;
+            if (passed && !passed.back) {
+                minutes += passed.minutes;
+                arc.minutes += passed.minutes;
+            }
+            if (!arc.risen && passed && overNight(clock, time, passed)) arc.risen = true;
             if (time && !passed?.back) clock = time;
             continue;
         }
-        idle = minutes = 0;
+        idle = minutes = arc.idle = arc.minutes = 0;
+        arc.risen = false;
+        arc.named++;
         clock = time;
         named++;
         if (!played.includes(choice.code)) played.push(choice.code);
         latest = choice.code;
         const [ch, pos] = choice.code.split('.').map(Number);
         if (ch >= SIDE_FROM) continue;
+        if (ch * 100 + pos > arc.at) {
+            arc.at = ch * 100 + pos;
+            arc.furthest = choice.code;
+        }
         if (ch * 100 + pos > furthestAt) {
             furthestAt = ch * 100 + pos;
             furthest = choice.code;
@@ -580,7 +630,7 @@ export function readProgress(messages, era) {
             code = choice.code;
         }
     }
-    return usesMenu ? { chapter, code, named, furthest, played, latest, originals, streak, shared: [...shared], idle, minutes } : null;
+    return usesMenu ? { chapter, code, named, furthest, played, latest, originals, streak, shared: [...shared], idle, minutes, arc } : null;
 }
 
 /** A night: when that much time has passed since the last scene named, what was left of its chapter is over. */
@@ -1310,6 +1360,131 @@ export const ERA_CALENDAR = Object.freeze({
 });
 
 // ---------------------------------------------------------------------------------------------------------------
+// When an arc is over
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * What each arc of the main story turns on, the chapter with which that is over (`over`: what comes after it is
+ * aftermath, which a story may play or leave out), and what the arc begins with. `from` stands where weeks or months lie
+ * between the arc before and this one: the day of the year on which it usually begins, in the calendar of the series.
+ * (`within`: for so many days from then on the story counts as having got there; 150 where nothing is said.)
+ * The words name nobody's fate: in this story it may have gone another way.
+ */
+export const MAIN_EVENT = Object.freeze({
+    // Its last chapter is the ten months of training: only its last scene ends it.
+    'MHA-00': { event: '', over: Infinity, begins: 'the years before U.A.' },
+    'MHA-01': { event: 'the U.A. entrance exam', over: 3, begins: 'the morning of the entrance exam', from: 'February 20', within: 45 },
+    'MHA-02': { event: 'the Quirk Apprehension Test', over: 2, begins: 'the first day of school', from: 'April 1' },
+    'MHA-03': { event: 'the Battle Trial', over: 4, begins: 'the first Hero Basic Training lesson, a day or two into the term' },
+    'MHA-04': { event: 'the attack on the U.S.J.', over: 8, begins: 'the class election, a few days later' },
+    'MHA-05': { event: 'the U.A. Sports Festival', over: 15, begins: 'the first school days after the U.S.J.' },
+    'MHA-06': { event: 'the night of the Hero Killer and the Nomu in Hosu', over: 9, begins: 'the return to class after the Sports Festival and the choice of internships' },
+    'MHA-07': { event: 'the final exams', over: 8, begins: 'the week before the final exams', from: 'June 15' },
+    'MHA-08': { event: 'the attack on the training camp', over: 12, begins: 'the days after the exams and the start of the summer holidays' },
+    'MHA-09': { event: 'the night at Kamino', over: 7, begins: 'the days right after the training camp' },
+    'MHA-10': { event: 'the Provisional Hero License Exam', over: 13, begins: 'the move into the dorms', from: 'August 12' },
+    'MHA-11': { event: 'the raid on the Shie Hassaikai', over: 17, begins: 'the start of the second term' },
+    'MHA-12': { event: 'the remedial course for the license', over: 4, begins: 'the weeks after the raid on the Shie Hassaikai', from: 'October 5' },
+    'MHA-13': { event: 'the School Festival', over: 9, begins: 'the preparations for the School Festival' },
+    'MHA-14': { event: 'the battle over Fukuoka', over: 5, begins: 'the days after the School Festival and the new Hero Billboard Chart' },
+    'MHA-15': { event: 'the joint training of Class 1-A and Class 1-B', over: 6, begins: 'the day of the joint training' },
+    'MHA-16': { event: 'the battle of Deika', over: 9, begins: 'the weeks the League spends without a home, up to the invitation to Deika' },
+    'MHA-17': { event: 'the winter work studies', over: 6, begins: 'the last days of December', from: 'December 22' },
+    'MHA-18': { event: 'the raids on Gunga and Jaku and the night after them', over: 15, begins: 'the days before the raids at the end of March', from: 'March 20' },
+    'MHA-19': { event: 'the weeks on the streets after the raids', over: 10, begins: 'the days after the raids' },
+    'MHA-20': { event: 'the battle over the sea', over: 5, begins: 'the days in which help from abroad is on its way' },
+    'MHA-21': { event: 'the preparations for the last battle', over: 9, begins: 'the days after the battle over the sea' },
+    'MHA-22': { event: 'the final war', over: 28, begins: 'the day of the final war' },
+    'MHA-23': { event: 'the time of rebuilding', over: 10, begins: 'the days after the final war' },
+    'MHA-24': { event: 'the adult years', over: 7, begins: 'a time eight years on', from: 'never' },
+});
+
+/**
+ * Whether the story has come to its next day between two Time lines: five in the morning lies between them, or, where the
+ * HUD gives no clock, the night does.
+ */
+export function overNight(from, to, passed = minutesBetween(from, to)) {
+    const a = readClock(from), b = readClock(to), small = h => h !== null && h < 5;
+    // Both lines give the day: the small hours still belong to the night before.
+    if (a.exact === 'day' && b.exact === 'day') {
+        const days = (b.day - a.day + 365) % 365;
+        return days < 180 && days + (small(a.hour) ? 1 : 0) - (small(b.hour) ? 1 : 0) > 0;
+    }
+    if (!passed || passed.back || (passed.sure && !passed.minutes)) return false;
+    if (passed.minutes >= 1440) return true;
+    if (a.hour === null || b.hour === null) return passed.minutes >= LEFT_MINUTES;
+    // "Night", then "Morning"; "Afternoon", then "Morning": the hours alone say it.
+    if (!passed.sure) return !small(b.hour) && b.hour < 18 && (a.hour >= 18 || small(a.hour) || a.hour - b.hour >= 3);
+    return a.hour * 60 + passed.minutes >= (small(a.hour) ? 300 : 1740);
+}
+
+/** Whether the story's own date has got to the day of the year on which an arc usually begins. null: its date is not known. */
+function dateReached(time, { from, within = 150 }) {
+    const now = dayOfYear(time), begin = dayOfYear(from);
+    return now === null || begin === null ? null : (now - begin + 365) % 365 < within;
+}
+
+/** After so many replies without a scene of the arc a new day is the moment to ask where the story stands. */
+const MISSED_REPLIES = 3;
+
+/**
+ * Whether the story is through with its arc. A story that follows the book comes to the arc's last scenes; one of its own
+ * does not: a villain has no use for the ambulances at the camp, and after the exam somebody goes their own way for weeks.
+ * On the real chats six of 56 changes of period had to be made by the player, all of them in such stories: the bot had
+ * been told to keep the period until it played a scene of the next one, or nothing at all.
+ * `over`: the main event has been played, and the story has left what was going on (see leftSince), or the arc's last scene
+ * has been played and the story goes on. `missed`: a new day begins, and the bot has named no scene of the arc for a while, or
+ * never: only the bot can tell whether the main event lies behind the story.
+ * A player who has gone back to an arc with "Set stage" wants to be there: nothing is said until they go on themselves.
+ * @returns {{kind: 'over'|'missed', event: string, begins: string, when: string, morning: boolean, gap: boolean, reached: boolean|null, named: boolean, now: boolean}|null}
+ */
+function arcOver(era, next, eraIndex, progress, state) {
+    const arc = progress?.arc;
+    if (!arc || arc.back || !next || isPastPeriod(era)) return null;
+    const main = MAIN_EVENT[era], then = MAIN_EVENT[next], skip = skipMinutes(state.userText), all = eraIndex.ordered;
+    if (then?.from === 'never') return null;
+    const far = arc.furthest ? eraIndex.byCode.get(arc.furthest) : null, at = all.indexOf(far);
+    // The story has left what was going on; not when the player's message goes back to it.
+    const gone = comesBack(eraIndex, progress.latest, state.userText) ? null : leftSince({ named: arc.named, idle: arc.idle, minutes: arc.minutes }, skip);
+    // Slept through already, or let pass in the message just written.
+    const morning = arc.risen || skip >= LEFT_MINUTES, dawn = skip >= LEFT_MINUTES || (state.prevEra === era && overNight(state.prevTime, state.time));
+    const about = kind => {
+        const gap = !!then?.from, reached = gap ? dateReached(state.time, then) : null;
+        return { kind, event: main?.event ?? '', begins: then?.begins ?? '', when: ERA_CALENDAR[next] ?? '', morning, named: !!far, gap, reached, now: kind === 'over' && morning && (!gap || reached === true) };
+    };
+    // In the chapter of the main event itself the end counts only from its last scenes on, or once a night has passed.
+    const ended = main && at >= 0 && (far.chapter > main.over || (far.chapter === main.over && (morning || !all.slice(at + ERA_END_ZONE + 1).some(d => d.chapter === far.chapter))));
+    if ((ended && gone) || (at >= 0 && at === all.length - 1 && (arc.idle > 0 || morning))) {
+        const over = about('over');
+        // Weeks to go: the bot is reminded when a day begins, not with every reply.
+        return over.gap && !over.reached && !dawn ? null : over;
+    }
+    return main?.event && !ended && (!far || gone) && arc.idle >= MISSED_REPLIES && dawn ? about('missed') : null;
+}
+
+/** What the bot is told when the arc is over, or when a new day begins and only the bot can tell. */
+function arcLines({ over, title, era: next, scenes }, era, rest) {
+    const { event, begins, when, gap, reached } = over;
+    const then = `${next}${title || when ? ` (${[title, when && `usually ${when}`].filter(Boolean).join(', ')})` : ''}${begins ? `, which begins with ${begins}` : ''}`;
+    const how = `write ${next} in place of ${era} in the HUD's Scene line and in the comment. No canon scene is needed for that: an original scene is Scene=none there as well, for example: <!-- MHA_CURRENT ${next} | Scene=none; {assignments}; Cast: {names} -->${scenes.length ? ' If your reply plays one of the scenes below, write its code in place of none.' : ''} This changes only which pages you are given. The story itself goes on as it is, and the change is never mentioned in it.`;
+    if (over.kind === 'missed') return [
+        `A new day begins in this story. ${era} turns on ${event}, and ${over.named ? 'the story has gone its own way since the last scene of it' : 'no scene of it has been named so far'}. After it comes ${then}.`,
+        `If ${event} already lies behind this story, whether the player was there or not, the story has moved on${gap && reached !== true ? `, as soon as ${begins} has come` : ''}. Then change the period in this reply: ${how}`,
+        `If ${event} is still to come or going on, keep ${era}.`,
+    ];
+    const keep = [rest && `your reply plays one of the ${era} scenes above`, 'the player wants to stay with what this period is about'].filter(Boolean).join(' or ');
+    return [
+        event ? `The main event of ${era}, ${event}, is over in this story. After it comes ${then}.` : `The story has played the last scene of ${era} and gone on. After it comes ${then}.`,
+        gap && reached !== true
+            ? `${reached === false ? 'By its date this story has not got there yet' : 'That is usually some weeks later'}: until then keep ${era}, from day to day. In the reply that gets there, by a jump in time or as the days go by, change the period: ${how}`
+            : over.now
+                ? `A new day has begun since${reached ? ', and by its date this story has got there' : ''}. So change the period in this reply: ${how}`
+                : `Keep ${era} for the rest of this day. In the reply that begins a new day, jumps ahead in time or plays one of the ${next} scenes below, change the period: ${how}`,
+        `Keep ${era} longer only if ${keep}.`,
+    ];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Who knows what
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -2024,7 +2199,7 @@ function saidScene(index, era, nextEra, state, scored, cfg) {
  * old code, and none of the new era's entries can load.
  * @returns {{era: string, title: string, last: object, atLast: boolean, scenes: {doc: object, opening: boolean}[]}|null}
  */
-function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null, drift = false, first = null, stand = null, away = null) {
+function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = null, drift = false, first = null, stand = null, away = null, done = null) {
     const nextEra = followingEra(index, era);
     const nextIndex = nextEra ? index.eras.get(nextEra) : null;
     if (!nextIndex?.ordered.length || !eraIndex.ordered.length) return null;
@@ -2038,19 +2213,22 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
     const closing = at >= 0 && (left < ERA_END_ZONE || over) && !(stand?.rest.length > 1 && !(away && !away.skipped));
     // A time skip can leave the era from anywhere in it. So can the story itself, by playing a scene the book
     // files in the following era: a story of its own does not pass through this era's last scenes first.
-    if (!skip && !closing && !drift) return null;
-    const byMatch = drift && !skip && !closing;
+    if (!skip && !closing && !drift && !done) return null;
+    // Scenes of the next era that fit what is going on now say more than "the arc is over, but not today".
+    const match = drift && !skip && !closing;
+    if (match && !done?.now) done = null;
+    const byMatch = match && !done;
     // The next era's scenes that fit what is going on now, then the scene it opens with. A scene the player's
     // message points to comes first.
-    const scenes = first && byMatch ? [{ doc: first, opening: false }] : [];
+    const scenes = first && match ? [{ doc: first, opening: false }] : [];
     // An era that is running out leads into where the next one opens: that scene comes first, so the example in
     // the menu names it, and the matches by wording follow it.
-    if (!skip && !byMatch) scenes.push({ doc: nextIndex.ordered[0], opening: true });
+    if (!skip && !match) scenes.push({ doc: nextIndex.ordered[0], opening: true });
     for (const s of rankScenes(index, nextEra, state, { ...cfg, neighbourEras: false })) {
         if (scenes.length >= NEXT_ERA_SCENES - 1) break;
         if (s.doc.recap || isSide(s.doc) || (s.names < 1 && s.line < 0.5) || scenes.some(x => x.doc === s.doc)) continue;
         // Near the end of an era only the first scenes of the next one are on the way; a match deep inside it is not.
-        if (!skip && !byMatch && nextIndex.ordered.indexOf(s.doc) >= NEXT_ERA_EARLY) continue;
+        if (!skip && !match && nextIndex.ordered.indexOf(s.doc) >= NEXT_ERA_EARLY) continue;
         scenes.push({ doc: s.doc, opening: false });
     }
     for (const doc of nextIndex.ordered) {
@@ -2065,7 +2243,7 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
     if (skip) {
         for (let e = era; e && chain.length < 3; e = followingEra(index, e)) chain.push({ era: e, title: index.eras.get(e)?.overview?.title ?? '', when: ERA_CALENDAR[e] ?? '' });
     }
-    return { era: nextEra, title: nextIndex.overview?.title ?? '', last: eraIndex.ordered[eraIndex.ordered.length - 1], atLast: at >= 0 && left === 0, scenes, skip, chain, byMatch };
+    return { era: nextEra, title: nextIndex.overview?.title ?? '', last: eraIndex.ordered[eraIndex.ordered.length - 1], atLast: at >= 0 && left === 0, scenes, skip, chain, byMatch, over: done };
 }
 
 /**
@@ -2220,16 +2398,19 @@ export function formatMenu(menu) {
         named = new Set();
         const where = ending.atLast ? `${ending.last.code} is the last scene of ${menu.era}` : `${menu.era} is almost over: its last scene is ${ending.last.code}`;
         if (ending.skip) {
-            const span = spanText(ending.skip.days);
+            const span = spanText(ending.skip.days), main = MAIN_EVENT[menu.era]?.event;
+            const about = !main ? [] : [ending.over?.kind === 'over' ? `The main event of ${menu.era}, ${main}, is over in this story already.` : `${menu.era} turns on ${main}.`];
             const order = ending.chain.map(c => `${c.era}${c.title ? ` ${c.title}` : ''}${c.when ? ` (usually ${c.when})` : ''}`).join(', then ');
             lines.push(
                 ending.skip.source === 'clock'
                     ? `The last reply moved the clock on${span ? ` ${span}` : ''} (${ending.skip.from} to ${ending.skip.to}) and kept ${menu.era}.`
                     : `The player's message asks for a time skip${span ? ` of ${span}` : ''}.`,
                 `A skip can carry the story out of ${menu.era}. In story order: ${order}. The months are a rough guide; this story keeps its own calendar.`,
-                `Decide which period the story stands in after the skip, from what has happened in it and how much time has passed. If that is a later period, write its code in place of ${menu.era} in the HUD's Scene line and in the comment in that same reply, for example: <!-- MHA_CURRENT ${ending.era} | Scene=${ending.scenes[0].doc.code}; {assignments}; Cast: {names} -->. Otherwise keep ${menu.era}.`,
+                ...about,
+                `Decide which period the story stands in after the skip, from what has happened in it and how much time has passed. If that is a later period, write its code in place of ${menu.era} in the HUD's Scene line and in the comment in that same reply, for example: <!-- MHA_CURRENT ${ending.era} | Scene=${ending.scenes[0].doc.code}; {assignments}; Cast: {names} -->, or Scene=none for an original scene. Otherwise keep ${menu.era}.`,
             );
-        } else if (ending.byMatch) lines.push(
+        } else if (ending.over) lines.push(...arcLines(ending, menu.era, !!(menu.current || menu.next.length)));
+        else if (ending.byMatch) lines.push(
             `What is happening now matches scenes of ${ending.era}${ending.title ? ` (${ending.title})` : ''}, the period that follows ${menu.era}. Its scenes have their own codes.`,
             `If your reply plays one of the ${ending.era} scenes below, the story has moved on to that period: write ${ending.era} in place of ${menu.era} in the HUD's Scene line and in the comment in that same reply, with the scene's code, for example: <!-- MHA_CURRENT ${ending.era} | Scene=${ending.scenes[0].doc.code}; {assignments}; Cast: {names} -->`,
             `If the story is still in ${menu.era}, keep ${menu.era}.`,
@@ -2338,7 +2519,7 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         passed: from ? (behind?.events ?? []).filter(e => e.all.has(from.code)).map(e => e.text) : [],
         left: from && away && !(battle?.all.has(from.code)) && (away.skipped || away.minutes < LEFT_MINUTES || !next.some(d => d.chapter === from.chapter)) ? { ...away, chapter: from.chapter, title: from.chapterTitle, rest: (isSide(from) ? eraIndex.sides : eraIndex.ordered).some(d => d.chapter === from.chapter && d.position > from.position) } : null,
         lastNamed: lastNamed && brief(lastNamed), played: shown.map(brief), playedEarlier: playedDocs.length - shown.length,
-        ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })), skip: ending.skip ?? null, chain: ending.chain ?? [], byMatch: !!ending.byMatch },
+        ending: ending && { era: ending.era, title: ending.title, atLast: ending.atLast, last: brief(ending.last), scenes: ending.scenes.map(x => ({ doc: brief(x.doc), opening: x.opening })), skip: ending.skip ?? null, chain: ending.chain ?? [], byMatch: !!ending.byMatch, over: ending.over ?? null },
     };
     return { ...menu, text: formatMenu(menu) };
 }
@@ -2604,7 +2785,7 @@ function goneBy(progress, codes) {
  * @param {ReturnType<typeof buildIndex>} index
  * @param {ReturnType<typeof readState>} state
  * @param {Partial<typeof DEFAULT_SETTINGS>} [settings]
- * @param {{eraOverride?: string|null, pins?: number[], branches?: string[], progress?: ReturnType<typeof readProgress>, behind?: object|null, battle?: object|null}} [prefs]
+ * @param {{eraOverride?: string|null, pins?: number[], branches?: string[], progress?: ReturnType<typeof readProgress>, behind?: object|null, battle?: object|null, inBattle?: boolean}} [prefs]
  *   Per-chat choices, and how far the bot has taken the story in this era (see readProgress)
  */
 export function select(index, state, settings = {}, prefs = {}) {
@@ -2786,7 +2967,10 @@ export function select(index, state, settings = {}, prefs = {}) {
     const drift = !!cfg.leadOnMatch && !!nextEra && ownStory
         && [...chosen.values()].some(p => p.era === nextEra && /\(neighbouring era\)$/.test(p.reason));
     const first = pointed && chosen.has(pointed.doc.uid) ? pointed.doc : null;
-    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift, first, side, away) : null;
+    // Whether the story is through with its arc, also one that has not played its last scenes. Not while a battle is
+    // fought, and not in a chat the player has fixed to one era.
+    const done = cfg.sceneMenu && cfg.leadWhenOver && eraIndex && !normalizeEra(prefs.eraOverride) && !battle && !prefs.inBattle && !(side?.rest.length > 1) ? arcOver(era, nextEra, eraIndex, prefs.progress ?? null, state) : null;
+    const ending = cfg.sceneMenu && eraIndex ? eraEnding(index, era, eraIndex, choice, prefs.progress ?? null, state, cfg, skip, drift, first, side, away, done) : null;
     result.menu = cfg.sceneMenu && eraIndex ? buildMenu(eraIndex, era, choice, scored, cfg, ending, prefs.progress ?? null, moved, sides, result.progress?.limit, behind, battle, away) : null;
 
     result.nearMisses = scored.filter(x => !chosen.has(x.doc.uid)).slice(0, 4)
