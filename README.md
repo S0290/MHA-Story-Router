@@ -1103,9 +1103,15 @@ High-End lands on the roof" loads the High-End page of the current period, while
 but left out of the Cast line is still only talked about. Switch it off in the panel ("Count creatures the bot's
 reply names") to go back to the Cast line alone.
 
-A creature named only by its kind can be one particular creature in a period: the High-End Dabi sends into
-Fukuoka is Hood. A portrait can say so in its rule (`stands_for`, below); in those periods "the High-End" or "the
-Nomu" then brings that portrait along with the kind's own page (1.25.9). Hood's portrait does this for MHA-14.
+A creature named only by its kind is one particular creature in most periods, and the bot nearly always writes just "Nomu".
+Since 1.46.0 the extension works out which one is meant before it looks for pages, so portrait, Quirk page and picture are
+that one's: at the U.S.J. the Nomu built to fight All Might, in Hosu the three let loose there, at the training camp the one
+with the saws, in Kamino the ones from the warehouse, over Fukuoka Hood, under the hospital in Jaku the ordinary ones, in
+Garaki's laboratory the five High-Ends, and from then on the Near High-Ends. The period decides first, then the place in the
+HUD, then what the sentence says: "the winged Nomu" is one of the three, and from there on so is "the Nomu". Where nothing
+tells them apart, all that can be meant come along. A Nomu in the Cast line is there, wherever the scene is; one that is only
+mentioned has to fit the place, and far from any it is only spoken of, with a short page. The book says so in the rules of
+their portraits (`stands_for` and `stands_for_if`, below); with an older characters book everything stays as it was.
 
 ### People on the phone and in messages
 
@@ -1553,6 +1559,14 @@ Characters book:
 - `stands_for` — optional, on a portrait: `[{ "eras": "MHA-14", "names": ["High-End", "Nomu"] }]`, names of a
   kind that mean this one creature in those eras; someone in the scene called by one of them also gets this
   portrait there
+- `stands_for_if` — optional: the same, with conditions. Where a portrait has it, its `stands_for` is only for versions before
+  1.46.0. `place` and `not_place` are words in the HUD's Location ("Jaku + corridor" wants both; words of up to four letters
+  count only as whole words); a rule whose `place` fits goes before the others. With `cast: true` the rule also counts in any
+  place when the creature stands in the Cast line. `look` are words anywhere in the sentence, `called` words right in front of
+  the name ("the pale Nomu"); with `only: true` the rule counts only where one of these is found, with `beside: true` the usual
+  one stays along with it. `from` are words that tell where one came from ("the Nomu from the U.S.J."), and `spoken: true` is
+  for places far from any: both are then only spoken of. `kin: true`: the world book's pages about the whole kind
+  (`owner: ["nomu"]`) go with this one.
 - `known_as` — optional, on a portrait: `[{ "eras": "MHA-FILM-04", "names": ["Anna"] }]`, short names that are this
   person in those eras only; elsewhere the same word is an ordinary word or somebody else ("Slice", "Sam", "Anna").
   A short name given to two portraits brings both ("the Serpenters"). A name that already belongs to somebody else in

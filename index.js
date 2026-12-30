@@ -40,7 +40,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.45.2';
+const VERSION = '1.46.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -1954,7 +1954,7 @@ function sceneNow() {
 function pictureOf(label, shownName, title, wears) {
     const all = picturesNow(), id = idOf(peopleBook(), label), d = lastDecision, name = plainName(pictureName(label, shownName));
     const era = d?.books?.[0]?.result?.era ?? d?.state?.era ?? null;
-    const pics = isSwapped(label) ? all.others.get(name) : all.people.get(id) ?? all.others.get(name);
+    const pics = isSwapped(label) ? all.others.get(name) : all.people.get(id) ?? all.others.get(name) ?? (/\bNomu\b/.test(label) ? all.people.get(idOf(peopleBook(), 'Nomu')) : undefined);
     const look = pics?.some(p => p.look) ? lookNow({ wears, has: pics.map(p => p.look).filter(Boolean), location: era === 'MHA-22' ? '' : d?.state?.location, ...lastReply(label, shownName) }) : null;
     const pic = choosePicture(pics, { era, code: stateCode(title), scene: sceneNow()?.code, look });
     return pic ? { ...pic, url: folder.urlOf(pic.file), again: () => folder.again(pic.file) } : null;

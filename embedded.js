@@ -135,6 +135,9 @@ export function charactersFactsFromEntries(entries) {
         // Names of a kind ("High-End", "Nomu") that mean this one creature in the periods given (Hood in Fukuoka).
         const standsFor = (Array.isArray(r.stands_for) ? r.stands_for : []).map(x => ({ n: list(x?.names), e: hex(x?.eras) })).filter(x => x.n.length && x.e !== '0');
         if (standsFor.length) fact.f = standsFor;
+        // The same where the place or the looks decide which one is meant ("the winged Nomu" in Hosu, "Nomu" in Garaki's laboratory).
+        const whichOne = (Array.isArray(r.stands_for_if) ? r.stands_for_if : []).map(x => ({ n: list(x?.names), e: hex(x?.eras), p: list(x?.place), q: list(x?.not_place), l: list(x?.look), c: list(x?.called), w: list(x?.from), ...(x?.only === true ? { o: 1 } : {}), ...Object.fromEntries([['beside', 'b'], ['cast', 't'], ['spoken', 's'], ['kin', 'k']].filter(([key]) => x?.[key] === true).map(([, short]) => [short, 1])) })).filter(x => x.n.length && x.e !== '0');
+        if (whichOne.length) fact.f2 = whichOne;
         // A short name that is this person only in the periods given ("Anna", "Slice" in one film).
         const knownAs = (Array.isArray(r.known_as) ? r.known_as : []).map(x => ({ n: list(x?.names), e: hex(x?.eras), ...(x?.instead === true ? { i: 1 } : {}) })).filter(x => x.n.length && x.e !== '0');
         if (knownAs.length) fact.k2 = knownAs;

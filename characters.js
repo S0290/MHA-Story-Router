@@ -75,6 +75,8 @@ export const CHARACTER_DEFAULTS = Object.freeze({
 
 const norm = name => plainLetters(name).toLowerCase().replace(/[.’'`]/g, '').replace(/\s+/g, ' ').trim();
 const escapeRegex = s => s.replace(/[/\\^$*+?.()|[\]{}]/g, '\\$&');
+/** Any of these words at the beginning of a word; null for an empty list. */
+const anyOf = L => (L?.length ? new RegExp(`(?<![A-Za-z])(?:${L.map(x => escapeRegex(plainLetters(x))).join('|')})`, 'i') : null);
 /** Lower-cased, punctuation-free form of a name, used wherever two spellings have to be compared. */
 export const normalizeName = norm;
 
@@ -296,6 +298,8 @@ export function buildCharacterIndex(facts, options = {}) {
         added: f.a ?? 0,
         // The rule's "stands_for": names of a kind that mean this one creature in the periods given.
         standsFor: (f.f ?? []).map(x => ({ names: (x.n ?? []).map(norm), mask: BigInt('0x' + (x.e || '0')) })),
+        // The same, by the scene's place and by how the creature is described ("stands_for_if").
+        standsForIf: (f.f2 ?? []).map(x => ({ names: (x.n ?? []).map(norm), mask: BigInt('0x' + (x.e || '0')), only: !!(x.o || x.w?.length), beside: !!x.b, cast: !!x.t, spoken: !!x.s, kin: !!x.k, place: placeLike(x.p), notPlace: placeLike(x.q), look: anyOf(x.l), called: calledLike(x.c), from: anyOf(x.w) })),
         // The rule's "known_as": short names that are this person in the periods given and nobody, or an ordinary word, in the others.
         knownAs: (f.k2 ?? []).map(x => ({ names: x.n ?? [], mask: BigInt('0x' + (x.e || '0')), instead: !!x.i })),
         // The rule's "name_eras": names of this portrait that count in the periods given only (see `namesNow`).
@@ -568,7 +572,17 @@ export function buildCharacterIndex(facts, options = {}) {
     }
 
     // Portraits that one name of a kind stands for in some periods ("the High-End" in Fukuoka is Hood).
-    const standsFor = entries.filter(e => e.kind === 'p' && routable.has(e.uid) && e.standsFor?.length);
+    const standing = entries.filter(e => e.kind === 'p' && routable.has(e.uid) && (e.standsFor?.length || e.standsForIf?.length));
+    // A book that can tell them apart: "the Nomu" at the U.S.J. is the one built to fight All Might, in Hosu one of three. See
+    // withKinds. A book without such rules is read as before.
+    const kinds = standing.some(e => e.standsForIf?.length) ? standing.flatMap(e => {
+        const shown = e.names.find(n => /[ -]/.test(n) && !/[()]/.test(n)) ?? e.names[0];
+        return (e.standsForIf.length ? e.standsForIf : e.standsFor).map(r => ({ ...r, uid: e.uid, shown }));
+    }) : [];
+    const standsFor = kinds.length ? [] : standing;
+    const kindNames = new Set(kinds.flatMap(k => k.names));
+    // Every name of the book with such a word in it, the longest first: "Winged Hosu Nomu" is no "Nomu" that needs telling apart.
+    const kindWords = kinds.length ? new RegExp(`(?<![A-Za-z])(?:${[...new Set([...kindNames, ...entries.flatMap(e => e.names).map(n => plainLetters(n).toLowerCase()), ...byName.keys()])].filter(n => [...kindNames].some(k => n.includes(k))).sort((a, b) => b.length - a.length).map(n => escapeRegex(n).replace(/[ -]/g, '[ -]')).join('|')})s?(?![A-Za-z])`, 'gi') : null;
 
     // Short names that count in some periods only, each with the full name it stands for there. A name that somebody
     // else answers to in the rest of the book is taken over only where the entry says so: "Jiro" is Kyoka Jiro, and
@@ -587,7 +601,7 @@ export function buildCharacterIndex(facts, options = {}) {
     // What each standalone page tells that its dossier does not (read from the text by dossierPageExtras).
     const pageExtras = facts.dossierPageExtras instanceof Map ? facts.dossierPageExtras : new Map();
 
-    return { eras: facts.eras, eraIndex, entries, byName, turned, byUid, routable, dossiers, pageExtras, mentionMulti, mentionSingle, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, localNames, sharedLabels, standsFor, whatIfs: new Set(facts.whatIfs ?? []) };
+    return { eras: facts.eras, eraIndex, entries, byName, turned, byUid, routable, dossiers, pageExtras, mentionMulti, mentionSingle, kinds, kindNames, kindWords, size: entries.length, placing: options.placeStates !== false, insideToo: !!options.namesInsideNames, periodEra, creatureNames, localNames, sharedLabels, standsFor, whatIfs: new Set(facts.whatIfs ?? []) };
 }
 
 /** How many combinations of what-ifs are kept ready. */
@@ -624,7 +638,7 @@ export function characterView(index, on) {
     }
     for (const e of out) for (const n of new Set(e.names.map(norm))) if (byName.has(n)) byName.set(n, byName.get(n).filter(x => x !== e));
     if (longer.size) for (const [n, list] of byName) if (list.some(e => longer.has(e))) byName.set(n, list.map(e => longer.get(e) ?? e));
-    const view = Object.assign(Object.create(index), { byName, titles, standsFor: (index.standsFor ?? []).filter(e => !out.has(e)) });
+    const view = Object.assign(Object.create(index), { byName, titles, standsFor: (index.standsFor ?? []).filter(e => !out.has(e)), kinds: (index.kinds ?? []).filter(k => !out.has(index.byUid.get(k.uid))) });
     if (longer.size) view.byUid = new Map([...index.byUid].map(([uid, e]) => [uid, longer.get(e) ?? e]));
     if (index.views.size >= VIEWS_KEPT) index.views.clear();
     index.views.set(key, view);
@@ -1774,6 +1788,122 @@ function fromStart(index, mask) {
 /** "Dr. Sato" and "Mrs. Sato" are not Rikido, the student: hardly any surname in Japan is more common. */
 const RE_OTHER_SATO = /(?<![\p{L}\p{N}])(?:Dr|Doctor|Nurse|Officer|Detective|Professor|Prof|Mr|Mister|Mrs|Ms|Miss)\.?\s+Satou?(?![\p{L}\p{N}])/u;
 
+/** Between a description, or a number, and the name it belongs to: "the pale, six-armed Nomu", but not "out of the dark a Nomu". */
+const LITTLE_WORDS = "(?:an?|the|th(?:is|at|ese|ose)|its?|his|her|their|my|your|our|of|in|on|at|to|from|for|by|with|and|or|as|but|is|was|are|were|when|while|then|later|one|every|each|no)(?![a-z'-])";
+/** What a mention of several, or of another one, looks like: "three Nomu", "the other High-Ends", "one of the Nomu"; not "for a second the Nomu". */
+const RE_SEVERAL = (() => {
+    const number = 'two|three|four|five|six|seven|eight|nine|ten|\\d+', these = '\\s+(?:the|these|those)';
+    return new RegExp(`(?<![a-z])(?:(?:${number}|dozens?|rows?|horde|swarm|pack|group|lots|one|some|most|none|any|all|both)\\s+of(?:${these})?|(?:all|both)${these}|${number}|several|many|more|others?|another|second|third|every|each|both|all)(?:\\s+(?!${LITTLE_WORDS})[a-z-]+){0,2}\\s+$`, 'i');
+})();
+const calledLike = L => (L?.length ? new RegExp(`(?<![a-z])(?:${L.map(escapeRegex).join('|')})(?:[\\s,-]+(?!${LITTLE_WORDS})[a-z'-]+){0,2}[\\s-]+$`, 'i') : null);
+/** Place words: any of them at the beginning of a word, short ones ("bar", "sea") only as the whole word; "Jaku + corridor" wants both. */
+const placeLike = L => { const all = (L ?? []).map(x => x.split(' + ').map(p => (/^[A-Za-z]{1,4}$/.test(p) ? new RegExp(`(?<![A-Za-z])${p}s?(?![A-Za-z])`, 'i') : anyOf([p])))); return all.length ? { test: place => all.some(parts => parts.every(p => p.test(place))) } : null; };
+
+/**
+ * The turn with the creatures called by their own names. The bot writes "Nomu" for every one of them, and the book has a page for
+ * each: the one at the U.S.J., the three in Hosu, the one with the saws at the camp. Which one is meant follows from the period,
+ * from the place, and from what the sentence says about it; where nothing tells them apart, all that are there come. Only used
+ * to find people, like withLocalNames.
+ */
+function withKinds(index, state, eraIdx) {
+    const rules = (index.kinds ?? []).filter(k => has(k.mask, eraIdx));
+    if (!rules.length) return state;
+    const place = plainLetters(state.location ?? '');
+    const persona = norm(state.persona?.name ?? '').split(' ');
+    if (persona.some(w => index.kindNames.has(w))) return state; // A player's own "Nomu" is nobody of the book.
+    // Who stands in the Cast line is there, wherever that is ("cast"). Who is only named in the text has to fit the place.
+    const listed = new Set((state.cast ?? []).flatMap(x => plainLetters(String(x ?? '')).replace(/\([^)]*\)/g, ' ').match(index.kindWords) ?? []).map(w => kindIn(w)).filter(Boolean));
+    const here = k => (k.place ? k.place.test(place) : !k.cast) && !k.notPlace?.test(place);
+    const near = rules.filter(k => !k.from && !k.spoken && (here(k) || (k.cast && k.names.some(n => listed.has(n)))));
+    // "Did you really face a Nomu?", far from any: the one everybody means, who is only spoken of.
+    const spoken = rules.filter(k => k.spoken && !k.notPlace?.test(place));
+    // "The Nomu from the U.S.J.", years later: named by where it came from, and only spoken of. In that very place it is no such sign.
+    const past = rules.filter(k => k.from && !k.from.test(place));
+    const shown = L => [...new Set(L.map(k => k.shown))];
+    // A rule for this very place goes before one for the whole period.
+    const usual = kind => { const all = near.filter(k => !k.only && k.names.includes(kind)), fits = all.filter(k => k.place && here(k)); return fits.length ? fits : all; };
+    /** The kind a word names; null for a creature's own name ("Winged Hosu Nomu") and for "high-end" as an ordinary word. */
+    function kindIn(word) {
+        const key = norm(word), one = key.replace(/s$/, ''), kind = [key, one].find(n => index.kindNames.has(n));
+        return !kind || (CAPITALS_ONLY.has(kind) && /(?:^|[\s-])[a-z]/.test(word)) ? null : kind;
+    }
+    const byOwnName = name => { const uids = new Set((index.byName.get(norm(name)) ?? []).map(e => e.uid)); return near.filter(k => uids.has(k.uid)); };
+    /** Those told apart in the scene as it stands now: "the winged Nomu dives", and in the next sentence just "the Nomu". */
+    const seen = new Set(), found = new Set();
+    const choose = (kind, told, several) => {
+        if (told.length && !several) return told;
+        const all = usual(kind), known = [...seen].filter(k => k.names.includes(kind));
+        if (several) return told.length ? told : [...all, ...known];
+        // The white ones drop out of Hood's body: he is still there, and still "the Nomu".
+        return !known.length ? all : known.every(k => k.beside) ? [...all, ...known] : known;
+    };
+    // While Kurogiri is there and no other of his kind is, "the Nomu" is himself (since the heroes know whose body he is).
+    const people = [...(state.cast ?? []), ...(state.castFull ?? []).map(x => x.full ?? x.name)].map(x => plainLetters(String(x ?? '')));
+    const himself = eraIdx >= (index.eraIndex?.get?.('MHA-17') ?? Infinity) && people.some(x => /Kurogiri|Shirakumo/.test(x)) && !people.some(x => !/Kurogiri|Shirakumo/.test(x) && (x.match(index.kindWords) ?? []).some(kindIn));
+    const read = (text, change) => {
+        if (!text) return text;
+        const plain = plainLetters(text), ends = plain.replace(/U\.S\.J\.?|U\.A\.|Mr\.|Ms\.|Dr\.|Mt\./g, m => m.replace(/\./g, '_'));
+        return plain.replace(index.kindWords, (word, at) => {
+            const kind = kindIn(word);
+            if (!kind) { if (!change) for (const k of byOwnName(word)) seen.add(k); return word; }
+            const from = Math.max(...['.', '!', '?', '\n'].map(c => ends.lastIndexOf(c, at - 1))) + 1, end = ends.slice(at).search(/[.!?\n]/);
+            const sentence = plain.slice(from, end < 0 ? undefined : at + end), before = plain.slice(Math.max(from, at - 60), at);
+            const old = past.filter(k => k.names.includes(kind) && k.from.test(sentence));
+            if (old.length) return change ? shown(old).join(' and ') : word;
+            const several = RE_SEVERAL.test(before) || /s$/i.test(word) || /^\s*x ?\d/.test(plain.slice(at + word.length));
+            const called = near.filter(k => k.names.includes(kind) && k.called?.test(before));
+            // Of several, only what is said right after counts: "a second Nomu spreads its wings".
+            const said = several ? plain.slice(at + word.length, end < 0 ? undefined : at + end) : sentence;
+            const told = called.length ? called : near.filter(k => k.names.includes(kind) && k.look?.test(said));
+            if (!change) { for (const k of several ? near.filter(k => k.names.includes(kind) && (called.includes(k) || k.look?.test(sentence))) : told) seen.add(k); return word; }
+            if (himself && !told.length && !several) return word;
+            const names = shown(choose(kind, told, several));
+            for (const n of names) found.add(norm(n));
+            return names.join(' and ') || shown(spoken.filter(k => k.names.includes(kind))).join(' and ') || word;
+        });
+    };
+    // "Winged Nomu", "Nomu (four eyes)", "Three Nomu", "Nomu B"; not "Kurogiri (Nomu)", "Nomu Tanaka" or a name the book has.
+    function label(full) {
+        const plain = plainLetters(full), bare = plain.replace(/\([^)]*\)/g, ' '), hit = [...bare.matchAll(index.kindWords)].find(m => kindIn(m[0]));
+        if (!hit || (index.byName.has(norm(plain)) && !index.kindNames.has(norm(plain)))) return null;
+        const kind = kindIn(hit[0]), after = bare.slice(hit.index + hit[0].length), about = `${plain.slice(0, hit.index)} ${plain.slice(hit.index + hit[0].length)} `.replace(/[()]/g, ' ');
+        const rules = near.filter(k => k.names.includes(kind)), own = (plain.match(/\(([^)]*)\)/)?.[1] ?? '').split(/[,;]/).flatMap(byOwnName);
+        const told = own.length ? own : rules.filter(k => k.look?.test(about) || k.called?.test(about));
+        // A capital word behind it is somebody's name.
+        if (!told.length && /^-?[ ]*[A-Z]?[a-z]+/.test(after.trim()) && /^\s*-?\s*[A-Z][a-z]|^-[a-z]/.test(after)) return null;
+        return { kind, told, several: /s$/i.test(hit[0]) || RE_SEVERAL.test(`${about} `) || /\d/.test(after) };
+    }
+    const kindOf = full => (/\//.test(full) ? null : label(full));
+    /** The names of a list with their notes: "Nomu (winged), Nomu (four eyes)" are two, told apart by the brackets alone. */
+    const whole = L => { const left = [...(state.castFull ?? [])]; return (L ?? []).map(name => { const i = left.findIndex(x => x?.name === name); return { name, full: i < 0 ? name : left.splice(i, 1)[0].full ?? name }; }); };
+    /** The parts of "Kurogiri / Nomu"; a slash in a note ("Midnight (tired / wounded)") parts nobody. */
+    const partsOf = full => (/\//.test(String(full).replace(/\([^)]*\)/g, '')) ? String(full).split('/') : [String(full ?? '')]);
+    const cast = whole(state.cast).map(x => x.full);
+    for (const x of cast) for (const part of partsOf(x)) for (const k of label(part)?.told ?? byOwnName(part)) seen.add(k);
+    // "Winged Nomu, Nomu": the second one is not the winged one again.
+    const plainToo = seen.size > 0 && cast.some(x => { const l = partsOf(x).length === 1 && label(x); return l && !l.told.length; });
+    for (const t of [state.beat, state.botText, state.userText]) read(t, false);
+    if (!seen.size) read(state.prevBotText, false);
+    /** What a Cast entry becomes; null for everybody who is no Nomu, whose entry stays as it is. */
+    const names = full => {
+        const to = partsOf(full).map(part => { const l = label(part); return l ? shown(choose(l.kind, l.told, l.several || (plainToo && !l.told.length))) : null; });
+        if (!to.some(x => x?.length)) return null;
+        for (const n of to.flatMap(x => x ?? [])) found.add(norm(n));
+        return to.length === 1 ? to[0] : [to.map((x, i) => (x?.length ? x.join(' / ') : partsOf(full)[i].trim())).join(' / ')];
+    };
+    const list = L => (Array.isArray(L) ? [...new Set(whole(L).flatMap(x => names(x.full) ?? [x.name]))] : L);
+    const noteOf = full => /\([^)]*\)\s*$/.exec(String(full ?? ''))?.[0] ?? '';
+    const text = t => read(t, true);
+    return {
+        ...state,
+        askedText: state.askedText ?? state.userText,
+        cast: list(state.cast), trackerPresent: list(state.trackerPresent),
+        castFull: Array.isArray(state.castFull) ? state.castFull.flatMap(x => names(x?.full ?? x?.name)?.map(name => ({ ...x, name, full: `${name} ${noteOf(x.full)}`.trim() })) ?? [x]) : state.castFull,
+        userText: text(state.userText), botText: text(state.botText), prevBotText: text(state.prevBotText), recentText: text(state.recentText), beat: text(state.beat),
+        kindsHere: found,
+    };
+}
+
 /**
  * The turn with its short names written out. In the fourth film "Anna" is Anna Scervino and "Dark Might" is Valdo
  * Gollini; in any other period the same words are somebody else or nobody. Only used to find people.
@@ -1834,7 +1964,7 @@ export function selectCharacters(index, state, settings = {}) {
     result.playerText = formatPlayer(played);
     // Without a known era the book keeps its own keys, so setup pages and start commands behave as before.
     if (eraIdx === undefined) return result;
-    state = withLocalNames(index, state, eraIdx);
+    state = withLocalNames(index, withKinds(index, state, eraIdx), eraIdx);
     const longAgo = isPastPeriod(state.era);
     // What-ifs that hold in this story and that the book has pages for (see whatif.js).
     const whatIfs = state.whatIfs instanceof Map ? state.whatIfs : new Map();
@@ -1885,7 +2015,7 @@ export function selectCharacters(index, state, settings = {}) {
     result.dossiers = [];
     result.dossierMisses = [];
     if (dossierMode !== 'off') {
-        const asked = [...(state.dossierRequests ?? []), ...findDossierRequests(index, state.userText ?? '')];
+        const asked = [...(state.dossierRequests ?? []), ...findDossierRequests(index, state.askedText ?? state.userText ?? '')];
         for (const name of asked) {
             const dossier = findDossier(index, name);
             if (!dossier) {
@@ -1928,8 +2058,9 @@ export function selectCharacters(index, state, settings = {}) {
     // through twenty replies in the Jaku laboratory without once being listed. One named in the latest reply, or
     // in the HUD's Scene line, is in the scene.
     if (cfg.creaturesPresent && index.creatureNames?.size) {
-        for (const name of findMentions(index, state.botText ?? '', about)) if (index.creatureNames.has(norm(name))) addPerson(name, 'a creature named in the latest reply');
-        for (const name of findSceneLineMentions(index, state.beat)) if (index.creatureNames.has(norm(name))) addPerson(name, 'a creature named in the Scene line');
+        const creature = name => index.creatureNames.has(norm(name)) || state.kindsHere?.has(norm(name));
+        for (const name of findMentions(index, state.botText ?? '', about)) if (creature(name)) addPerson(name, 'a creature named in the latest reply');
+        for (const name of findSceneLineMentions(index, state.beat)) if (creature(name)) addPerson(name, 'a creature named in the Scene line');
     }
 
     // ---- a stand-in state -----------------------------------------------------------------------------------------
@@ -2559,11 +2690,13 @@ export function selectCharacters(index, state, settings = {}) {
     for (const name of inLatestReply) for (const a of everyName(name)) around.add(a);
     result.physical = [...physical];
     result.around = [...around];
+    // The world book's page on what many of a kind can do ("Super Regeneration", owner "nomu") goes with those of the kind who can.
+    const kin = p => (index.kinds ?? []).filter(k => k.kin && has(k.mask, eraIdx) && p.entries.includes(k.uid)).flatMap(k => k.names);
     result.presentPeople = result.people.filter(p => p.entries?.length).map(p => ({
         label: p.label,
         ...(p.powers ? { powers: p.powers } : {}),
         ...(p.mine && played.kind === 'custom' ? { own: played.text } : {}),
-        aliases: [...new Set(p.entries.flatMap(uid => namesNow(index.byUid.get(uid)).map(norm)))],
+        aliases: [...new Set([...p.entries.flatMap(uid => namesNow(index.byUid.get(uid)).map(norm)), ...kin(p)])],
     }));
     return result;
 }
