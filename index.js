@@ -40,7 +40,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.47.1';
+const VERSION = '1.47.2';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -659,8 +659,9 @@ function decide(worlds) {
     // on several fronts for telling which of them the player is on.
     const castRules = rulesOf(worlds.characters[0]) ?? shipped.characters;
     const cast = castRules ? selectCharacters(castRules, routed, cfg) : null;
-    // Also with the other fronts switched off: nobody is sent on to the next arc in the middle of a battle.
-    const fight = trail && cfg.sceneMenu && (cfg.otherFronts || cfg.leadWhenOver) ? battleNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null, battle = cfg.otherFronts ? fight : null;
+    // Also with the other fronts switched off: nobody is sent on to the next arc in the middle of a battle, and none of its fronts
+    // lies behind the story.
+    const fight = trail && cfg.sceneMenu ? battleNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null, battle = cfg.otherFronts ? fight : null;
     if (cfg.enabled) {
         const seenIds = new Set();
         for (const world of worlds.story) {
@@ -670,7 +671,7 @@ function decide(worlds) {
             // that setting is on) and the menu can tell when the era is ending.
             const progress = cfg.sceneMenu ? readProgress(chat(), era) : null;
             const companyFor = kin => sideCompany(people, state.userText, kin, cfg.playerCharacter ? whoIsPlayed(people, changes?.players, me, routed.setup) : null);
-            const result = select(storyView(cached.index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind, battle, inBattle: !!fight, before: { messages: messages, clean: s => withoutSharedNames(people, s) } });
+            const result = select(storyView(cached.index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, behind, battle, fight, before: { messages: messages, clean: s => withoutSharedNames(people, s) } });
             if (result.menu?.text) result.menu.text = recast.say(result.menu.text);
             if (memory && cached.index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
                 const { uid, id, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;

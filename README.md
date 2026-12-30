@@ -467,8 +467,8 @@ and on the next turn the router loads that scene.
   from up to twelve scenes back. The arc before stays out once this one has begun. A skipped scene comes back when your
   message or the HUD's scene line has a word that belongs to its chapter alone ("contest"). In an arc you go back to with "Set stage" the scenes ahead of
   you load as they did the first time. The fronts of a battle and side stories have no such order, so there only what has
-  been played stays out, and the years long before the story are left as they were. Goes with "Remember scenes already
-  played".
+  been played stays out (since 1.47.2 also with the other fronts switched off), and the years long before the story are
+  left as they were. Goes with "Remember scenes already played".
 - **The end of an era.** The menu lists scenes of the current era only, so on its last scene there was nothing
   to move on to: the bot kept the old code, and none of the next era's entries could load. When fewer than three
   scenes are left after the furthest one the bot has named, the menu now also shows where the following era
