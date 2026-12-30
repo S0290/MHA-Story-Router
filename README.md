@@ -404,9 +404,13 @@ and on the next turn the router loads that scene.
   laboratory into whatever it touches", four scenes before the end of chapter 2, and the story went on to
   Shigaraki rising in the ruins of Jaku (chapter 7). From there the bot answered `Scene=none` reply after reply:
   the menu kept offering 02.31 to 02.33, which no longer fit, matching was strict after each `Scene=none`, so
-  nothing loaded, and the guard held chapter 7 back as too far ahead. Now, when the last scene named has one to
-  four scenes after it in its chapter, the bot's latest reply answered `Scene=none`, and three of the five best
-  matches that have not been played lie in the same later chapter, the story counts as being in that chapter.
+  nothing loaded, and the guard held chapter 7 back as too far ahead. Now, when the bot's latest reply answered
+  `Scene=none` and three of the five best matches that have not been played lie in the same later chapter, the story
+  counts as being in that chapter, and stays there until the bot names a scene or the story goes back to the old one. As
+  long as a scene of the old chapter fits better than any other, the story has not left it.
+  (Until 1.47.0 this worked only within the last four scenes of a chapter, and only for as long as the matches agreed. In
+  the finals of MHA-07 you watch another pair's match, 03.02, and then face your own teacher, chapter 4: the menu went on
+  with the matches of the others. In a battle on several fronts the limit of four scenes still holds.)
   Its scenes can load (matching is not strict on such a turn), scenes found by wording load up to one
   chapter past it, and the menu's next scenes are the first ones of that chapter, still after the line with the
   last scene named. After a chapter's last scene the menu already moves on to the next chapter, so nothing
@@ -452,9 +456,19 @@ and on the next turn the router loads that scene.
 
   It names the latest eight and counts the rest. When the latest reply named no scene (`Scene=none`), the menu
   carries on from the last scene that was named ("Last scene named in this story: 03.05 …", then the beats after
-  it), where before it fell back to wording alone. What loads is not changed by this: a played scene can still
-  load by wording, as a record of what happened. In the test chats the bot had named a scene earlier in the era
+  it), where before it fell back to wording alone. In the test chats the bot had named a scene earlier in the era
   on 85 turns; the menu had offered a played scene again on 59 of them, and the line costs about 100 tokens.
+- **What lies behind the story** (since 1.47.1). The scenes an arc began with have the same people, rooms and talk as the
+  ones it is in now, so they kept loading for their wording: the talk about the midterms came along to the practical exam
+  ten days later, and drew the story back. On 2,705 turns of real chats three of four scenes loaded for their wording
+  lay behind the story, played or skipped, and the bot went back to 15 of these 3,585. Now a scene that has been played
+  does not load for its wording any more (your chat tells how it went in your story), a skipped one only when it lies
+  within three scenes behind or the HUD's scene line describes it, and the menu offers two of them at most, one of these
+  from up to twelve scenes back. The arc before stays out once this one has begun. A skipped scene comes back when your
+  message or the HUD's scene line has a word that belongs to its chapter alone ("contest"). In an arc you go back to with "Set stage" the scenes ahead of
+  you load as they did the first time. The fronts of a battle and side stories have no such order, so there only what has
+  been played stays out, and the years long before the story are left as they were. Goes with "Remember scenes already
+  played".
 - **The end of an era.** The menu lists scenes of the current era only, so on its last scene there was nothing
   to move on to: the bot kept the old code, and none of the next era's entries could load. When fewer than three
   scenes are left after the furthest one the bot has named, the menu now also shows where the following era
@@ -1429,8 +1443,8 @@ before.
 | Menu position | How many messages from the end of the chat the note is placed (default 1: just before your newest message). |
 | Hold back scenes from chapters the story has not reached | The chapter guard (default on). Off returns to loading any scene of the era that matches by wording. |
 | In a story of its own, take its place in the period from the best match | On (default): after two replies in a row with `Scene=none`, the chapter guard counts from the scene that matches the moment best, not from the era's first chapter. Off: such a story counts as at the era's start until the bot names a scene. |
-| Move a story on when it has left the chapter it was following | On (default): see "The chapter guard" above. When the bot named a scene near the end of a chapter and then answered `Scene=none`, and three of the five best matches lie in the same later chapter, the story counts as being in that chapter and the menu offers where it begins. It also drops what was left of an event you walked away from, once a night has passed or six replies in a row have named no scene. Off: the menu goes on offering the beats of the old chapter. Needs the scene menu. |
-| Remember scenes already played | On (default): scenes the bot has named earlier in the chat are not offered again, and the menu says what has been played. Needs the scene menu. |
+| Move a story on when it has left the chapter it was following | On (default): see "The chapter guard" above. When the bot named a scene and then answered `Scene=none`, and three of the five best matches lie in the same later chapter, the story counts as being in that chapter and the menu offers where it begins. It also drops what was left of an event you walked away from, once a night has passed or six replies in a row have named no scene. Off: the menu goes on offering the beats of the old chapter. Needs the scene menu. |
+| Remember scenes already played | On (default): scenes the bot has named earlier in the chat are not offered or loaded again, and the menu says what has been played. Scenes the story has skipped stay behind as well, but for one or two right behind it. Needs the scene menu. |
 | At a time skip, show the bot the periods that follow | On (default): see "A time skip" above. Needs the scene menu. |
 | When an arc's main event is over, tell the bot to go on to the next arc | On (default): see "When an arc is over" above. Needs the scene menu. |
 | In a story of its own, lead into the next period when its scenes match the moment | On (default): see "A story that walks into the next era" above. Needs the scene menu and "Allow a scene from the era just before or after". |
