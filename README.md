@@ -1344,6 +1344,13 @@ page loaded on 2. The organisation page for the current period whose name stands
 turn (300 to 500 tokens). Only pages titled `Organization — …` count: a school or an agency is a place and loads
 when the scene is there. An organisation the book has no page for, or none for this period, loads nothing.
 
+**Quirks in the status panel** (since 1.48.2). A Quirk the player has taken or copied ("Erasure · Stolen" in the HUD's Quirk line) and
+one the Condition line names ("Erasure active") bring their page as well, without anybody naming them, six at most. A Quirk of
+your own that only shares its name with one of canon's does not.
+
+**What ends Erasure** (since 1.48.2) stands in the note beside the scene menu while Erasure is in play: a blink, and not a broken
+line of sight. The page in the world book says so too, but models have their own idea of that Quirk and fall back on it.
+
 **Quirks of the people in the scene** come on top of that limit, one entry for each person, so a full room neither
 loses anyone's Quirk nor pushes out the place. The entry is chosen in this order:
 

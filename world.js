@@ -222,6 +222,9 @@ export function hideLaterLines(text, now) {
     return { text: cleaned.join('\n').replace(/\n{3,}/g, '\n\n').trim(), hidden };
 }
 
+/** The Quirk a page of the Quirk section is about: "Quirk — Erasure — after Jaku" is about Erasure. */
+const quirkOf = e => (e.kind === 't' && /^Quirk$/i.test(e.comment.split(' — ')[0]) ? norm(e.comment.split(' — ')[1] ?? '') : '');
+
 /**
  * @param {object} facts Parsed world.facts.json
  * @param {Set<string>} [on] The what-ifs that hold (see worldView)
@@ -331,11 +334,14 @@ export function buildWorldIndex(facts, on = new Set()) {
             byAdoption.get(owner).push(e);
         }
     }
+    // The pages of the Quirk section by the name of the Quirk, for reading the HUD's Quirk line.
+    const byQuirk = new Map();
+    for (const e of entries) if (quirkOf(e)) byQuirk.set(quirkOf(e), [...(byQuirk.get(quirkOf(e)) ?? []), e]);
     // Names that belong to at least one tiered place.
     const tieredTerms = new Set([...byTerm].filter(([, list]) => list.some(e => e.tier > 0)).map(([key]) => key));
     // Ordinary words a page also answers to ("stadium", "hospital"). They count when they stand alone.
     const plainWords = new Set(entries.flatMap(e => e.terms).filter(t => /^[a-z]+$/.test(t)));
-    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byOwner, byAdoption, tieredTerms, plainWords, rules: entries.filter(e => e.kind === 'r'), everyday: entries.filter(e => e.kind === 't' && (e.cues.length || e.strong.length || e.places.length)), strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: all.length, facts, whatIfs: new Set(all.flatMap(e => (e.whatIf ? [...e.whatIf.when, ...e.whatIf.unless, ...(e.whatIf.more ?? []).flatMap(x => x[0])] : []))) };
+    return { eras: facts.eras, eraIndex, entries, byUid, byTerm, byQuirk, byOwner, byAdoption, tieredTerms, plainWords, rules: entries.filter(e => e.kind === 'r'), everyday: entries.filter(e => e.kind === 't' && (e.cues.length || e.strong.length || e.places.length)), strictTerms: wrap(strict, 'g'), looseTerms: wrap(loose, 'gi'), size: all.length, facts, whatIfs: new Set(all.flatMap(e => (e.whatIf ? [...e.whatIf.when, ...e.whatIf.unless, ...(e.whatIf.more ?? []).flatMap(x => x[0])] : []))) };
 }
 
 /** How many combinations of what-ifs are kept ready. */
@@ -468,10 +474,15 @@ export function undatedQuirkPage(text) {
     return `[How these powers work. How far this person has them, and at what cost, is what this story says.]\n${out.join('\n').replace(/\n{3,}/g, '\n\n').trim()}`;
 }
 
+/** Words beside a Quirk in the HUD that say it was somebody else's: "Erasure · Stolen". */
+const RE_NOT_THEIRS = /\b(?:stolen|stole|taken|took|copied|copy|borrowed|acquired|received|given|granted|transferred|inherited)\b/i;
+/** How many pages the status panel brings at most: one who takes Quirks can have a long list. */
+const PANEL_PAGES = 6;
+
 /**
  * Chooses the topic entries for this turn.
  * @param {ReturnType<typeof buildWorldIndex>} index
- * @param {{era: string|null, location: string, affiliation?: string, userText: string, botText: string, recentText: string}} state
+ * @param {{era: string|null, location: string, affiliation?: string, quirks?: string, condition?: string, userText: string, botText: string, recentText: string}} state
  * @param {Partial<typeof WORLD_DEFAULTS>} [settings]
  * @param {{presentPeople?: {label: string, aliases: string[]}[], places?: ReturnType<typeof buildPlaceIndex>}} [extra]
  *   The people in the scene with every normalised spelling of their names, so their Quirks come along, and the
@@ -552,6 +563,22 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
             if (page) own.set(page.uid, { entry: page, score: 3.6, term, reason: 'your organisation in the HUD' });
         }
     }
+    // Quirks that stand in the HUD without their owner being there and mostly without anybody naming them: one the player has
+    // taken or copied, and one the Condition line names ("Erasure active"). (A player who had stolen Erasure held it for ten
+    // replies, five of them without its page, and in one of those it ended because they turned their head.)
+    // A Quirk of the player's own that only has the same name as one of canon's brings nothing: it is another one.
+    const panel = new Map();
+    const intoPanel = (pages, term) => {
+        const page = (pages.some(e => e.owners.length) ? pages.filter(e => e.owners.length) : pages).map(e => ({ e, gap: has(e.def, eraIdx) ? -1 : longAgo ? null : gapBefore(e.def, eraIdx, index.eras) }))
+            .filter(x => x.gap !== null).sort((a, b) => a.gap - b.gap || width(a.e.def) - width(b.e.def) || b.e.order - a.e.order || a.e.uid - b.e.uid)[0]?.e;
+        if (page && panel.size < PANEL_PAGES && !panel.has(page.uid)) panel.set(page.uid, { entry: page, score: 2.1, term, reason: 'Quirk in the HUD' });
+    };
+    for (const item of String(state.quirks ?? '').split(/[;,|\n]/).filter(x => RE_NOT_THEIRS.test(x))) {
+        for (const part of item.split(/[·•:()[\]–—]| - /)) if (index.byQuirk.has(norm(part))) intoPanel(index.byQuirk.get(norm(part)), norm(part));
+    }
+    const suffers = new Map();
+    countTerms(index, state.condition, suffers, 'panel');
+    for (const term of suffers.keys()) intoPanel(index.byTerm.get(term).filter(e => quirkOf(e) === term), term);
     // A place with a general name ("Shopping District") only counts while one of the places it lies inside
     // is named somewhere this turn.
     // The whole text is searched for the ancestor's names, because a longer name can swallow a shorter one
@@ -703,12 +730,13 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     const told = new Set([...brought.values()].filter(x => x.ahead).flatMap(x => x.entry.terms.map(norm)));
     if (told.size) for (const [uid, x] of scored) if (/^Quirk$/i.test(x.entry.comment.split(' — ')[0]) && !x.entry.owners.length && told.has(norm(x.term))) scored.delete(uid);
     for (const uid of replaced) if (!brought.has(uid)) scored.delete(uid);
-    for (const uid of brought.keys()) { scored.delete(uid); chain.delete(uid); own.delete(uid); }
+    for (const uid of brought.keys()) { scored.delete(uid); chain.delete(uid); own.delete(uid); panel.delete(uid); }
+    for (const uid of panel.keys()) { if (replaced.has(uid)) panel.delete(uid); else scored.delete(uid); }
     // The player's organisation is listed once, as theirs, and does not use up a place among the named entries.
     for (const uid of own.keys()) { scored.delete(uid); chain.delete(uid); }
     result.picks = [...[...scored.values()]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
-        .slice(0, Math.max(0, cfg.maxWorld)), ...own.values(), ...brought.values(), ...chain.values(), ...called]
+        .slice(0, Math.max(0, cfg.maxWorld)), ...own.values(), ...brought.values(), ...panel.values(), ...chain.values(), ...called]
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
         .map(x => ({ uid: x.entry.uid, title: x.entry.comment, chars: x.entry.chars, section: x.entry.section, term: x.term, reason: x.reason, score: x.score, ...(x.ahead ? { ahead: true } : {}) }));
     return result;

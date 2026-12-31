@@ -11,7 +11,7 @@
  *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, MAIN_EVENT, followingEra, restage, runThrough, indexing, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, parseHud, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT } from './core.js';
+import { DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, MAIN_EVENT, followingEra, restage, runThrough, indexing, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, parseHud, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, formatFacts, FACTS_LIMIT, quirkRulesText } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, playerIn, withoutNames, withoutSharedNames, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, pageExtrasOf, findMentions, namesSomeone, normalizeName, readingRecords, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, isWorldBook, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage, placesOfLocation } from './world.js';
 import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, battleNow, eventStates, spanOf } from './fronts.js';
@@ -40,7 +40,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.48.1';
+const VERSION = '1.48.2';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -763,7 +763,7 @@ function decide(worlds) {
         swaps: recast.swaps,
         swapNote: formatSwaps(recast.swaps, isHere, era),
         player: cast?.player ? { ...cast.player, note: cast.playerText } : null,
-        state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast, time: state.time, affiliation: state.affiliation },
+        state: { era: state.era, eraSource: state.eraSource, sceneTitle: state.sceneTitle, beat: state.beat, location: state.location, cast: state.cast, time: state.time, affiliation: state.affiliation, quirkRules: state.quirkRules },
         duplicateBooks: worlds.story.length > 1 || worlds.characters.length > 1 || worlds.world.length > 1,
     };
 }
@@ -937,7 +937,7 @@ function applyMenu(decision) {
     // new name; the facts are the player's own words and stay as they are.
     const pairs = (decision?.swaps ?? []).flatMap(s => s.rename);
     const named = [played, changed, fronts, earlier, back, menu?.text, states].map(x => (x && pairs.length ? renameIn(x, pairs) : x));
-    const parts = [facts, decision?.swapNote, ...named].filter(Boolean);
+    const parts = [facts, decision?.swapNote, ...named, cfg.enabled && cfg.routeWorld ? quirkRulesText(decision?.state) : ''].filter(Boolean);
     if (decision?.unsure && parts.length) parts.unshift(NOT_SURE_NOTE);
     const text = parts.join('\n');
     try {
@@ -2861,6 +2861,7 @@ function statusBody() {
     if (d.swaps?.length) parts.push(d.swaps.map(swapText).join('\n'));
     if (d.whatIfs?.length) parts.push(whatIfLine(d));
     if (d.changed?.list.length) parts.push(`Changed in this story, as the bot has noted it (/mha-changed strikes one out):\n${changesList(d.changed.list)}`);
+    if (settings().routeWorld && d.state?.quirkRules?.length) parts.push(`Sent beside the scene menu: what ends ${d.state.quirkRules.join(', ')}.`);
     if (d.facts) parts.push(`Facts of this story: ${d.facts.lines} sent with every reply (about ${Math.round(d.facts.chars / 4)} tokens). /mha-fact lists them.`);
     if (d.worlds.world.length && !d.worldOn) parts.push('World routing is switched off.');
     for (const { world, result } of d.atlas) {

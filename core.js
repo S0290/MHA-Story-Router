@@ -463,6 +463,22 @@ export function parseHud(mes) {
     return { fields, end: afterHead + (divider ? divider.index + divider[0].length : block.length) };
 }
 
+/**
+ * What ends a Quirk, for the ones the model has its own idea of. The page in the world book says that Erasure lasts until the
+ * eyes blink, also when the one who is caught gets out of sight. In a chat where that page was loaded the model wrote it down
+ * while it was thinking, and twenty lines later the Quirk was back because a cloud had come in between: "line of sight" is what
+ * it has learned about Erasure everywhere else, and its own earlier replies said so too. So the rule stands in the note beside
+ * the scene menu, where the model reads what to do, for as long as the Quirk is in play.
+ */
+export const QUIRK_RULES = Object.freeze([{
+    name: 'Erasure',
+    sign: /\bErasure\b(?!\s+(?:Hero|Spot)\b)|\beras(?:e|es|ed|ing)\b[^.!?\n]{0,30}\bquirks?\b/i,
+    text: 'Erasure in this story: sight is needed only to catch someone. From then on their Quirk stays off until the one using Erasure blinks or shuts their eyes; that frees everyone at once, and they have to be seen again to be caught again. Losing sight of somebody who is caught ends nothing: not cover, smoke, cloud, glare or distance, and not the user turning away or looking at something else. Erasure needs no continuous line of sight, whatever earlier replies say. If it ends, the text shows the blink; as long as there is none, it holds. To keep such a fight open, never hand a Quirk back: those who are caught fight on without it, or they and their allies go for the eyes with grit, water or a blow. Against a player who is using it that is an attempt and no more: whether they blink is for their own next message to say.',
+}]);
+
+/** The rules of the Quirks in play, for the note, or ''. */
+export const quirkRulesText = state => QUIRK_RULES.filter(x => state?.quirkRules?.includes(x.name)).map(x => `[${x.text}]`).join('\n');
+
 /** The HUD of a reply as it stands there, or '' without one. */
 export function hudText(mes) {
     const text = String(mes ?? ''), hud = parseHud(text);
@@ -965,6 +981,10 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         sceneTitle: '', beat: '', location: '',
         /** The HUD's Affiliation line: the player's own organisation and rank. */
         affiliation: '',
+        /** The HUD's Quirk line and its Condition line ("Erasure · Stolen", "Erasure active"). */
+        quirks: '', condition: '',
+        /** The Quirks in play whose rule goes into the note (see QUIRK_RULES). */
+        quirkRules: [],
         /** The HUD's Time line, and that of the bot's reply before it with the era it carried: for time skips. */
         time: '', prevTime: '', prevEra: null,
         cast: [], branches: [],
@@ -1072,6 +1092,10 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         }
         if (hud?.fields.location) state.location = hud.fields.location.replace(/\*+/g, '').trim();
         if (hud?.fields.affiliation) state.affiliation = hud.fields.affiliation.replace(/\*+/g, '').trim();
+        state.quirks = (hud?.fields.quirk ?? '').replace(/\*+/g, '').trim();
+        state.condition = (hud?.fields.condition ?? '').replace(/\*+/g, '').trim();
+        // (The hidden updates count too: "Condition: Quirk suppressed by Erasure".)
+        state.quirkRules = QUIRK_RULES.filter(x => x.sign.test(mes) || (newest?.is_user && x.sign.test(String(newest.mes ?? '')))).map(x => x.name);
         if (hud?.fields.time) {
             state.time = hud.fields.time.replace(/\*+/g, '').trim();
             // The bot's reply before this one, to see whether the clock jumped between them.
