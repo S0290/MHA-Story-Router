@@ -1874,6 +1874,7 @@ export function* indexing(entries) {
             chapterTitle: dossier.title ?? '',
             chars: String(e.content ?? '').length,
             recap: isRecap(title, String(e.content ?? '').length),
+            daysLater: daysLater(title, e.content),
             // A reference page is cut to fit the moment when it is chosen, so its text stays at hand.
             text: meta.kind === 'reference' ? String(e.content ?? '') : null,
             // What-ifs that keep it out or give it another title, and what they change in a text kept here (see whatif.js).
@@ -2394,13 +2395,18 @@ function stalledAt(eraIndex, era, scored, progress, away = null, tight = false) 
     return agreed > (Number(progress.chapter) || 0) ? agreed : 0;
 }
 
+/** The best matches of the era that have not been played. */
+function bestUnplayed(era, scored, progress) {
+    const played = new Set(progress.played ?? []);
+    return scored.filter(x => x.passes && !x.isNeighbour && !x.doc.recap && !isSide(x.doc) && x.doc.era === era && !played.has(x.doc.code)).slice(0, STALL_TOP);
+}
+
 /**
  * The chapter in which most of the best matches lie that have not been played, or 0. Where one scene of the chapter the story was
  * following fits better than all of them, it is still there: three faint matches do not outvote the scene that is being played.
  */
 function agreedOn(era, scored, progress) {
-    const played = new Set(progress.played ?? []);
-    const top = scored.filter(x => x.passes && !x.isNeighbour && !x.doc.recap && !isSide(x.doc) && x.doc.era === era && !played.has(x.doc.code)).slice(0, STALL_TOP);
+    const top = bestUnplayed(era, scored, progress);
     const last = Number(String(progress.latest ?? '').split('.')[0]);
     if (top[0]?.doc.chapter === last) return last;
     const count = new Map();
@@ -2536,6 +2542,40 @@ export function formatMenu(menu) {
  * Chooses what the menu offers: the scene the bot last named, the beats that follow it in the book, and the
  * scenes of the era that best match the conversation.
  */
+/** How a scene says that it is set days after the one before it, and how many days that is at least. */
+const RE_DAYS_LATER = /\b(?:(?:several|some|a few|two|three|four|five|six|seven|ten|many) (day|week|month)s|an? (day|week|month)|(day|week|month)s) (?:later|after|have passed|has passed|of (?:training|practice))\b/i;
+const DAYS_LATER = { day: 2, week: 5, month: 20 };
+/** How far into the first sentence under a scene's heading that is looked for: further on it is a matter within the scene. */
+const DAYS_LATER_WITHIN = 60;
+
+/**
+ * How many days have to have passed for a scene that the book itself sets later than the one before it, or 0: "The class tries
+ * its developing techniques several days later", "[IN CLASS A AFTER A WEEK OF PRACTICE]".
+ */
+function daysLater(title, content) {
+    const text = String(content ?? '').replace(/^MHA-[^\n]*\n/, '').trim(), heading = /^\[[^\]\n]*\]\s*/.exec(text)?.[0] ?? '';
+    const said = RE_DAYS_LATER.exec(`${title}\n${text.slice(0, heading.length + DAYS_LATER_WITHIN)}`);
+    return said ? DAYS_LATER[(said[1] ?? said[2] ?? said[3]).toLowerCase()] : 0;
+}
+
+/**
+ * The scenes of a chapter from where a story comes into it that has let days pass. Its first scenes mostly belong to the day the
+ * chapter begins: after half a week of training the visit to the workshop that starts it was still offered as what comes next.
+ * The book marks some scenes as set days later: then from there. Where the matches say that the story has gone to a
+ * chapter further on, from the first scene that matches. (In the real chats, a story that had let two days or more pass came into
+ * the later chapter past its third scene 7 times in 13.)
+ * @param {object[]} docs The chapter's scenes, in order
+ * @param {number} days How many days have passed
+ * @param {object[]|null} [matches] The best matches, best first, where the story has gone to the chapter by them
+ */
+function comeIn(docs, days, matches = null) {
+    if (days < DAYS_LATER.day) return docs;
+    const found = (matches ?? []).map(doc => docs.indexOf(doc)).filter(i => i >= 0);
+    const later = docs.findIndex((doc, i) => i > 0 && doc.daysLater && doc.daysLater <= days);
+    const at = found.length ? Math.min(...found) : 0;
+    return docs.slice(later > at && (!found.length || found[0] >= later) ? later : at);
+}
+
 function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null, moved = 0, sides = [], limit = Infinity, behind = null, battle = null, away = null, gone = () => 0, onto = 0) {
     const fit = doc => scored.find(x => x.doc === doc)?.combined ?? 0;
     const isGone = doc => !!behind?.codes.has(doc.code);
@@ -2569,12 +2609,17 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         const starts = !away || inBattle || side ? null : eraIndex.ordered.slice(at + 1).filter((doc, i, all) => doc.chapter >= onto && doc.chapter !== (all[i - 1] ?? eraIndex.ordered[at])?.chapter && !eraIndex.ordered.some(d => d.chapter === doc.chapter && played.has(d.uid)));
         const rest = starts ? eraIndex.ordered.slice(at + 1).filter(d => d.chapter === from.chapter && !played.has(d.uid) && !isGone(d)) : [];
         const over = !!starts && away.minutes >= LEFT_MINUTES && !away.skipped && (starts.length > 0 || !!ending?.scenes.length);
-        const kept = !starts || over ? [] : (away.skipped ? rest : rest.slice(0, LEFT_NEAR).sort((a, b) => fit(b) - fit(a))).slice(0, 1);
+        // Days have passed: a scene of the same chapter that is set as long after the others comes next.
+        const days = away ? Math.round(away.minutes / 1440) : 0;
+        const later = days ? rest.find(d => d.daysLater && d.daysLater <= days) : null;
+        const kept = later ? [later] : !starts || over ? [] : (away.skipped ? rest : rest.slice(0, LEFT_NEAR).sort((a, b) => fit(b) - fit(a))).slice(0, 1);
         // Where its matches say it has gone to (see stalledAt) comes with the chapter in between, if there is one.
         const on = moved && from === lastNamed;
-        const after = starts && (starts.length || over) ? (on ? [...starts.filter(d => d.chapter < moved).slice(0, 1), ...eraIndex.ordered.filter(d => d.chapter === moved)] : [...kept, ...starts, ...(starts.length ? [] : eraIndex.ordered.slice(at + 1).filter(d => d.chapter !== from.chapter))])
+        const chapterOf = n => eraIndex.ordered.filter(d => d.chapter === n);
+        const into = on ? comeIn(chapterOf(moved), days, bestUnplayed(era, scored, progress).map(x => x.doc)) : [];
+        const after = starts && (starts.length || over || later) ? (on ? [...starts.filter(d => d.chapter < moved).slice(0, 1), ...into] : [...kept, ...starts.map((d, i) => (i || later ? d : comeIn(chapterOf(d.chapter), days)[0])), ...(starts.length ? [] : eraIndex.ordered.slice(at + 1).filter(d => d.chapter !== from.chapter))])
             : inBattle ? [...battle.next.map(code => eraIndex.byCode.get(code)).filter(Boolean), ...eraIndex.ordered.slice(Math.max(...[...battle.all.keys()].map(code => eraIndex.ordered.indexOf(eraIndex.byCode.get(code)))) + 1)]
-            : moved && from === lastNamed ? eraIndex.ordered.filter(d => d.chapter === moved)
+            : on ? into
             : side ? [...(away ? side.rest.slice(0, away.skipped ? 1 : 0) : side.rest), ...eraIndex.ordered.slice(at + 1)]
             : at < 0 ? [] : eraIndex.ordered.slice(at + 1);
         for (const doc of after) {

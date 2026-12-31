@@ -443,6 +443,11 @@ and on the next turn the router loads that scene.
   book says which chapter a note belongs to: a rule with `"chapters": {"MHA-16": 8}` stays out in MHA-16 until
   the story is within reach of chapter 8. In the same test chat 10 of the 41 notes that loaded came from later
   chapters. A note without that field loads as before.
+  When two days or more have passed (since 1.48.1), the menu no longer goes on with the first scene of the next chapter, which
+  mostly belongs to the day that chapter begins, if the book has one in the same chapter or the next that is set days later. In
+  MHA-10 the story trained in Gym Gamma, "some days later" came, and the visit to the support studio (04.01) was still next. Now
+  it is 04.10 "The class tries its developing techniques several days later". Where the matches name the chapter, the menu goes
+  on from the first scene that matches.
 - **Recaps.** The book has nine entries that tell an arc as finished, such as "Looking back on the completed
   spring raids" (the whole war, who died and who escaped, 1,275 tokens), and files some of them in an early
   chapter of their era: that one sits in chapter 1 of MHA-18. An entry whose title begins "Looking back on", or
