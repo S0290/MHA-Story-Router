@@ -324,6 +324,12 @@ in the book, so SillyTavern never loads them; the router reads them.
   its own (or three replies have named nobody of any front), and so is any front with someone in the reply's Cast
   line (or placed by a scene tracker): the role-play decides what happens there. Someone the reply only mentions
   does not count, so a far-off glimpse of Dabi's fire does not take Dabi's front out of the note.
+- **Who can come to your front** (since 1.48.0, needs the story book that comes with 1.48.0). The book's scenes bring
+  people in one after another. If your story skipped those scenes, nobody ever came. The timetable of each battle now also says
+  who is near enough to join, heroes and villains, where they are and what would bring them. Those who are not in the scene are
+  sent to the bot, at most eight at a time, with the word that nobody waits for a cue: when a side is losing or has called for
+  help, some of its people arrive, or are heard on the radio. Whoever has been in the battle already is only named, because they
+  are where your story left them. The status shows them as "Near enough to come to the player".
 - An event ends when the bot names a scene of its aftermath, or when the period changes.
 
 The status panel shows the event, its step, how many steps it moved by itself, which fronts were left out and

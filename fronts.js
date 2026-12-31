@@ -23,6 +23,13 @@
  * although nobody has played what comes before. So the scene menu gives the bot the stages of the event, and the bot writes
  * the one its reply has reached into the routing comment ("Scene=none; Stage=18"), or that the event is over.
  * Each reply, the bot is sent the lines of the current step for every front that the player is not on.
+ *
+ * On the player's own front the book's scenes bring people in one after another. A story that skips those scenes would wait
+ * for them in vain, so a battle's timetable also says who is near enough to come, from where and why:
+ *
+ *   help: [{ who, names: [every name], to: [fronts], from: step, until: step, line }]      steps count from 1
+ *
+ * Those of them who are not in the scene are sent as well, with the reminder that nobody waits for a cue.
  */
 import { normalizeEra } from './core.js';
 import { normalizeName } from './characters.js';
@@ -81,6 +88,11 @@ export function readTimetables(entries) {
                 .map(m => ({ chapter: Number(m[1]), from: m[2] === undefined ? 0 : Number(m[2]) })),
             fronts,
             steps,
+            // Who is near enough to come to which front, and during which steps, likeliest first.
+            help: (Array.isArray(t.help) ? t.help : []).filter(h => h && asText(h.who) && asText(h.line)).map(h => ({
+                who: asText(h.who), line: asText(h.line), members: membersOf(asText(h.who)), names: new Set([h.who, ...(Array.isArray(h.names) ? h.names : [])].map(normalizeName).filter(Boolean)),
+                to: new Set(Array.isArray(h.to) ? h.to : []), from: (Number(h.from) || 1) - 1, until: (Number(h.until) || steps.length) - 1,
+            })),
             codeStep,
             // What a what-if changes in these lines (see whatif.js).
             edits: Array.isArray(e.meta.edits) ? e.meta.edits : null,
@@ -322,26 +334,78 @@ export function leftBehind(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = n
         const title = applyEdits(arc.title, arc.edits, on);
         events.push({
             all: new Set(arc.codeStep.keys()), over: p.over,
-            text: `${p.passed ? `Since that scene ${spanOf(p.passed)} of story time ${/ 1 /.test(` ${spanOf(p.passed)} `) ? 'has' : 'have'} passed. ` : ''}${p.over ? `The event "${title}" is over by now` : `The event "${title}" has gone on to this point: ${applyEdits(arc.steps[p.step].label, arc.edits, on)}`}. The scenes of it that lie in between are not on offer any more. They have happened elsewhere, as in canon except where this story has gone another way: do not play them as if they were still to come.`,
+            text: `${p.passed ? `Since that scene ${spanOf(p.passed)} of story time ${/ 1 /.test(` ${spanOf(p.passed)} `) ? 'has' : 'have'} passed. ` : ''}${p.over ? `The event "${title}" is over by now` : `The event "${title}" has gone on to this point: ${applyEdits(arc.steps[p.step].label, arc.edits, on)}`}. The scenes of it that lie in between are not on offer any more. They have happened elsewhere, as in canon except where this story has gone another way: do not play them as if they were still to come.${!p.over && arc.help.length ? ' Whoever they would have brought in can still turn up of their own accord.' : ''}`,
         });
     }
     return codes.size ? { codes, done, events } : null;
 }
 
+/** "Snipe, Present Mic and other teachers": each of them. A name with something after the comma stays whole. */
+function membersOf(who) {
+    const list = who.split(/,\s+(?:and\s+)?|\s+and\s+/).filter(Boolean);
+    return list.every(x => /^(?:\p{Lu}|other |the )/u.test(x)) ? list : [who];
+}
+const joined = list => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+/** Those of a row's people who are not among the names given. A name that is only a second one of somebody counts for the whole row. */
+function without(h, members, known) {
+    const names = [...h.names].filter(n => known.has(n));
+    if (!names.length) return members;
+    const rest = members.filter(m => { const x = normalizeName(m); return !names.some(n => ` ${n} `.includes(` ${x} `)); });
+    return rest.length < h.members.length ? rest : [];
+}
+
+/** So many of those who could come are named to the bot at a time. */
+const HELP_MAX = 8;
 /**
- * What is happening on the other fronts at this moment.
+ * Who could join the player's front at this moment, and who has been seen in this battle already: those are where this story
+ * has left them, and the timetable knows nothing of that.
+ * @returns {{near: string[], seen: string[], text: string}}
+ */
+function helpNow(arc, progress, trail, here, present, on, who) {
+    // Somebody who gets about (Dabi) brings no front of 80 kilometres away with him: what counts are the fronts most of the people in
+    // the scene belong to, and that of a scene named just now.
+    const count = f => [...f.people].filter(n => present?.has(n)).length, mine = arc.fronts.filter(f => here.has(f.id)), most = Math.max(0, ...mine.map(count));
+    const fronts = new Set(mine.length ? mine.filter(f => count(f) * 2 >= most || (f.id === progress.front && progress.frontAt === (trail?.length ?? 0) - 1)).map(f => f.id) : [progress.front]);
+    const start = (trail ?? []).findIndex(r => r.code && arc.codeStep.has(r.code) && (!r.era || r.era === arc.era));
+    const met = new Set((trail ?? []).slice(Math.max(0, start)).filter(r => r.era === arc.era).flatMap(r => r.there ?? []).flatMap(n => [n, ...(who?.alias?.(n) ?? [])]).map(normalizeName));
+    const say = text => applyEdits(text, arc.edits, on), taken = new Set([...present ?? [], normalizeName(who?.played ?? '')].filter(Boolean)), near = [], seen = new Set();
+    for (const h of arc.help) {
+        if (progress.step < h.from || progress.step > h.until || ![...h.to].some(f => fronts.has(f))) continue;
+        // Out of a group only those who are not in the scene; and on two fronts at once the same person may be listed for either.
+        const away = without(h, h.members, taken), fresh = without(h, away, met);
+        for (const m of away) if (!fresh.includes(m)) seen.add(say(m));
+        if (!fresh.length || near.length >= HELP_MAX) continue;
+        near.push([say(joined(fresh)), say(h.line)]);
+        for (const n of h.names) if (!met.has(n)) taken.add(n);
+    }
+    return { near: near.map(x => x[0]), seen: [...seen], text: near.length || seen.size ? formatHelp(near.map(x => `- ${x[0]}: ${x[1]}`), [...seen]) : '' };
+}
+
+/** The note on them. */
+export function formatHelp(lines, seen) {
+    return [
+        "[Who else can come. They are part of this battle and near enough to the current scene, but not in it. Nobody waits for a cue or for the moment canon has for them: as soon as an alarm, a call, the sight or noise of the fight, or a silence where an answer should be reaches them, they act on it for reasons of their own. So when a side is losing, has been left alone or has called for help, let some of its people arrive in this reply or the next, or be heard on the radio saying what holds them up. A few at a time, by a way in that fits where they come from, knowing only what they can know. Coming is not winning: they may be too late, be stopped on the way or lose. What has been played goes before these lines, and whoever is dead, held or out of the fight in this story stays so.]",
+        ...lines,
+        ...(seen.length ? [`Seen earlier in this battle, now where and how this story left them, and free to come back unless it has put them out of the fight: ${seen.join(', ')}.`] : []),
+    ].join('\n');
+}
+
+/**
+ * What is happening on the other fronts at this moment, and who could come to the player's own.
  * @param {Map<string, any[]>|null} timetables From readTimetables
  * @param {{era: string|null, code: string|null}[]} trail Every reply of the bot, oldest first
  * @param {string|null} era The current period
  * @param {Set<string>} present Every normalised name of everyone in the current scene
  * @param {{frontsEvery?: number, frontsAhead?: number}} cfg
  * @param {Set<string>} [on] The what-ifs that hold in this story (see whatif.js)
+ * @param {{played?: string|null, alias?: (name: string) => string[]}|null} [who] `played`: whom of canon the player plays, nobody waits for them to come;
+ *   `alias`: every name of somebody
  * @returns {{arc: string, uid: number, title: string, pace: string, step: number, steps: number, label: string, moved: number, held: boolean, over: boolean, said?: boolean, told?: boolean, passed: number,
- *   here: string[], shown: string[], text: string}|null} null when no event of the period is under way or over by the story's clock. `here` are the
- *   labels of the fronts left out because the player is on them, `shown` those sent, `text` the note ('' when
- *   every front with a line is one the player is on)
+ *   here: string[], shown: string[], near?: string[], seen?: string[], text: string}|null} null when no event of the period is under way or over by the story's clock. `here` are the
+ *   labels of the fronts left out because the player is on them, `shown` those sent, `near` and `seen` who could join the player's front, `text` the note ('' when
+ *   every front with a line is one the player is on, and nobody could join it)
  */
-export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = new Set()) {
+export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = new Set(), who = null) {
     const events = eventsNow(timetables, trail, era, cfg, on);
     const best = underWay(events);
     // One that is over by the story's clock has nothing to send; the panel says so.
@@ -366,11 +430,12 @@ export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS
     }
     const shown = arc.fronts.filter(f => !here.has(f.id) && step.now[f.id]).map(labelOf);
     const title = applyEdits(arc.title, arc.edits, on);
-    const text = lines.length ? formatFronts(title, lines, far) : '';
+    const help = helpNow(arc, progress, trail, here, present, on, who);
+    const text = [lines.length ? formatFronts(title, lines, far) : '', help.text].filter(Boolean).join('\n');
     return {
         arc: arc.id, uid: arc.uid, title, pace: arc.pace,
         step: progress.step, steps: arc.steps.length, label: step.label, moved: progress.moved, held: progress.held, over: false, told: progress.told, passed: progress.passed,
-        here: arc.fronts.filter(f => here.has(f.id)).map(labelOf), shown, text,
+        here: arc.fronts.filter(f => here.has(f.id)).map(labelOf), shown, near: help.near, seen: help.seen, text,
     };
 }
 

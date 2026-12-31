@@ -40,7 +40,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.47.2';
+const VERSION = '1.48.0';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -729,7 +729,7 @@ function decide(worlds) {
     // on a front is read from the Cast line (and a scene tracker) only: someone the reply merely mentions, a far-off
     // blast of Dabi's fire for one, is not with the player.
     const present = (tracker.used ? cast?.physical : cast?.around) ?? [];
-    const fronts = trail && cfg.otherFronts ? frontsNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on) : null;
+    const fronts = trail && cfg.otherFronts ? frontsNow(timetables, trail, era, new Set(cast?.physical ?? []), cfg, on, { played: cast?.player?.name, alias: n => (people?.byName?.get(normalizeName(n)) ?? []).flatMap(e => e.names ?? []) }) : null;
     if (fronts?.text) fronts.text = recast.say(fronts.text);
     // For the map in the notebook: which events of the period are still to come, under way or past. Nothing of it is sent.
     const events = trail ? eventStates(timetables, trail, era, cfg, on) : null;
@@ -1801,6 +1801,7 @@ function renderStatus() {
         const f = d.fronts;
         lines.push(`<div class="mha-router-pick"><b>${escapeHtml(frontsHead(f))}</b></div>`);
         if (f.here.length) lines.push(`<div class="mha-router-dim">${escapeHtml(`Left out, the player is there: ${f.here.join('; ')}`)}</div>`);
+        if (f.near?.length) lines.push(`<div class="mha-router-dim">${escapeHtml(`Near enough to come to the player: ${f.near.join(', ')}`)}</div>`);
         if (f.text && d.menuShown) lines.push(`<details><summary>Sent to the bot (${f.shown.length} ${f.shown.length === 1 ? 'front' : 'fronts'})</summary><div class="mha-router-menu">${escapeHtml(f.text)}</div></details>`);
         else if (!f.text && !f.over) lines.push('<div class="mha-router-dim">Every front with a line at this step is one the player is on: nothing to send.</div>');
     }
@@ -2854,7 +2855,7 @@ function statusBody() {
         if (result.dossierMisses?.length) parts.push(`No dossier exists for: ${result.dossierMisses.join(', ')}.`);
     }
     if (dossierAsk.length) parts.push(`Dossier going out with the next reply (/mha-dossier): ${dossierAsk.join(', ')}.`);
-    if (d.fronts) parts.push([frontsHead(d.fronts), d.fronts.here.length ? `Left out, the player is there: ${d.fronts.here.join('; ')}` : '', d.fronts.text].filter(Boolean).join('\n'));
+    if (d.fronts) parts.push([frontsHead(d.fronts), d.fronts.here.length ? `Left out, the player is there: ${d.fronts.here.join('; ')}` : '', d.fronts.near?.length ? `Near enough to come to the player: ${d.fronts.near.join(', ')}` : '', d.fronts.text].filter(Boolean).join('\n'));
     if (d.earlier) parts.push(`${earlierLine(d.earlier)}\n${d.earlier.text}`);
     if (d.player && d.storyOn) parts.push(playedLine(d.player));
     if (d.swaps?.length) parts.push(d.swaps.map(swapText).join('\n'));

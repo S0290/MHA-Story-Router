@@ -857,9 +857,9 @@ export function readChanges(messages) {
         for (const answer of parseHappened(body)) answers.push({ ...answer, era, at: i });
         const player = parsePlayer(body);
         if (player) players.push({ ...player, era, at: i, speaker });
-        const cast = (/Cast:\s*((?:(?!\(?\bStage\s*=)[^;>])*)/i.exec(body)?.[1] ?? '').split(/,(?![^(]*\))/).map(x => x.trim()).filter(Boolean);
+        const cast = castIn(body);
         // `there` is who stands in the scene in person: someone canon has dead by now, reply after reply, is alive here.
-        replies.push({ era, names: [...cast.flatMap(x => [x, x.replace(/\s*\([^)]*\)/g, '')]), ...given.flatMap(g => g.names)], there: cast.filter(isThere).map(x => x.replace(/\s*\([^)]*\)/g, '')) });
+        replies.push({ era, names: [...cast.flatMap(x => [x, x.replace(/\s*\([^)]*\)/g, '')]), ...given.flatMap(g => g.names)], there: standing(cast) });
         const branches = mes.includes('MHA_BRANCHES') ? lastMatch(RE_BRANCHES, mes) : null;
         if (branches) {
             const before = declared, at = new Map(branches[1].split(/\s+/).filter(Boolean).map(id => [id, before?.at.get(id) ?? i]));
@@ -876,6 +876,11 @@ export function readChanges(messages) {
  */
 const DECLARED_FOR = 10;
 
+/** The names after "Cast:" in a routing comment, each with its note in brackets. */
+const castIn = body => (/Cast:\s*((?:(?!\(?\bStage\s*=)[^;>])*)/i.exec(String(body ?? ''))?.[1] ?? '').split(/,(?![^(]*\))/).map(x => x.trim()).filter(Boolean);
+/** Those of them who stand in the scene in person. */
+const standing = cast => cast.filter(isThere).map(x => x.replace(/\s*\([^)]*\)/g, ''));
+
 /**
  * Every reply of the bot, oldest first, with the period and the scene its routing comment names: the clock of the
  * other fronts of a battle (see fronts.js). A reply with no routing comment has `era` null; one that names no scene
@@ -884,7 +889,8 @@ const DECLARED_FOR = 10;
  * `gap` is how many minutes of the story have passed since the reply before it in the same period: by the HUD's clock, or
  * by what the player wrote when the HUD has none. The list's own `pending` is the same for a message not answered yet.
  * `stage` is what the bot says about how far an event on several fronts has got, for a reply that names no scene of it.
- * @returns {{era: string|null, code: string|null, stage: number|'over'|null, paused: boolean, gap: number}[] & {pending: number}}
+ * `there` are the people its Cast line has in the scene in person.
+ * @returns {{era: string|null, code: string|null, stage: number|'over'|null, there: string[], paused: boolean, gap: number}[] & {pending: number}}
  */
 export function sceneTrail(messages) {
     const trail = [];
@@ -901,7 +907,7 @@ export function sceneTrail(messages) {
         era = current ? normalizeEra(current[1]) : era;
         const time = parseHud(mes)?.fields?.time ?? '', passed = time && clocks.has(era) ? minutesBetween(clocks.get(era), time) : null;
         const paused = aside && (!stand || stand === standOf(before));
-        trail.push({ era: current ? normalizeEra(current[1]) : null, code: choice?.code ?? null, stage: current ? parseStage(current[2]) : null, paused, gap: paused ? 0 : passed?.sure ? passed.minutes : Math.max(passed?.minutes ?? 0, said) });
+        trail.push({ era: current ? normalizeEra(current[1]) : null, code: choice?.code ?? null, stage: current ? parseStage(current[2]) : null, there: current ? standing(castIn(current[2])) : [], paused, gap: paused ? 0 : passed?.sure ? passed.minutes : Math.max(passed?.minutes ?? 0, said) });
         // A look back leaves the clock of the present alone. One that goes on for long is the bot putting its clock right.
         if (time && (!passed?.back || ++back >= LOOK_BACK_ENDS)) { clocks.set(era, time); back = 0; }
         said = 0;
