@@ -11,7 +11,7 @@
  *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, MAIN_EVENT, mainEventOver, followingEra, restage, runThrough, indexing, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, parseHud, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, factsLeftOut, formatFacts, FACTS_LIMIT, quirkRulesText } from './core.js';
+import { CHARS_PER_TOKEN, roomWarning, DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, MAIN_EVENT, mainEventOver, followingEra, restage, runThrough, indexing, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, parseHud, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, factsLeftOut, formatFacts, FACTS_LIMIT, quirkRulesText } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, playerIn, withoutNames, withoutSharedNames, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, pageExtrasOf, findMentions, namesSomeone, normalizeName, readingRecords, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed, isEverydayName } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, isWorldBook, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage, placesOfLocation } from './world.js';
 import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, battleNow, eventStates, deadNames, spanOf } from './fronts.js';
@@ -40,7 +40,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.49.1';
+const VERSION = '1.49.2';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -133,8 +133,14 @@ let dossierGoing = null;
 /** The number of the message being written. Another version of a reply, or its second half, has the number of that reply. */
 const replyNumber = () => (ctx().chat?.length ?? 0) - (/^(?:swipe|continue|append)/.test(generation?.type ?? '') ? 1 : 0);
 const dossiersNow = () => (generation && /^(?:swipe|regenerate|continue|append)/.test(generation.type ?? '') && dossierSent.at === replyNumber() ? [...new Set([...dossierSent.names, ...dossierAsk])] : dossierAsk);
-/** How many tokens the prompt may have, as SillyTavern says before each reply; 0 until then. */
-let contextSize = 0;
+/** How many tokens the prompt may have, as SillyTavern says before each reply; 0 until then. And what was set in its settings then. */
+let contextSize = 0, contextSet = 0;
+/** The context size in SillyTavern's settings, for a chat completion less the response length. */
+const sizeSet = () => { const c = ctx(), o = c.chatCompletionSettings; return c.mainApi === 'openai' ? (Number(o?.openai_max_context) || 0) - (Number(o?.openai_max_tokens) || 0) : Number(c.maxContext) || 0; };
+/** How many tokens the next prompt may have: what the last one was given, and what the player has changed in the settings since. */
+const roomNow = () => (contextSize ? Math.max(1, contextSize + sizeSet() - contextSet) : 0);
+/** How much text the pages hold that a decision has chosen, before anything of them is held back. */
+const textChosen = d => [d.books, d.characters, d.atlas].flatMap(x => x ?? []).reduce((n, b) => n + (b.result?.picks ?? []).reduce((m, p) => m + (p.chars ?? 0), 0), 0);
 /** What the last scan decided, for the status panel and /mha-story. */
 let lastDecision = null;
 /** False when this SillyTavern build does not offer the hook the router needs. */
@@ -620,7 +626,7 @@ function sideCompany(people, text, kin, played) {
     if (!people?.byName) return [];
     const withNames = (name, weight) => ({ names: [...new Set([name, ...(people.byName.get(normalizeName(name)) ?? []).flatMap(e => e.names)])], weight });
     const asked = String(text ?? '').split(/(?<=[.!?])\s+|\n+/).filter(s => kin.some(k => s.toLowerCase().includes(k))).join('\n').replace(RE_ASKED_OF, ' ');
-    return [...findMentions(people, asked).map(n => withNames(n, 2)), ...(played?.name ? [withNames(played.name, 1)] : [])];
+    return [...findMentions(people, asked, null, '', true).map(n => withNames(n, 2)), ...(played?.name ? [withNames(played.name, 1)] : [])];
 }
 
 /**
@@ -708,6 +714,8 @@ function decide(worlds) {
     const behind = trail && cfg.sceneMenu ? leftBehind(timetables, trail, era, cfg, on, story) : null;
     // For the map in the notebook as well: which events of the period are still to come, under way or past.
     const events = trail ? eventStates(timetables, trail, era, cfg, on, story) : null;
+    // Those that have not begun: nobody is led into the middle of one.
+    const [waiting, begun] = [true, false].map(before => (timetables?.get(era) ?? []).filter(arc => events?.some(x => x.id === arc.id && (x.state === 'before') === before)));
     // How far the bot has taken the story in this era, so that scenes from well past it stay out (when
     // that setting is on) and the menu can tell when the era is ending.
     const progress = cfg.enabled && cfg.sceneMenu ? readProgress(chat(), era) : null;
@@ -728,7 +736,7 @@ function decide(worlds) {
             if (!cached) continue;
             const whom = () => whoIsPlayed(people, changes?.players, me, routed.setup), companyFor = kin => sideCompany(people, state.userText, kin, cfg.playerCharacter ? whom() : null);
             const sideFor = () => sideOf({ affiliation: state.affiliation, player: whom(), persona: me.text }).side;
-            const result = select(storyView(cached.index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, sideFor, dead, behind, battle, fight, before: { messages: messages, clean: s => withoutSharedNames(people, s) } });
+            const result = select(storyView(cached.index, on), matched, cfg, { ...prefs, active: [...on], progress, companyFor, sideFor, dead, behind, battle, fight, waiting, begun, before: { messages: messages, clean: s => withoutSharedNames(people, s) } });
             if (result.menu?.text) result.menu.text = recast.say(result.menu.text);
             if (memory && cached.index === storyBook && !result.picks.some(p => p.uid === memory.doc.uid)) {
                 const { uid, id, era: from, kind, title, chapterTitle, chapter, position, chars } = memory.doc;
@@ -881,7 +889,11 @@ function preview() {
     if ([...worlds.story, ...worlds.characters, ...worlds.world].some(w => !bookInfo.has(w))) return false;
     if (cfg.enabled && worlds.story.some(w => !indexCache.has(w))) return false;
     if (cfg.routeWorld && worlds.world.some(w => !situationCache.has(w))) return false;
+    const before = lastDecision;
     lastDecision = dress(decide(worlds));
+    // What the pages came to in the last scan, and what has been added or taken out since.
+    lastDecision.text = textChosen(lastDecision);
+    if (before.tokens) lastDecision.tokens = Math.max(0, before.tokens + Math.round((lastDecision.text - (before.text ?? lastDecision.text)) / CHARS_PER_TOKEN));
     lastDecision.later = countLater(lastDecision, cfg);
     markElsewhere(lastDecision, cfg);
     applyMenu(lastDecision);
@@ -1061,6 +1073,7 @@ function onEntriesLoaded(lists) {
     }
     for (const world of worlds.characters) pageText.set(world, new Map(byWorld.get(world).map(e => [e.uid, { text: String(e.content ?? ''), edits: e.extensions?.mha_router?.edits }])));
     const decision = dress(decide(worlds));
+    decision.text = textChosen(decision);
     if (decision.otherWorld) {
         lastDecision = { ...decision, removed: takeOut(allLists, worlds, cfg), later: countLater(decision, cfg) };
         applyMenu(lastDecision);
@@ -1279,10 +1292,6 @@ function onEntriesLoaded(lists) {
 /** The reply whose question about a turning point has been counted, and what has been said once in this session. */
 let countedFor = '';
 const told = new Set();
-/** About so many characters of these pages make a token. */
-const CHARS_PER_TOKEN = 4.2;
-/** The part of the context the chosen pages may fill before the chat itself has too little of it. */
-const ROOM_FOR_PAGES = 0.6;
 
 /**
  * What was chosen here goes past SillyTavern's lorebook budget, but SillyTavern counts it all the same, so that nothing is left for a
@@ -1459,7 +1468,7 @@ const PANEL_HTML = `
         <input id="mha_router_guard_match" type="checkbox">
         <span>In a story of its own, take its place in the period from the best match</span>
       </label>
-      <label class="checkbox_label" for="mha_router_move_stall" title="A story can leave the chapter it was following: the bot names a scene, then answers Scene=none. The menu kept offering that chapter's next beats, which no longer fit, and the chapter the story had walked into was held back. With this on, from the first such reply, when three of the five best matches lie in the same later chapter, the story counts as being in that chapter until the bot names a scene: its scenes can load, and the menu offers where that chapter begins. And when a night has passed in the story, or six replies in a row have named no scene, what was left of an event you walked away from is no longer offered as what comes next: the menu goes on with the chapters after it.">
+      <label class="checkbox_label" for="mha_router_move_stall" title="A story can leave the chapter it was following: the bot names a scene, then answers Scene=none. The menu kept offering that chapter's next beats, which no longer fit, and the chapter the story had walked into was held back. With this on, from the first such reply, when three of the five best matches lie in the same later chapter, the story counts as being in that chapter until the bot names a scene: its scenes can load, and the menu offers where that chapter begins. In a quiet stretch, what comes next in the old chapter and the chapter in between stay on offer in front of it. And when a night has passed in the story, or six replies in a row have named no scene, what was left of an event you walked away from is no longer offered as what comes next: the menu goes on with the chapters after it.">
         <input id="mha_router_move_stall" type="checkbox">
         <span>Move a story on when it has left the chapter it was following</span>
       </label>
@@ -2064,12 +2073,21 @@ function missingBooks() {
 const isOldStory = () => { const arcs = [...(firstIndex()?.timetables?.values() ?? [])].flat(); return arcs.length > 0 && !arcs.some(arc => arc.help?.length); };
 const OLD_STORY = 'This story lorebook is from before version 1.48.0, so in a battle the bot is not told who is near enough to come. Import the newest MHA lorebooks in place of the old ones.';
 
+/** The bot's card with the persona, in tokens; undefined where SillyTavern does not tell. */
+function cardTokens() {
+    try {
+        const f = ctx().getCharacterCardFields?.();
+        return f && ['system', 'description', 'personality', 'persona', 'scenario', 'mesExamples', 'jailbreak', 'charDepthPrompt'].reduce((n, k) => n + String(f[k] ?? '').length, 0) / CHARS_PER_TOKEN;
+    } catch { return undefined; }
+}
+
 /** What else keeps the bot from getting what it should: [a word for it, what the player can do]. */
 function advice() {
-    const d = lastDecision, out = [], room = Math.round(contextSize).toLocaleString('en-US');
+    const d = lastDecision, out = [];
     if (ctx().powerUserSettings?.trim_sentences && isMhaChat()) out.push(['trim', 'SillyTavern\'s option "Trim Incomplete Sentences" is on. It cuts off the hidden note at the end of every reply, so the extension does not learn who is in the scene, which scene is played and what has changed. Switch it off under "AI Response Formatting" (the A at the top).']);
     if (!d || d.stale || d.otherWorld) return out;
-    if (contextSize && d.tokens > contextSize * ROOM_FOR_PAGES) out.push(['room', `The pages for this scene need about ${(Math.round(d.tokens / 1000) * 1000).toLocaleString('en-US')} tokens, and your context size is ${room}. That leaves too little for the bot's card and the chat. Raise the context size if your model allows it, or set "People per turn" to 2 or 3.`]);
+    const full = roomWarning({ pages: d.tokens, room: roomNow(), card: cardTokens, chat: (ctx().chat ?? []).reduce((n, m) => n + (m && !m.is_system ? String(m.mes ?? '').length : 0), 0) / CHARS_PER_TOKEN, limit: settings().maxPeople, characters: d.characters });
+    if (full) out.push(['room', full]);
     for (const { name, used, off } of d.worlds.doubles ?? []) out.push([`twice ${name}`, `The ${name} lorebook is switched on more than once. Used: ${used}. Switch off: ${off.join(', ')}.`]);
     if (d.worlds.story.length && isOldStory()) out.push(['old', OLD_STORY]);
     return out;
@@ -2468,10 +2486,12 @@ const diary = {
     numbers: () => numbersOf(diaryNow().moments, { who: metAs, me: isMe, struck: new Set(chatPrefs().struck), stars: starsNow() }),
     find: query => findMoments(diaryNow().moments, query, m => [notebook.periodName(m.era), ...m.cast.flatMap(name => metAs(name)?.names ?? [])].filter(Boolean).join(' / ')),
     book: storyFile,
-    set: change => changePrefs(next => {
-        const { moments } = diaryNow(), upTo = change.text ? recapPart(moments).length : 0;
-        Object.assign(next.diary, change, 'text' in change ? { upTo, end: endMark(moments[upTo - 1]) } : {});
-    }),
+    set(change) { return changePrefs(next => {
+        const { at, ...what } = change, { moments } = diaryNow(), here = at && ownEnd(moments, at) >= 0 ? at : this.mark();
+        Object.assign(next.diary, what, 'text' in what ? (what.text ? here : { upTo: 0, end: '' }) : {});
+    }); },
+    /** Where a recap of the story as it stands now ends. */
+    mark() { const { moments } = diaryNow(), upTo = recapPart(moments).length; return { upTo, end: endMark(moments[upTo - 1]) }; },
     /** The player's own wording is set aside, as the moment it ends at is gone. */
     aside: () => { const own = chatPrefs().diary; return !!own.text.trim() && ownEnd(diaryNow().moments, own) < 0; },
     picture: chapter => chapterPicture(chapter),
@@ -3236,7 +3256,8 @@ function registerCommands() {
         name: 'mha-changed',
         callback: async (_args, value) => {
             const raw = String(value ?? '').trim();
-            if (!lastDecision || lastDecision.stale) await rescan();
+            // The player types this because of the reply they have just read: as the chat stands now.
+            await rescan();
             const list = () => lastDecision?.changed?.list ?? [];
             const player = () => lastDecision?.player;
             const listing = () => [playedLine(player()), list().length ? changesList(list()) : 'The bot has noted no changes in this story so far.'].filter(Boolean).join('\n');
@@ -3260,7 +3281,8 @@ function registerCommands() {
         callback: async (args, value) => {
             // SillyTavern takes "Shoto=Shoko" without spaces for a setting of the command.
             const raw = [...Object.entries(args ?? {}).filter(([k, v]) => !k.startsWith('_') && typeof v === 'string').map(([k, v]) => `${k} = ${v}`), String(value ?? '')].join(' ').trim();
-            if (!lastDecision || lastDecision.stale) await rescan();
+            // The player types this because of the reply they have just read: as the chat stands now.
+            await rescan();
             const listing = () => (lastDecision?.swaps?.length ? lastDecision.swaps.map(swapText).join('\n') : 'Everybody is as in canon here. Try /mha-swap Shoto Todoroki = Shoko');
             if (!raw || /^list$/i.test(raw)) return listing();
             const next = chatPrefs();
@@ -3287,7 +3309,8 @@ function registerCommands() {
         name: 'mha-whatif',
         callback: async (_args, value) => {
             const raw = String(value ?? '').trim();
-            if (!lastDecision || lastDecision.stale) await rescan();
+            // The player types this because of the reply they have just read: as the chat stands now.
+            await rescan();
             const all = whatIfsHere();
             if (!all.size) return 'The MHA lorebooks in use have no what-if pages.';
             const listing = () => (lastDecision?.whatIfs?.length ? whatIfLine(lastDecision) : 'No what-if holds in this chat.');
@@ -3349,6 +3372,7 @@ function registerCommands() {
 globalThis.mhaStoryRouterInterceptor = async function (chat, size, _abort, type) {
     try {
         contextSize = Math.max(0, Number(size) || 0);
+        contextSet = sizeSet();
         generation ??= { type, dryRun: false, at: Date.now() };
         generation.at = Date.now();
         // The chat as it stands: a script that takes comments out of the prompt would take out what the bot has noted, too.
@@ -3369,7 +3393,8 @@ jQuery(() => {
         eventSource.on(eventTypes.GENERATION_STARTED, (type, _options, dryRun) => { generation = { type, dryRun: !!dryRun, at: Date.now(), core: null }; checkVersion(); });
         // A dossier asked for goes out until a reply has come: one that failed, was stopped or was a dry run does not use it up.
         if (eventTypes.MESSAGE_RECEIVED) eventSource.on(eventTypes.MESSAGE_RECEIVED, (id, type) => {
-            if (type === 'first_message') return;
+            // A picture or a line that another extension or a command puts into the chat is no reply.
+            if (/^(?:first_message|extension|command)$/.test(type ?? '')) return;
             const sent = dossierGoing ?? dossierAsk;
             if (sent.length) dossierSent = { names: sent, at: Number(id) };
             dossierAsk = dossierAsk.filter(name => !sent.includes(name));

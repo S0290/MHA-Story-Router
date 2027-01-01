@@ -205,6 +205,30 @@ extension; nothing is loaded from elsewhere.
 The card, the three lorebooks and the picture pack are not in this repository. They are posted together with the bot, where you got
 this link.
 
+## What is new in 1.49.2
+
+No new pages and no new settings: a second, closer look at how the extension reads a story, along thousands of recorded replies. They
+are small things, but each of them could lead a chat the wrong way.
+
+- **The warning about your context size** comes only when the bot's card and the newest part of your chat really no longer fit beside
+  the pages, and it says what it goes by: your context size less the space kept free for the reply.
+- **Time skips.** What a character tells or plans ("a year later my mother got sick", "On Monday we have a test"), an answer that is a
+  date, and the hero Midnight are no longer taken for one. "1.5 months later" is a month and a half, "skip to lunch" is a few hours, and
+  a player who wants no skip is not passed on as asking for one. When the bot's date goes from "Late April" to "Early May", that is one
+  night, unless your message lets time pass ("Later" on a line of its own, "the next few days bring rain").
+- **Battles.** Going to another front or back to the start no longer upsets what comes next. Nobody who is dead in your story goes on
+  acting on the other fronts, and a later note such as "funeral held on Sunday" leaves them dead.
+- **The scene menu.** A quiet stretch is no longer led into the middle of a battle that has not begun, and after "a week later" the
+  scene of that day comes next. Remarks the bot adds to its comment are understood: "none (after 02.05)", "[same as before]".
+- **People.** Your own Mina, Kai or Toya stays yours, also as "Injured Kai". "Aizawa saved my life" or a small note such as "engaged to
+  Ren" does not bring back the Aizawa from before the war. Whoever left the heroes for the League counts as a villain.
+- **Gender swap.** More plain ways of saying it are heard ("mina is a boy", "Gender: Male -> Female"), and a girlfriend, a friend or a
+  stranger in the first scene turns nobody else round.
+- **Small letters.** If you type without capitals, "i call hawks", "i ask mina about it" and "genderbent bakugo" are understood like
+  "I call Hawks", and "on monday we have a test, so i ask him for his notes" is no jump to Monday. Twice, Midnight, Stain, Star and a few
+  more still need their capital, because they are words.
+- **Speed.** The extension needs about a quarter less time for each message of a long chat.
+
 ## What is new in 1.49.1
 
 - **Nobody becomes a girl by mistake.** 1.49.0 took the F in "A.F.O.", "O.F.A." or "P.L.F.", in the notes the bot keeps on people,
@@ -460,7 +484,9 @@ and on the next turn the router loads that scene.
   with the matches of the others. In a battle on several fronts the limit of four scenes still holds.)
   Its scenes can load (matching is not strict on such a turn), scenes found by wording load up to one
   chapter past it, and the menu's next scenes are the first ones of that chapter, still after the line with the
-  last scene named. After a chapter's last scene the menu already moves on to the next chapter, so nothing
+  last scene named. In a quiet stretch (since 1.49.2), what comes next in the old chapter and the beginning of the chapter in
+  between stay on offer in front of them: on the first evening at the training camp the matches had pointed into the middle of the
+  raid, because the same people stand in both. After a chapter's last scene the menu already moves on to the next chapter, so nothing
   changes there: in the test chats, moving such a story by its matches sent a camp raid that was just beginning
   to the chapter where it ends. Over the 3,741 turns of the test chats this changes 20 turns, from three stalls
   (one of them is in six copies of the same chat). In the two where the bot later named a scene, it was in the
@@ -784,14 +810,16 @@ notes such a change itself, once, in the hidden comment at the end of its reply:
 The extension reads these notes from the whole chat, keeps the newest one for each person and gives them back to
 the bot with every reply. For someone with a note no state of canon loads by itself any more: Gran Torino, maimed at
 Kamino, is not "hunting the League with Tsukauchi" a month later. The bot may still assign a state that is true of
-them. A flashback to before the change shows them as they were. "(back to normal)" ends a note, and a deleted or
-swiped reply takes its note along.
+them. A flashback to before the change shows them as they were. "(back to normal)" ends a note, "(same as before)" leaves the
+last one as it is, and a deleted or swiped reply takes its note along. Somebody noted as dead stays dead while later notes are
+about the body, the funeral or the mourning, and is about again with any other.
 
 **Turning points.** Some things canon does to a person are taken for granted by everything the book has on them for
 later: a leg lost at Jaku, a death at Gunga, an arrest. If the person was in your scenes in that period, the bot is
 asked in the next one whether it happened in your story, and answers in the same comment: `Happened: Gran Torino
 (yes)` or `Happened: Gran Torino (no, he got clear unhurt)`. Until it has answered, and for good after a no, their
-portrait stays as it was before the event. With no answer after three replies canon holds, unless the story had
+portrait stays as it was before the event. A note from everyday life ("engaged to Ren", "new scarf") opens nothing again; one that
+takes the loss back does ("his leg grew back", "never went to the hospital"). With no answer after three replies canon holds, unless the story had
 already changed them. In 2,700 turns of real chats the question came up in 22. The characters book lists the turning
 points (`turns` on a portrait); with an older book none are asked about.
 
@@ -936,7 +964,8 @@ What else to know:
   it may leave a "he"; the note covers that.
 - **Your persona counts without a line.** If it says that she is a female Izuku Midoriya, or if your facts, the first messages
   or the bot's own note say so of anybody, the swap is on. A note of the bot's has to say it outright, and it never goes against
-  what your persona says of you (since 1.49.1). A persona named Izumi Midoriya gives her that name as well. The
+  what your persona says of you (since 1.49.1). A fact can be as short as "mina is a boy"; "my friend Mina is a boy" is about a friend
+  of your own. A persona named Izumi Midoriya gives her that name as well. The
   panel names where it comes from and has a button to take it back.
 
 ## How characters are chosen
@@ -1152,7 +1181,9 @@ The other way round, a one-word name used to be found only as the book writes it
 Aizawa, Deku, Todoroki and some fifty more) are now also found shouted and in small letters: "BAKUGO! GET DOWN!", "i walk
 up to aizawa". So are the spellings without a dot or an apostrophe and with a long vowel written out: "Mt Lady",
 "Burnin", "Shouto", "Kyouka" (since 1.31.1). A name with a long vowel is found however its two words are mixed and in either
-order: "Kyoka Jirou", "Jirou Kyoka", "Hitoshi Shinsou" (since 1.45.2).
+order: "Kyoka Jirou", "Jirou Kyoka", "Hitoshi Shinsou" (since 1.45.2). In what you type yourself, nearly every other name of one word is
+found in small letters too, as long as the message has no name with a capital: "i call hawks", "i ask mina-san" (since 1.49.2).
+"a toga", "the shoji door" and "kendo practice" stay what they are.
 
 Some names are read as the word when what stands around them says so (since 1.31.1): "Nine lieutenants" and "Number
 Nine", "Thirteen years", "Twice the size", "Wash the grit off", "Snatch it", "Compress those files", "Overhaul the
@@ -1515,7 +1546,7 @@ before.
 | Menu position | How many messages from the end of the chat the note is placed (default 1: just before your newest message). |
 | Hold back scenes from chapters the story has not reached | The chapter guard (default on). Off returns to loading any scene of the era that matches by wording. |
 | In a story of its own, take its place in the period from the best match | On (default): after two replies in a row with `Scene=none`, the chapter guard counts from the scene that matches the moment best, not from the era's first chapter. Off: such a story counts as at the era's start until the bot names a scene. |
-| Move a story on when it has left the chapter it was following | On (default): see "The chapter guard" above. When the bot named a scene and then answered `Scene=none`, and three of the five best matches lie in the same later chapter, the story counts as being in that chapter and the menu offers where it begins. It also drops what was left of an event you walked away from, once a night has passed or six replies in a row have named no scene. Off: the menu goes on offering the beats of the old chapter. Needs the scene menu. |
+| Move a story on when it has left the chapter it was following | On (default): see "The chapter guard" above. When the bot named a scene and then answered `Scene=none`, and three of the five best matches lie in the same later chapter, the story counts as being in that chapter and the menu offers where it begins, in a quiet stretch behind what comes next in the old one. It also drops what was left of an event you walked away from, once a night has passed or six replies in a row have named no scene. Off: the menu goes on offering the beats of the old chapter. Needs the scene menu. |
 | Remember scenes already played | On (default): scenes the bot has named earlier in the chat are not offered or loaded again, and the menu says what has been played. Scenes the story has skipped stay behind as well, but for one or two right behind it. Needs the scene menu. |
 | At a time skip, show the bot the periods that follow | On (default): see "A time skip" above. Needs the scene menu. |
 | When an arc's main event is over, tell the bot to go on to the next arc | On (default): see "When an arc is over" above. Needs the scene menu. |
@@ -1527,7 +1558,7 @@ before.
 | Send the page on who knows what when a secret is in play | On (default): the story book's page on disclosures, cut to the sections that matter and to the current period. |
 | Chapters of leeway | How many chapters past the furthest one the bot has named may still load by wording (default 1). |
 | Route the characters lorebook | Off returns the characters book to its own keys. |
-| People per turn | Upper limit on people who get full entries. 0 (default) means everyone in the scene. With a limit, Cast order decides who comes first. |
+| People per turn | Upper limit on people who get full entries. 0 (default) means everyone in the scene. With a limit, Cast order decides who comes first. When the pages leave too little room for the bot's card and the newest part of the chat, the panel says so and names a number that would fit. |
 | Short entries per turn | Upper limit on short entries for people who are only talked about. 0 (default) means everyone mentioned. |
 | People you name in your message count as present | On (default): naming someone gives them full entries at once. Off: they get the short entry until the bot puts them in the Cast line. |
 | Short entries for people only mentioned | Off loads nothing for people who are not in the scene. |

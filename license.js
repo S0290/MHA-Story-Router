@@ -143,9 +143,14 @@ export const TO_NEWS = Object.freeze({ suspended: 'suspended', revoked: 'revoked
 /** When in the story the licenses of the first-years are given out: after the exam of MHA-10. The films from the second on play later. */
 const examOver = (era, late) => { const n = Number(/^MHA-(\d\d)$/.exec(era ?? '')?.[1] ?? -1); return n >= 0 ? n >= (late ? 16 : 11) : /^MHA-FILM-0[234]$/.test(era ?? ''); };
 
+/** A school in the HUD's line and a word on what somebody is there. "U.A. High School" alone says nothing of it. */
+const RE_SAID_THERE = /\b(?:students?|class|year|course|teach\w*|instructor|professor|homeroom|principal|faculty|staff|nurse|doctor|janitor|guard|security|clerk|receptionist|librarian|cook|chef|secretary|graduat\w+|alumn\w+|expelled|suspended|drop-?out|transfer\w*|visitor|guest|applicant|intern|hero(?:es)?|villains?|vigilante|civilian|police|general|support|management|business|studies|department|parents?|mother|father|brother|sister|ward|enrol+\w*|unaffiliated|undercover)\b|\b[1-3]-?[a-k]\b/i;
+/** "Unlicensed hero", "Hero, no license": whatever else the line calls them, this is no license. */
+const RE_UNLICENSED = /\b(?:no|without an?|not yet|lacks an?)\s+(?:(?:hero|provisional|valid)\s+)*licen[cs]ed?\b|\bunlicen[cs]ed\b/i;
+const RE_FULL_LICENSE = /\bfull(?:y)?\s+(?:pro\s+)?(?:hero\s+)?licen[cs]ed?\b|\blicen[cs]e\s*[:=–—-]\s*(?:full|pro)\b/i;
 /** What the HUD's line says of the license itself: "provisional license holder", "failed the license exam", "no provisional license". */
 const examOn = line => (/\bfail(?:ed|s)\b[^.;|·]{0,30}\b(?:exam|licen[cs]e)\b/i.test(line) ? 'failed' : /\b(?:no|without an?|not yet|lacks an?)\s+(?:(?:hero|provisional|valid)\s+)*licen[cs]ed?\b|\bunlicen[cs]ed\b|\blicen[cs]e\s+(?:pending|applicant|candidate)\b/i.test(line) ? 'open'
-    : /\bprovisional(?:ly)?\s+(?:hero\s+)?licen[cs]ed?\b|\bprovisional hero\b/i.test(line) ? 'passed' : '');
+    : /\bprovisional(?:ly)?\s+(?:hero\s+)?licen[cs]ed?\b|\bprovisional hero\b|\blicen[cs]e\s*[:=–—-]\s*provisional\b/i.test(line) ? 'passed' : '');
 /** Whether a line speaks of a license that is lost, on hold, or there all the same: "I still have my license". */
 const onLoss = x => isBack(x) || RE_REVOKED.test(x) || RE_SUSPENDED.test(x) || /\bstill\s+(?:has|have|holds?)\b/i.test(x);
 
@@ -160,17 +165,19 @@ export function guessLicense({ era = null, affiliation = '', quirk = '', persona
     // The HUD's own word, "Pro Hero · Ryukyu Agency (license suspended)", or before there is one the persona's.
     const card = (hud ? [line.replace(/\bhero(?:es)?\s*\(([^()]*\bsuspen[^()]*)\)/i, 'hero (license $1)')] : story.split(/(?<=[.!?])\s+|\n+/)).filter(x => /licen[cs]e/i.test(x)).map(x => `${own || 'My license'}: ${x}`), stands = aboutMine(card, own).filter(onLoss);
     const latest = [...noted.filter(x => !/\bback\b/i.test(x) || onLoss(x)), ...stands, ...told.filter(onLoss)].at(-1) ?? '', onCard = hud ? examOn(line) : '', exam = told.map(examIn).filter(Boolean).at(-1) || onCard || noted.map(examIn).filter(Boolean).at(-1) || '';
-    const text = hud ? now : story.replace(RE_WANTS, ' ').replace(RE_ONCE, ' '), mineText = hud ? text : ownWords(text), { side } = sideOf({ affiliation: line, player, persona });
-    const self = text.replace(RE_OTHERS, ' '), teaches = !!you.school && (hud ? RE_TEACHES.test(text) && !/\bstudent\b/i.test(text) : /\bteach(?:er|es) (?:at|in) U\.? ?A\b/i.test(self) && RE_PRO.test(self));
+    // "U.A. High School" and no more: the persona says whether that is a student of the hero course, of another one, or a teacher.
+    const inLine = hud && !(you.school && !you.agency && !RE_SAID_THERE.test(now));
+    const text = inLine ? now : story.replace(RE_WANTS, ' ').replace(RE_ONCE, ' '), mineText = inLine ? text : ownWords(text), { side } = sideOf({ affiliation: line, player, persona });
+    const self = text.replace(RE_OTHERS, ' '), teaches = !!you.school && (inLine ? RE_TEACHES.test(text) && !/\bstudent\b/i.test(text) : /\bteach(?:er|es) (?:at|in) U\.? ?A\b/i.test(self) && RE_PRO.test(self));
     // An agency in the HUD and no word on what somebody is there: the persona says whether they are a hero.
     const there = hud && you.agency ? story.replace(RE_WANTS, ' ').replace(RE_ONCE, ' ').replace(RE_OTHERS, ' ') : '';
-    const pro = teaches || ((hud ? (RE_PRO.test(text) || RE_HERO_LINE.test(text) || RE_PRO.test(there) || RE_HERO_SELF.test(there)) && !RE_NO_HERO.test(text) : RE_PRO.test(self) || RE_HERO_SELF.test(self)) && !RE_STUDENT.test(mineText));
+    const pro = teaches || ((inLine ? (RE_PRO.test(text) || RE_HERO_LINE.test(text) || RE_FULL_LICENSE.test(text) || RE_PRO.test(there) || RE_HERO_SELF.test(there)) && !RE_NO_HERO.test(text) && !RE_UNLICENSED.test(text) : RE_PRO.test(self) || RE_HERO_SELF.test(self)) && !RE_STUDENT.test(mineText));
     // "She came third in the entrance exam and is in Class 1-A": the class says more than how somebody got there.
     const inClass = RE_IN_CLASS.test(mineText) || (!!you.school && /(?:^|[\s(])[1-3]-?[AB]\b/.test(mineText));
     const student = !pro && (inClass || (!RE_APPLIES.test(mineText) && !RE_OTHER_COURSE.test(mineText) && (you.course || RE_STUDENT.test(mineText)))) && (!!you.school || /hero/i.test(mineText));
     const grown = era === 'MHA-24' && !student && side === 'hero' && !!player?.name;
     const late = LATE.test(player?.name ?? ''), older = RE_OLDER.test(mineText) || (inClass && /(?:^|[\s(])[23]-?[AB]\b/.test(mineText));
-    let base = pro || grown ? 'full' : student ? ((older || examOver(era, late)) && exam !== 'failed' && exam !== 'open' && !(LATER.test(player?.name ?? '') && exam !== 'passed') || (era === 'MHA-10' && exam === 'passed') || (onCard === 'passed' && exam === 'passed') ? 'provisional' : 'student') : 'none';
+    let base = pro || grown ? 'full' : student ? ((older || examOver(era, late)) && exam !== 'failed' && exam !== 'open' && !(LATER.test(player?.name ?? '') && exam !== 'passed') || (era === 'MHA-10' && exam === 'passed') || (onCard === 'passed' && exam === 'passed') ? 'provisional' : 'student') : onCard === 'passed' && side === 'hero' ? 'provisional' : 'none';
     let state = side === 'villain' ? 'wanted' : side === 'vigilante' ? 'none' : base;
     if (!isBack(latest)) {
         if (happened(RE_REVOKED, IS_GONE, latest)) state = side === 'villain' ? 'wanted' : 'revoked';

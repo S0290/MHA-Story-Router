@@ -16,7 +16,7 @@
 
 import { isPastPeriod, isThere, plainLetters, runThrough } from './core.js';
 import { hasPeriod, hideLaterLines, periodNumber } from './world.js';
-import { BY_ID, HANGS_ON, ROUTE_NOTES, activeWhatIfs, allowed, alsoIn, askedAs, coveredBy, noteDenies, noteSays, saysDead, titleThen } from './whatif.js';
+import { BY_ID, HANGS_ON, ROUTE_NOTES, activeWhatIfs, allowed, alsoIn, askedAs, coveredBy, deathNoted, noteDenies, noteSays, saysDead, titleThen } from './whatif.js';
 
 export const CHARACTER_DEFAULTS = Object.freeze({
     routeCharacters: true,
@@ -115,6 +115,32 @@ const STATE_FROM = Object.freeze({
 const NEVER_A_WORD = /(?<![A-Za-z@#_-])(?:deku|kacchan|izuku|midoriya|bakugou?|katsuki|todoroki|shou?to|ocha[ck]o|uraraka|iida|tenya|aizawa|eraserhead|toshinori|kirishima|eijirou?|kaminari|denki|jirou?|kyou?ka|yaoyorozu|tsuyu|asui|tokoyami|fumikage|mineta|ashido|hagakure|ojiro|aoyama|shinsou?|monoma|tetsutetsu|mirio|togata|amajiki|nejire|himiko|shigaraki|tomura|dabi|kurogiri|gigantomachia|chisaki|nighteye|hatsume|mirko|natsuo|fuyumi)(?![A-Za-z_])/gi;
 
 /**
+ * Names a player types small as well: "i call hawks", "I ask mina about it". Each is a word besides, in English or in another language. So
+ * they count only in an English message of the player's that has no other name with a capital, and not where they stand as the word:
+ * "a toga", "the shoji door", "kendo practice", "I endeavor to be polite".
+ */
+const TYPED_SMALL = new RegExp(`(?<![A-Za-z@#_'’-])(?:${('hawks toga momo mina sero hanta shoji mezo koji koda rikido sato toru yuga mashirao minoru hitoshi neito itsuka kendo ibara shiozaki setsuna tokage '
+    + 'tamaki hado shota yagi enji endeavor keigo takami rumi usagiyama tsunagu hakamada jeanist toya jin bubaigawara atsuhiro sako shuichi iguchi spinner magne overhaul kai eri kota inko mitsuki rei mei '
+    + 'melissa camie utsushimi inasa yoarashi nemuri kayama hizashi sekijiro nezu edgeshot kamui ryukyu centipeder uwabami gunhead selkie burnin mandalay ragdoll cementoss ingenium tensei geten machia '
+    + 'moonfish nagant stendhal uravity froppy creati chargebolt tsukuyomi lemillion suneater yaomomo tsu nomu giran torino destro garaki ujiko wolfram flect rody afo vlad nana yoichi kudo banjo tenko kotaro '
+    + 'honenuki kuroiro komori kinoko awase kamakiri shishida kaibara tsunotori yanagi kodai tsuburaba shoda fukidashi habuko naomasa tsukauchi koichi kazuho knuckleduster').split(' ').join('|')})(?![A-Za-z_]|-(?!(?:san|chan|kun|sama|senpai|sensei)(?![A-Za-z])))`, 'g');
+const SMALL_WORD_BEFORE = /(?<![A-Za-z])(?:an?|the|my|his|her|our|your|their|these|those|some|two|three|plays?|playing|practi[cs](?:e|es|ing)|do|does|doing|learn(?:s|ing)?|complete|total|full|needs?|white|paper|sliding)\s+$/i;
+const SMALL_WORD_AFTER = /^(?:shoji\s+(?:doors?|screens?|panels?|walls?|paper|frames?|windows?)|kendo\s+(?:club|practi[cs]e|match(?:es)?|sticks?|swords?|class(?:es)?|lessons?|training|team|gear|armou?r|room|dojo|style|stance|tournament)|(?:overhaul|endeavor)\s+(?:to|the|this|these|his|her|my|our|your|their|its|of|an?)|banjo\s+(?:music|strings?|player|solo))(?![A-Za-z])|^hawks\s+(?:circl|fly|nest|soar)/;
+/** The ones above that are a word in the first place. */
+const RATHER_A_WORD = /^(?:hawks|toga|shoji|kendo|endeavor|overhaul|spinner|ragdoll|momo|nana|banjo)$/;
+/** Words of English that no other common language has: "eri" is Italian as well, "rei" Portuguese, "kota" Indonesian. */
+const RE_ENGLISH = new RegExp(`(?<![\\p{L}])(?:i['’](?:m|ll|ve|d)|i am|come (?:here|on|with|over|back)|${('the and my you your with him his she this that these those what where when why who how have were hey hello here there go goes going went get got lets please it '
+    + 'its from about our they them their ask asks asked tell tells told call calls called look looks looked walk walks walked run runs ran say says said saw think know need would could '
+    + 'should cannot not just then up out into through wait back away after before while because if but now very too hug hugs kiss hit attack fight take takes give gives smile smiles nod '
+    + 'nods wave waves talk talks sit sits try next good morning night thanks thank sorry yes yeah okay jump follow push pull hold throw punch kick turn visit text phone ring meet join find '
+    + 'leave bring show watch hear listen open knock greet pat touch catch save heal shoot stab dodge block charge dash fly whisper shout yell scream laugh cry glare stare point reach lean step start '
+    + 'keep stay wants speak train spar invite order are waiting coming looking standing sitting talking walking running smiling laughing crying sleeping training fighting trying doing '
+    + 'love hate miss trust warn beg carry drag offer promise remind challenge defeat forgive rescue protect comfort tease admire thought wonder explain agree decide hide sneak approach continue check activate '
+    + 'again around behind toward towards until everyone something anything nothing today tomorrow tonight yesterday').split(' ').join('|')})(?![\\p{L}])`, 'iu');
+const RE_NAME_INSIDE = /(?<=[\p{L}\p{N},;)'’]\s+)(?!I(?![\p{L}])|(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day|(?:Janu|Febru)ary|March|April|May|June|July|August|(?:Septem|Octo|Novem|Decem)ber|English|Japan)\p{Lu}\p{Ll}/u;
+const typedSmall = text => !RE_NAME_INSIDE.test(text) && (RE_ENGLISH.test(text) || /^\P{L}*(?:i(?:\s+[\p{L}'’-]+){2,3}|[\p{L}'’-]+(?:\s+[\p{L}'’-]+)?)\P{L}*$/u.test(text));
+
+/**
  * The words with a long vowel in the names of this world, as the wiki romanises them. People write each as "Jiro", "Jirou" or
  * "Jirō", and mix them within one name: "Kyoka Jirou", "Hitoshi Shinsou". The book has only some of these.
  */
@@ -205,11 +231,13 @@ const NEXT_NUMBER = '(?:One|Two|Three|Four|Five|Six|Seven|Eight|Ten|Eleven|Twelv
 const AS_A_PERSON = new RegExp(String.raw`^(?:['’](?:s|ll|d)\b|\*\*|!|:|\.[A-Z][a-z]+:|-(?:san|sama|sensei|kun|chan|dono)\b|,\s+(?:(?:stop|wait|no|don['’]?t|please|you|let|his|the|are|what|why|where|how|who|we|can|do|did|is|have|come|run|look|listen|thank|behind|get|give|put|leave|help|hold|wake|it['’]s\s+(?:over|me|you|us|him|time))\b|I(?:['’]m|['’]ll|['’]ve)?\s+(?!(?:think|guess|believe|count|counted|suppose|said|say|reckon|mean|bet|make|see|saw|had|have)\b)[a-z]|(?!${NEXT_NUMBER}\b)[A-Z][a-z])|\s+(?:and\s+(?:his\b|(?!${NEXT_NUMBER}\b)[A-Z][a-z])|(?:is|was|has|had|will|would|can|could|does|did|must|should|may|might|never|himself|says|said|asks|asked|took|told|killed|went|came|stood|spoke|saw|knew|made|gave|held|threw|caught|struck)\b|(?:do(?:es)?|did|is|was|has|had|wo|ca|could|would|must)n['’]t\b|(?:still|already|also|then|just|only|slowly|finally|simply)\s+(?:is|was|has|had|(?!${NOT_A_VERB})[a-z]+s)\b|turns\s+(?:to\s+(?:me|you|us|him|her|them|face)|towards?|around|away)\b|(?:steps|points)\s+(?:towards?|forward|aside|at)\b|(?:grins|smirks|smiles|laughs|nods|stares|glares|looks|walks|wants|knows|sees|hears|feels|takes|tilts|raises|lowers|lifts|holds|grabs|speaks|answers|replies|whispers|growls|snarls|frowns|sighs|pauses|appears|vanishes|disappears|throws|hovers|coughs|staggers|stumbles|kneels|watches|ignores|refuses|remembers|notices|reaches|crushes|summons|catches|opens|closes|clenches|narrows|studies|considers|continues|begins|tries|keeps|lets|gets|goes|comes|brings|gives|tells|makes|approaches|advances|retreats|lunges|roars|exhales|inhales|blinks|shrugs|chuckles|scoffs|leans|sneers|rises|bleeds|collapses|dies|sleeps|breathes|smiled|smirked|grinned|laughed|nodded|stared|glared|looked|turned|walked|stepped|leaned|sighed|coughed|screamed|shouted|roared|whispered|replied|answered|paused|frowned|growled|snarled|staggered|stumbled|knelt|appeared|vanished|disappeared|collapsed|waited|sat|rose|ran|flew|froze|began|wanted|thought|felt|heard|grabbed|kept|got|sent|brought|led|attacked)\b|(?:stands|sits|waits|lies|lands|moves|falls|flies)\s+(?:in\s+(?:the|his|a|my|front)|at|on|by|to|from|silent|before|behind|beside|between|above|over|under|near|there|here|still|alone|motionless|unconscious|dead|for|toward|towards)\b|(?:screams|shouts|yells)\s+(?:at\s+(?:me|you|us|him|her|them|the|[A-Z][a-z])|for|his|her|my|in\s+(?:pain|rage|agony|fury))\b|steps\s+(?:closer|out|in(?!\s+(?:all|total)\b)|inside|onto|off|over|up|through|between)\b(?!,)|(?:left|found|read|hit|cut|put|let|lost|met|fought|beat|broke|tore|drew|shook|set)\s+(?:the|his|her|him|himself|me|you|us|them|it|its|my|your|our|their|[A-Z][a-z])\b|(?!${NOT_A_VERB})[a-z]+(?:s|ed)\s+(?:(?:the|his|her|him|himself|me|you|us|them|it|its|my|your|our|their|forward|towards?|down|up|back|away|into)\b|an?\s+(?!(?:day|week|month|year|night|piece|side|head|time|minute|second|hour|person|row)\b)|to\s+(?:me|you|us|him|her|them|face)\b|(?!${NEXT_NUMBER}\b)[A-Z][a-z])))`);
 /**
  * More names that are ordinary words, each with what gives the word away: "start" where the name opens a sentence and
- * so would have its capital anyway, "any" everywhere, "before" what stands in front of it. For "Nine" the word is the
+ * so would have its capital anyway, "any" everywhere, "before" what stands in front of it (unless "name" stands behind), "around" both. For "Nine" the word is the
  * usual reading there, and a person has to show; "here" is the rule while he is in the story, where it is the other way
  * round. What the scene has in its Cast line is not read this way: there a name is a name.
  */
 const WORD_CLUES = new Map([
+    // "Curious about the noise, I …", "Curious students stare", "Curious looks follow me".
+    ['curious', { start: text => (!AS_A_PERSON.test(text) && !/^\s+(?:(?:glances|gazes|peers|stares|glares)\s+(?:at|up at|over at|down at)\s|(?:winks|attacks|requests|dodges|explodes|scribbles|sits|types|calls)\b)/.test(text)) || /^\s+(?:looks|stares|glances|gazes|glares|smiles|whispers|murmurs|eyes|faces)\s+(?:follow|greet|fill|meet|met|from|of|and|come|came|turn|turned|are|were|all|around|everywhere|track|pass|spread|ripple|sweep|land|linger|drift|dart|find|trail)\w*\b/.test(text) }],
     ['nine', { start: text => !AS_A_PERSON.test(text), here: text => COUNTED.test(text) || A_NUMBER.test(text), counted: true, before: A_LABEL }],
     ['thirteen', { start: COUNTED, before: A_LABEL }],
     ['twice', { answer: /\bhow\s+(?:often|many|frequently)\b/i, start: /^\s+(?:the|an?|as|this|that|more|before|daily|per|each|every|in a row|my|your|his|her|its|our|their|I|he|she|we|they|you)\b/ }],
@@ -231,7 +259,9 @@ const WORD_CLUES = new Map([
     ['woman', { start: text => !AS_A_PERSON.test(text) || /^[,!]/.test(text) }],
     ['robot', { any: /^\s+(?:parts?|arms?|legs?|limbs?|wreck\w*|pieces?|debris|scraps?|dogs?|army|armies|villains?|pilots?|fights?)\b/i, start: text => !AS_A_PERSON.test(text) || /^[,!]/.test(text) }],
     ['tiger', { any: /^\s+(?:stripes?|striped|claws?|eyes?|skin|lil(?:y|ies)|print|balm|sharks?|cubs?|tails?|moth(?:er|s)?|mom)\b/i }],
-    ['kendo', { any: /^\s+(?:Rappa|practi[cs]e|training|club|class(?:es)?|lessons?|match(?:es)?|tournaments?|gear|armou?r|swords?|sticks?|stances?|dojo|team|instructor|champion|uniform|moves?|and\s+(?:judo|karate|aikido|kyudo|iaido|archery|boxing))\b/i, before: /\b(?:do|does|did|like|learn|teach|study|practi[cs]e|in|of|judo,|karate,)\s+$/i }],
+    ['kendo', { any: /^\s+(?:Rappa|practi[cs]e|training|club|class(?:es)?|lessons?|match(?:es)?|tournaments?|gear|bags?|hall|helmet|coach|captain|armou?r|swords?|sticks?|stances?|dojo|team|is\s+my\s+(?:sport|life|passion|hobby|favou?rite\s+(?:sport|hobby|thing))\b|instructor|champion|uniform|moves?|and\s+(?:judo|karate|aikido|kyudo|iaido|archery|boxing))\b/i, before: /\b(?:do|does|did|doing|done|my|like|learn|teach|study|practi[cs]e|in|of|judo,|karate,)\s+$|(?:\b(?:am|is|are|was|were|be|been)|['’](?:m|s|re))\s+at\s+$/i, name: /^['’]s\b/,
+        // "After Kendo, I shower", at the start of a sentence; but "I step in after Kendo, then bow" and "After Kendo, Monoma steps up".
+        around: (before, after) => /(?:^|[.!?…:"“”*\n]\s*)After\s+$/.test(before) && /^,(?!\s+(?!I\b)[A-Z])/.test(after) }],
     ['eraser', { any: /^\s+(?:marks?|dust|shavings|crumbs|bits|rubber|and\s+(?:pencils?|pens?|rulers?))\b/i, before: /\b(?:an?|my|your|his|her|pencil,?|pink|white)\s+$/i }],
     ['mic', { any: /^\s+(?:drops?|check|test|stands?|feedback|in\s+(?:hand|my|his|her|your|the)|on|off|up|cable|cord)\b/i, before: /\b(?:an?|the|my|your|his|her|hot|open)\s+$/i }],
     ['pony', { any: /^[\s-]?(?:tails?|rides?|express|cars?)\b/i, before: /\b(?:an?|the|my|your|his|her|little)\s+$/i }],
@@ -282,7 +312,7 @@ function isOnlyAWord(key, text, at, end, here, asked = '') {
     const before = text.slice(Math.max(0, at - 12), at);
     const says = test => (typeof test === 'function' ? test(after) : !!test?.test(after));
     if (clue.answer && isTheCount(clue, text, at, end, asked)) return true;
-    if (IN_A_COMPOUND.test(after) || says(clue.any) || clue.before?.test(before)) return true;
+    if (IN_A_COMPOUND.test(after) || says(clue.any) || (clue.before?.test(before) && !clue.name?.test(after)) || clue.around?.(before, after)) return true;
     // "The Midnight train" and "Pinky promise?", but "I watch Midnight train the girls" and "I made Pinky promise".
     if (says(clue.thing) && (!/[a-z]\s+$/.test(before) || /(?:^|\s)(?:an?|the|my|your|our|his|her|this|that|we|to)\s+$/i.test(before))) return true;
     // Behind a word in small letters the capital already says that it is the name: "I hate Nine more than anyone".
@@ -831,7 +861,7 @@ export function findDossierRequests(index, text) {
  * @param {Set<string>|true} [here] Who is known to be about, as normalised names; `true` for a text of the books. Only
  *   for names that are otherwise read as a word at the start of a sentence (see WORD_CLUES).
  */
-export function findMentions(index, text, here = null, asked = '') {
+export function findMentions(index, text, here = null, asked = '', typed = false) {
     text = plainLetters(text);
     const found = [];
     const seen = new Set();
@@ -859,6 +889,7 @@ export function findMentions(index, text, here = null, asked = '') {
             if (/^all[ -]for[ -]one$/.test(key) && NOT_ALL_FOR_ONE(text, m.index, m.index + m[0].length)) continue;
             if (/^stars?/.test(key) && /stripe/.test(key) && key !== 'star and stripe' && NOT_STARS(text, m.index)) continue;
             const end = m.index + m[0].length;
+            if (re === TYPED_SMALL && RATHER_A_WORD.test(key) && (SMALL_WORD_BEFORE.test(text.slice(Math.max(0, m.index - 16), m.index)) || SMALL_WORD_AFTER.test(text.slice(m.index, end + 14)))) continue;
             if (long) spans.push({ from: m.index, to: end, key });
             else if (!index.insideToo && spans.some(s => m.index >= s.from && end <= s.to && !samePerson(key, s.key))) continue;
             if (!long && ALSO_A_WORD.has(key) && opensSentence(text, m.index) && goesOnAsAWord(text, end)) continue;
@@ -875,6 +906,7 @@ export function findMentions(index, text, here = null, asked = '') {
     collect(index.mentionMulti, true);
     collect(index.mentionSingle, false);
     if (here !== true) collect(NEVER_A_WORD, false);
+    if (typed && text && typedSmall(text)) collect(TYPED_SMALL, false);
     return found.sort((a, b) => a.at - b.at).map(x => x.name);
 }
 
@@ -886,7 +918,7 @@ function recentMentions(index, state, about) {
     const names = findMentions(index, state.recentText ?? '', about, lastAsked(state.botText)), counts = name => !!WORD_CLUES.get(norm(name))?.answer;
     const told = names.some(counts) ? (state.segments ?? []).filter(s => /^(?:your|bot) message$/.test(s.label)) : [];
     if (!told.length) return names;
-    const meant = name => told.some((s, i) => findMentions(index, s.text, about, s.label === 'your message' && told[i + 1]?.label === 'bot message' ? lastAsked(told[i + 1].text) : '').some(x => norm(x) === norm(name)));
+    const meant = name => told.some((s, i) => findMentions(index, s.text, about, s.label === 'your message' && told[i + 1]?.label === 'bot message' ? lastAsked(told[i + 1].text) : '', s.label === 'your message').some(x => norm(x) === norm(name)));
     return names.filter(name => !counts(name) || meant(name));
 }
 
@@ -1297,6 +1329,7 @@ function keptParagraphs(heading, paragraphs, period, sealed) {
  */
 export const addRecordInfo = (index, entries) => runThrough(readingRecords(index, entries));
 
+const RE_ITS_QUIRK = /\bQuirk: ((?:\p{Lu}[\p{L}]+[ -]?)+)(?=[.,;:]|\s*$)/mu;
 /** The same, a small step at a time (see indexing in core.js). */
 export function* readingRecords(index, entries) {
     const long = new Map();
@@ -1307,6 +1340,8 @@ export function* readingRecords(index, entries) {
     // Their whole text too: the names such a portrait uses are read from what is sent of it in the current period.
     const datedText = new Map();
     const basic = new Map();
+    // The name of the Quirk, where a portrait gives it: "Quirk: Half-Cold Half-Hot."
+    const quirks = new Map();
     const identities = new Set(IDENTITY_SECRETS.flatMap(([names]) => names));
     // Nearly no line names one of them: a quick look first, and the full reading of names only where it does.
     const maybeIdentity = new RegExp([...identities].map(escapeRegex).join('|'), 'i');
@@ -1316,6 +1351,7 @@ export function* readingRecords(index, entries) {
         if (!rule || rule.comment !== e.comment) continue;
         yield;
         const text = String(e.content ?? '');
+        if (rule.kind === 'p') { const quirk = RE_ITS_QUIRK.exec(text)?.[1]; if (quirk) quirks.set(e.uid, quirk); }
         if (rule.kind !== 'r') named.set(e.uid, new Set(findMentions(index, text, true).map(norm)));
         const dated = e.extensions?.mha_router?.dated === true && hasPeriod(text);
         if (dated && rule.kind !== 'r') datedText.set(e.uid, text);
@@ -1358,7 +1394,7 @@ export function* readingRecords(index, entries) {
         for (const e of index.byName.get(norm(name)) ?? []) for (const n of e.names) secrets.set(norm(n), { from, own: false });
     }
     for (const [names, from] of IDENTITY_SECRETS) for (const n of names) secrets.set(n, { from, own: true });
-    index.records = { long, named, backstory, datedBack, datedText, namedAt: new Map(), secrets, basic };
+    index.records = { long, named, backstory, datedBack, datedText, namedAt: new Map(), secrets, basic, quirks };
     return index.records;
 }
 
@@ -1514,18 +1550,156 @@ export function formatStateMenu(menu, era) {
 /** A fact as names are looked for in it: "Gran Torino's chest" names Gran Torino. */
 const factText = text => norm(String(text ?? '').replace(/[’']s\b/g, ''));
 
+/** What of somebody's own can be lost or kept for good, where they can belong, and what they can be. */
+const BODY = '(?:legs?|arms?|forearms?|hands?|fingers?|eyes?|ears?|wings?|feathers?|limbs?|foot|feet|eyesight|sight(?!\\s+of)|vision|hearing|memory|memories|jacks?)';
+const POWER = '(?:quirks?|powers?|abilit(?:y|ies)|one for all|ofa|embers|strength|muscles?|muscle form|permeation|erasure|fierce wings|new order|blackwhip|danger sense|smokescreen|fa jin|gearshift)';
+const SIDE = '(?:league|front|commission|hpsc|hero course|hero work|hero society|heroics|heroes|villains|vigilantes|yakuza|hassaikai|army|gang|pussycats|big three|class 1-?[ab]|shiketsu|ketsubutsu|u\\.?a(?![a-z])\\.?)';
+const PLACE_OF_WORK = '(?:school|academy|agency|police|teaching|country|japan)', POST = '(?:licen[cs]e|career|job|position|post|rank|title)';
+const ROLE = '(?:pro|hero|villain|vigilante|teacher|student|spy|traitor|evil|human|ingenium|nomu)';
+const ITS = '(?:(?:his|her|their|its|the|an?|any|both|either|all|one|two|of|use|own|real|old|full|left|right|lower|upper|whole|other)\\s+){0,5}';
+/** "keeps his eyes on me", "has his hands full": a way of speaking. */
+const NO_IDIOM = '(?!\\s+(?:on|off|to (?:him|her|them)sel\\w+|full|open|closed|shut|peeled|up|down|clean|busy)\\b)';
+/** "left the agency early", "not at U.A. today": for the day. */
+const NOT_TODAY = '(?!\\s+(?:early|late|today|tonight|tomorrow|right now|at|on|this (?:week|morning|afternoon|evening)|for the)\\b)';
+const DONE_TO = '(?:kidnapped|abducted|taken(?!\\s+(?:seriously|aback|in)\\b)|caught|attacked|beaten|defeated|possessed|brainwashed|corrupted|revived|resurrected|recovered|healed|burn(?:ed|t)|scarred|maimed|impaled|stabbed|shot|crushed|exposed|found out|freed|released|born|erased|stolen|saved|rescued|turned\\s+(?:villain|evil|traitor|into|against))(?!\\s+(?:me|us|my|our|you|your|it|that|up|off|an?|the|any|from me)\\b)';
+const EVENT_NAME = '(?:jaku|gunga|kamino|hosu|hassaikai|deika|tartarus|u\\.?s\\.?j|raid|war|training camp|prison|jail|ambush)(?![a-z])';
+/** Where it happened, without a name: only with "was not at" or "never went to" in front of it, and not for the day or together with the player. */
+const THE_SPOT = '(?:hospital|lab|laboratory|villa|compound|battle|battlefield|fight|mission)\\b';
+const NOT_THEN = '(?!\\s*~)(?!\\s+(?:with|for|when|while|to|today|tonight|yesterday|now|any ?more|any longer|at|on|this|last|yet|until|long|much|often)\\b)';
+const LITTLE_BEFORE = '(?:(?:even|really|actually|ever|yet|been|be|get|got|gets|[a-z]+ly)\\s+){0,3}';
+/**
+ * The senses in which a small word says what has become of somebody: "was rescued", "kept his leg", "never captured", "left the
+ * League". In any other it is everyday life: "saved my life", "kept my secret", "never smiles at me", "free on Sundays",
+ * "not my teacher". The first word of each is the small word, "between" is what stands between the name and it.
+ */
+const FATE = [
+    { word: /^(?:sav(?:ed|es)|rescued)/i, between: /\b(?:is|was|were|been|being|be|gets?|got)\s+(?:[a-z]+ly\s+)?$/i },
+    { rest: new RegExp('^(?:(?:sav(?:ed|es)|kept|keeps|still has)\\s+' + ITS + '(?:' + BODY + '|' + POWER + ')\\b' + NO_IDIOM + '|(?:kept|keeps|still has|lost|loses|lacks)\\s+(?:his|her|their|the)\\s+(?:old\\s+|hero\\s+|teaching\\s+|own\\s+)?(?:' + POST + '|agency)\\b)', 'i') },
+    { rest: new RegExp('^(?:lost|loses|lacks|without)\\s+(?:' + ITS + '(?:' + BODY + '|' + POWER + '|life)\\b|everything\\b)', 'i') },
+    { rest: new RegExp('^(?:never|not|no longer|already)\\s+' + LITTLE_BEFORE + '(?:' + DONE_TO
+        + '|(?:have|has|had|lose|loses|lost|regain\\w*|gives?|gave|given|got|gain\\w*|inherit\\w*|receiv\\w*)\\s+(?:up\\s+)?' + ITS + '(?:' + BODY + '|' + POWER + ')\\b' + NO_IDIOM
+        + '|(?:(?:in|with|at|part of|member of|join\\w*|left|leaves?|became|becomes?|went to|goes? to|attend\\w*|works? (?:for|at|with))\\s+)?(?:(?:an?|the|number|member|of)\\s+){0,3}(?:' + SIDE + '|' + ROLE + ')\\b' + NOT_TODAY + '(?!\\s+(?:to|for) me\\b)'
+        + '|(?:join\\w*|left|leaves?|went to|attend\\w*)\\s+(?:(?:the|an?|his|her)\\s+)?' + PLACE_OF_WORK + '\\b' + NOT_TODAY
+        + '|(?:fought|faced|confronted)\\b(?!\\s+(?:me|us|my|with|for|about|over|back|fair)\\b)'
+        + '|(?:(?!(?:about|of|over|since|mention\\w*|forg\\w*|likes?|think\\w*|thought)\\b)[a-z]+\\s+){0,5}?' + EVENT_NAME + ')', 'i') },
+    { rest: /^no longer\s+(?:teach\w*|fights?|works?|patrols?)\b(?!\s+(?:with|for|on|at)?\s*(?:me|us|my|our)\b)/i },
+    { rest: new RegExp('^(?:left|joined|joins)\\s+(?:(?:the|an?|his|her|their|old|pro|hero|public|safety|liberation|paranormal|shie|meta|[a-z.]+(?=\\s+agency\\b))\\s+){0,4}(?:' + SIDE + '|' + PLACE_OF_WORK + ')\\b' + NOT_TODAY + '|^join(?:ed|s)\\s+(?:my|our)\\s+side\\b', 'i') },
+    { rest: /^free(?=\s*(?:$|[,:)—-]|(?:again|now|and|but|at last|instead|because|thanks|in (?:this|my|our)|from (?:prison|jail|Tartarus|custody|the (?:League|Commission)))\b))/i, between: /\b(?:is|are|was|were|still|now|stays?|stayed|remains?|remained|walks?|went|got|gets|set|runs?)\s+(?:[a-z]+ly\s+)?$/i },
+    { rest: /^quirkless\b(?!\s+(?:kids?|people|children|students?|girls?|boys?|friends?|folk|ones)\b)/i },
+    { rest: /^percent\b(?!\s+(?:sure|certain|right|serious|correct|positive|honest|on)\b)/i },
+    // "was never hit by the bullet", "never got hit", "was not at the hospital", "never went to the lab", "was never there".
+    { rest: /^(?:never|not)\s+(?:(?:been|even|really|actually|ever)\s+)*(?:hit|touched|struck)\b(?!\s+(?:on|up|with|me|us|(?:by\s+)?(?:my|our))\b)/i, between: /\b(?:was|were|been|got)\s+(?:[a-z]+ly\s+)?$/i },
+    { rest: /^(?:never|not)\s+(?:(?:even|really|actually|ever)\s+)*(?:been|got|get|gets)\s+(?:hit|touched|struck)\b(?!\s+(?:on|up|with|(?:by\s+)?(?:my|our))\b)/i },
+    { rest: new RegExp('^(?:never|not)\\s+(?:(?:even|really|actually|ever)\\s+)*(?:at|in|inside|near)\\s+the\\s+' + THE_SPOT + NOT_THEN, 'i'), between: /\b(?:was|were|been)\s+$/i },
+    { rest: new RegExp('^(?:never|not)\\s+(?:(?:even|really|actually|ever)\\s+)*(?:went|gone|go|been|got|came|set foot)\\s+(?:to|in|into|inside|near)\\s+the\\s+' + THE_SPOT + NOT_THEN, 'i') },
+    { rest: /^(?:never|not)\s+(?:even\s+|really\s+|actually\s+)?there\b(?=\s*(?:$|[,:)—-]|(?:that (?:day|night)|at all|when it happened|during|because|and|but)\b))/i, between: /\b(?:was|were)\s+$/i },
+    // "Hawks's wings were never burned", "Izuku got his Quirk early".
+    { rest: /^(?:early|sav(?:ed|es)|rescued|lost|(?:never|not|no longer|already)\s+(?:been\s+|get\s+|got\s+)?(?:lost|burn\w*|crush\w*|amputat\w*|cut|torn|harm\w*|damag\w*|hit|stop\w*|heal\w*|destroy\w*|ruin\w*|gone|stolen|erased|taken|broken|replaced|missing|came|come|grew|grown?|regr\w+|return\w*|works?))\b/i, between: new RegExp('\\b(?:' + BODY + '|' + POWER + ')\\s+(?:[a-z]+\\s+){0,2}$', 'i') },
+];
+const isFate = (between, rest) => FATE.some(x => (x.word ?? x.rest).test(rest) && (!x.between || x.between.test(between)));
+/** What happened to the player, or was done to them, is not what became of the other: "carried me when I was hurt", "killed my brother", "is my master". */
+const RE_TO_THE_PLAYER = /\b(?:killed|hurt|wounded|injured|captured|arrested|jailed|expelled|betray(?:ed|s)|crippled|blinded)\s+(?=(?:me|my|us|our)\b)|\bmy\s+(?:[a-z]+\s+)?master\b/gi;
+const RE_OF_THE_PLAYER = /\b(?:when|after|before|because|while|since|as)\s+(?:I|my|we|our)\b.*$/, RE_OF_THE_PLAYER_FIRST = /^\s*(?:When|After|Before|Because|While|Since|As)\s+(?:I|my|we|our)\b[^,]*,/;
+/** What no everyday fact has in it. */
+const RE_OFF_COURSE = new RegExp('\\b(?:' + [SIDE, ROLE.replace('|teacher|student', ''), POST, PLACE_OF_WORK, EVENT_NAME, 'moved', 'lives?', 'living', 'girl', 'boy', 'woman', 'quirkless'].join('|') + ')\\b', 'i');
+/** What a person of the book is to the player. It leaves canon's course as it is; a love that canon does not have may not. */
+const RE_KIN_OR_FRIEND = /^\s*,?\s+(?:is|was|are|became|has been|have been)\s+(?:(?:also|still|now|like|an?)\s+){0,2}(?:my|our)\s+(?:[a-z-]+\s+){0,2}(?:father|mother|dad|mom|mum|parents?|brother|sister|siblings?|uncle|aunt|cousin|nephew|niece|son|daughter|grandfather|grandmother|guardian|godfather|godmother|mentor|teacher|neighbou?r|friend|room-?mate|classmate|idol|rival)\b/i;
 /** Words with which a player's fact takes someone off canon's course, as against "Toga is my girlfriend". */
-const RE_LOOSE = /\b(?:sav(?:ed|es)|rescued|lost|loses|lacks|without|kept|keeps|never|no longer|not|already|early|free|left|joined|joins|quirkless|percent)\b/gi;
+const RE_LOOSE = /\b(?:still has|sav(?:ed|es)|rescued|lost|loses|lacks|without|kept|keeps|never|no longer|not|already|early|free|left|joined|joins|quirkless|percent)\b/gi;
 /** Who knows, trusts or has met whom is no change of canon's course. */
 const RE_JUST_KNOWS = /\b(?:(?:do(?:es)?|did|has|have|had|is|are|was|were|will)\s*(?:not|n['’]t|never)|never|not|already|still)\s+(?:yet\s+|really\s+|quite\s+)?(?:know|knows|knew|known|told|tell|tells|met|meet|meets|seen|see|saw|like|likes|trust|trusts|believe|believes|suspect|suspects|reali[sz]e|notice|noticed|aware|agree|speak|speaks|spoke|talk|talks|care|mind|remember|dating|friends|in love|a morning)\b/i;
 /** Words with a capital in front of a name at the start of a fact. */
 const OPENS_A_FACT = new Set(['after', 'before', 'because', 'since', 'when', 'while', 'but', 'and', 'then', 'now', 'here', 'also', 'only', 'if', 'in', 'at', 'for', 'to', 'with', 'my', 'our', 'his', 'her', 'their', 'your', 'both', 'even', 'maybe', 'later', 'today', 'poor', 'young', 'little', 'old', 'hero', 'villain', 'pro', 'mr', 'mrs', 'ms', 'dr', 'detective', 'principal', 'professor', 'uncle', 'aunt', 'captain', 'i']);
+/**
+ * A note is small when nothing stands in it but words of everyday life and names: "engaged to Ren", "new haircut, wears glasses",
+ * "tired", "promoted". One word more ("moved to America with his husband", "stays home with his wife") and it may be more than that.
+ */
+const SMALL_WORDS = new Set(('engaged married dating relationship boyfriend girlfriend fiance fiancee fiancé fiancée husband wife spouse partner roommate roommates room-mate flatmate flatmates flat-mate housemate house-mate crush '
+    + 'hair haircut hairstyle beard glasses tattoo tattoos piercing piercings earring earrings scarf hat coat jacket outfit clothes ring necklace recovered recovering adopted adoptive foster guardian godfather godmother '
+    + 'father mother dad mom brother sister uncle aunt mentor mentors mentoring student students pupil apprentice friend friends friendship tired exhausted sleepy cold flu promoted proud happy sad angry jealous '
+    + 'worried nervous shy embarrassed grateful likes loves adores trusts respects misses').split(' '));
+const SMALL_FILLERS = new Set('to with and as a an the his her him their now new is was are of by has have got wears wearing took takes best close good short long longer cut dyed very bit little secretly openly officially recently happily newly black white red blue green blond blonde brown silver pink purple grey gray dark'.split(' '));
+const RE_SMALL_PHRASE = /\b(?:(?:deeply |madly )?in love|in a relationship|crush on|moods? swings?)\b/gi;
+const RE_NO_NAME = new RegExp('\\b(?:' + [SIDE, EVENT_NAME, POWER, PLACE_OF_WORK].join('|') + ')', 'i');
+/** A wound or an illness of the day, and that it is over: what "recovered" and "healed" behind it are about. */
+const RE_FRESH_WOUND = /\b(?:wound\w*|injur\w*|hurt|broke|broken|sick|ill|coma|poison\w*|stabbed|shot|burn(?:ed|t|s)|fever\w*|cold|flu|exhausted|unconscious|concuss\w*|hospital\w*|knocked out|sprain\w*|bruis\w*)\b/i;
+const RE_WELL_AGAIN = /\b(?:recovered|cured|as new|(?:fully |completely )?healed(?! (?:[A-Z]|me\b|him\b|them\b|a\b|an\b|the\b)))/;
+/** The same without an earlier wound in the notes: then it may well be the loss itself ("healed by Eri"). */
+const RE_HEALED = /\b(?:cured|(?:fully |completely )?healed(?! (?:[A-Z]|me\b|him\b|them\b|a\b|an\b|the\b))|good as new|(?:back to|in) full health|no longer (?:injured|hurt|wounded|bedridden|paraly[sz]ed|crippled|disabled))/;
+/** What a turning point took, and the words for it in a note. */
+const LOST_PARTS = [[/\blegs?\b|waist down/, 'legs?|feet|foot|limbs?'], [/\beyes?\b/, 'eyes?|eyesight|sight|vision'], [/\b(?:fore)?arms?\b/, '(?:fore)?arms?|hands?|limbs?'], [/\bwings?\b/i, 'wings?|feathers?|fierce wings|quirk'],
+    [/\bear\b/, 'ears?|hearing|(?:earphone )?jacks?'], [/\bheart\b/, 'heart'], [/\bchest\b/, 'chest'], [/\bfigure\b/, 'body|size|form|figure'], [/One For All|\bQuirk\b/, POWER]];
+/** Somebody in custody, and somebody dead: the notes of a story in which they live on and are about have no end. Only these agree with canon. */
+const RE_CUSTODY = /\b(?:arrested|captured|locked up|in custody|by the police|to the police)\b/, RE_FOUND_OUT = /\bfound out\b/;
+const RE_IN_CUSTODY = /\b(?:arrest\w*|captur\w*|caught|imprison\w*|jail\w*|prison\w*|tartarus|cells?|custody|behind bars|locked up|sentenc\w*|on trial|awaiting trial|interrogat\w*|inmate)\b/i;
+const RE_OUT_OF_IT = /\b(?:escap\w*|broke (?:him|her|them )?\s*out|broken out|fre(?:e|ed)|released|pardon\w*|parole\w*|never|not|avoid\w*|evad\w*|on the run|at large|out of)\b|n['’]t\b/i;
+const RE_LAID_TO_REST = /(?<!\b(?:attend\w*|at|to|after|from|plan\w*|spoke at|own|faked?|fake) (?:(?:the|a|an|his|her|their|\p{Lu}[\p{L}'’]*)\s+)?)\b(?:funeral|memorial|wake)\b|\b(?:buried|burial|cremat\w*|ashes|corpse|posthum\w*|mourned|remembered|avenged|passed away|laid to rest|(?:his|her|their) grave)\b|\b(?:the|his|her|their)?\s*body\s+(?:(?:was|is|has been|never|not|still|finally)\s+){0,3}(?:recovered|found|returned|identified|buried|laid|brought|sent|missing|taken|released|lies)\b|\b(?:\p{Lu}[\p{L}'’]*|everyone|everybody|class|friends|family|students|they|still)\s+(?:is |are |still )?(?:mourns?|mourning|grieves?|grieving)\b|\bdeath\b(?! threats?)/u;
+const OWN_WORDS = '(?:(?:of|his|her|their|own|real|original|good|healthy|working|natural|left|right|lower|upper|old|full|the)\\s+){0,4}';
+const AND_GONE = '(?!\\s+(?:(?:was|were|is|are|been|now|all|still|badly)\\s+){0,3}(?:lost|gone|missing|burn\\w*|crushed|bandaged|hurt|hurts?|injured|broken|shot|tired|sore|bad|stolen|damaged|ruined|useless|blind\\w*|destroyed|amputated|trembling|shaking)\\b)';
+/** The day of it, in a note: with the name of the place, or without one. */
+const THE_DAY = '(?:(?:the|whole|entire|all|of|that|final|first|hospital|villa|shie|jaku|gunga|kamino|hosu|deika|hassaikai|raid|battle|fight|attack|war|at|in|on)\\s+){0,5}?(jaku|gunga|kamino|hosu|hassaikai|deika|training camp|raid|war|battle|attack|mission|operation)\\b';
+const PLACES_OF_IT = /\b(?:jaku|gunga|kamino|hosu|hassaikai|deika|training camp)\b/i;
+const takes = new Map();
+/** The words with which a note takes back this turning point. `whole` holds whatever else it says, `unharmed` not beside the loss itself. */
+function takenBack(what) {
+    if (takes.has(what)) return takes.get(what);
+    const body = LOST_PARTS.filter(([re]) => re.test(what) && !(re.source === LOST_PARTS.at(-1)[0].source)).map(x => x[1]), power = LOST_PARTS.at(-1)[0].test(what);
+    const P = `(?:${[...body, ...(power ? [POWER] : [])].join('|') || `${BODY}|${POWER}`})`, B = `(?:${body.join('|') || (power ? '(?!)' : BODY)})`;
+    const NEVER = '(?:\\b(?:never|not|no|without)|n[’\']t)\\s+';
+    const whole = [
+        // "two healthy legs", "full set of wings", "both eyes", "back to full strength"
+        `(?<!\\b(?:lost|loses|losing|without|lacks|missing|broke|broken|burned|crushed|hurt|injured|new)\\s)\\b(?:two|both|all|four|whole|healthy|intact|complete)\\s+${OWN_WORDS}${B}\\b${NO_IDIOM}${AND_GONE}`,
+        `\\b(?:full(?:\\s+set\\s+of)?|regrown|regenerated|restored|undamaged)\\s+${OWN_WORDS}${P}\\b${NO_IDIOM}${AND_GONE}`,
+        // "his leg grew back", "wings are fully healed", but not "wings slowly growing back"
+        `\\b${P}\\s+(?:(?:has|have|had|is|are|was|were|been|fully|completely|finally|all|both|now|came|come|grew|grown|feels?)\\s+){0,4}(?:back\\b(?!\\s+(?:on|to|at|then|hurts?|in pain))|regrew|regrown|regenerated|restored|reattached|healed|healthy|fine|whole|intact|undamaged|unharmed|saved|spared|returned|works? again)`,
+        `\\b(?:regrew|regained|regenerated|restored|reattached|rewound|saved|kept|keeps|still (?:has|have)|recovered|healed)\\s+${ITS}${P}\\b${NO_IDIOM}${AND_GONE}`,
+        `\\b(?:got|gets|has|have|given|gave|was given)\\s+(?:(?:him|her|them)\\s+)?${ITS}${P}\\s+(?:back|again)\\b(?!\\s+on\\b)`,
+        `\\bback\\s+(?:in|at|to|with)\\s+${ITS}${P}\\b`,
+        ...(/paraly|bedridden/.test(what) ? ['\\bwalk(?:s|ing|ed)?\\b(?!\\s+out)|\\bon (?:his|her|their) (?:own )?(?:two )?feet\\b|\\bup and about\\b'] : []),
+        ...(/retired|career|hero work|time as a hero/.test(what) ? ['\\b(?:still|again|back(?:\\s+(?:as|to|in|on|at))?)\\s+(?:(?:the|a|an|an active|active|pro|working)\\s+){0,3}(?:symbol of peace|number one|no\\.? ?1|hero|ingenium|duty|hero work)\\b(?!\\s+(?:to|for|at heart|in)\\b)|\\bout of retirement\\b'] : []),
+    ];
+    const unharmed = [
+        'alive|surviv\\w*|unhurt|unharmed|uninjured|unscathed|unmaimed|intact|spared|regrown|regrew|restored|reattached|rewound|revived|resurrected|free(?!\\s+(?:on|for|this|tonight|today|time)\\b)|at large', '(?:dodged|avoided|evaded|escaped)\\s+the\\s+(?:[\\p{L}-]+\\s+)?(?:bullets?|blades?|blast|flames|fire|decay)', `still (?:has|have)\\s+${ITS}${POST}`,
+        `(?:almost|nearly)\\s+(?:lost|losing)\\s+${ITS}${P}`,
+        `${NEVER}${LITTLE_BEFORE}(?:die[ds]?|dead|killed|hurt|injur\\w*|wound\\w*|crippled|paraly[sz]ed|bedridden|captur\\w*|arrested|imprisoned|jailed|retire\\w*|lose|lost|hit|(?!recovered|healed|saved|rescued|freed|released|revived|resurrected)${DONE_TO})\\b(?!\\s+(?:his|her|their|the)?\\s*(?:temper|patience|cool|hope|faith|interest|sleep|touch|way|feelings|yet)\\b)`,
+        // "no injuries from Jaku", "without injury", "not a scratch", "no prosthetic"; not "no new injuries", "without his prosthetic"
+        `${NEVER}(?:(?:an?|any|serious(?:ly)?|bad(?:ly)?|visible|lasting|single|major|really|permanent(?:ly)?|been|was|ever|even|got|get|have|has|had|having|suffer(?:ed)?|sustain(?:ed)?|that)\\s+){0,5}(?:injur(?:y|ies|ed)|wounds?|wounded|harmed|scars?|scarred|maimed|disabled|amputat\\w*|damage[ds]?|scratch(?:es)?|burns?|burned)\\b(?!\\s+(?:yet|anyone|anybody|him|them|by (?:his|her|their|the) words)\\b)`,
+        `\\b(?:no|without\\s+(?:an?|any))\\s+prosthe\\w*(?![^,;.]{0,20}\\byet\\b)|(?:\\b(?:never|not)|n[’']t)\\s+(?:have|has|had|need|needs|needed)\\s+(?:an?\\s+|any\\s+)?prosthe\\w*(?![^,;.]{0,20}\\byet\\b)`,
+    ];
+    // "was not at Jaku", "did not take part in the raid", "skipped Jaku", "stayed home during the raid"; not "never got over Jaku"
+    const absent = [
+        `(?:\\b(?:never|not)|n[’']t)\\s+(?:(?:been|even|really|actually|ever|present|there|in|at|on|to|near|part|of|went|go|gone|sent|called|come|came|set|foot|took|take|fought|fight|joined|join|attended|attend|involved|deployed|for|inside)\\s+){0,6}?${THE_DAY}(?!\\s+(?:any ?more|any longer|yet)\\b)`,
+        `\\b(?:skip(?:ped|s)?|missed|sat\\s+out|avoided|dodged|evaded|escaped(?:\\s+from)?)\\s+${THE_DAY}`,
+        `\\b(?:stay(?:ed|s)?\\s+(?:home|behind|away|out|back|with|at|in)|kept\\s+(?:away|out|home)|absent|away|at\\s+home|abroad|elsewhere|safe|hid|left)(?:\\s+[\\p{L}'’.-]+){0,6}?\\s+(?:during|from|before|through|throughout|when)\\s+${THE_DAY}`,
+    ];
+    const made = {
+        whole: new RegExp(whole.map(x => `(?:${x})`).join('|'), 'iu'), unharmed: new RegExp(`(?<![\\p{L}])(?:${unharmed.join('|')})(?![\\p{L}])`, 'iu'), absent: absent.map(x => new RegExp(x, 'iu')),
+        // "was not at the hospital", "never went to the lab", "was never there"
+        spot: new RegExp(`(?:\\b(?:was|were)\\s+(?:never|not)|n[’']t|\\bnever)\\s+(?:(?:even|really|been|went|go|set foot)\\s+){0,2}(?:(?:at|in|to|inside|near)\\s+the\\s+${THE_SPOT}${NOT_THEN}|there(?=\\s*(?:$|[,;)—-]|(?:that (?:day|night)|at all|when it happened)\\b)))`, 'iu'),
+        // It did come: "lost his right leg at Jaku", "leg gone", "new prosthetic".
+        lost: new RegExp(`(?<!\\b(?:never|not|almost|nearly|without|of)\\s)(?<!n[’']t\\s)\\b(?:lost|loses|losing|lacks|without|missing|minus)\\s+${ITS}${P}\\b|\\b${P}\\s+(?:(?:is|are|was|were|still|now|all|mostly)\\s+){0,3}(?:lost|gone|missing|amputated|crushed|burned|severed|destroyed|stolen)\\b|(?<!\\b(?:no|without an?|without any|need an?|needs an?|needed an?|have an?|need|have|any)\\s)\\bprosthe\\w*`, 'iu'),
+    };
+    takes.set(what, made);
+    return made;
+}
+/** A note made after a turning point that says it did not come, or has been undone: it names what was lost, or the day, and does not fit the loss. */
+function deniesLoss(what, note, aboutAWound) {
+    // "wants his Quirk back", "hopes his wings are restored": they are not.
+    const text = plainLetters(note).slice(0, 600).split(/;|\.\s+(?=\p{Lu})/u).filter(s => !/\b(?:wants?|wish(?:es)?|hop(?:es|ing)|misses|longs|dreams?|begs?|tr(?:ies|ying)|promised|might|will|someday|one day)\b/i.test(s)).join(';'), t = takenBack(what);
+    if (t.whole.test(text)) return true;
+    if (t.lost.test(text)) return false;
+    if (t.unharmed.test(text) || t.spot.test(text) || (!aboutAWound && RE_HEALED.test(text))) return true;
+    // Jaku and Gunga are one day; "was not at Kamino" says nothing of what came at Jaku.
+    const day = s => s.toLowerCase().replace('gunga', 'jaku');
+    return t.absent.some(re => { const at = PLACES_OF_IT.exec(re.exec(text)?.[0] ?? '')?.[0], there = PLACES_OF_IT.exec(what)?.[0]; return re.test(text) && (!at || !there || day(at) === day(there)); });
+}
 const RE_FACT_CHANGES = /\b(?:alive|dead|dies|died|killed|surviv\w*|sav(?:ed|es)|rescued|wound\w*|injur\w*|hurt|decayed|crippled|paraly[sz]ed|bedridden|coma|blind|lost|loses|lacks|without|still has|kept|keeps|never|no longer|not|already|early|awaken\w*|captur\w*|arrested|jailed|prison\w*|custody|free|escaped|retired|expelled|left|joined|joins|betray\w*|defected|switched|quirkless|master\w*|unlock\w*|percent)\b/i;
 
 /**
  * One line per person: a later note replaces an earlier one, whichever of their names it was made under, and "back to
  * normal" takes it away. That something of canon's did not happen (`turn`) stands beside what was noted before: Gran
- * Torino, maimed at Kamino, is still maimed when Jaku did nothing to him.
+ * Torino, maimed at Kamino, is still maimed when Jaku did nothing to him. `died` is the period in which they were noted as dead, while
+ * the notes after it are about the body or the mourning.
  * @param {ReturnType<typeof buildCharacterIndex>} index
  * @param {{name: string, text: string, era: string|null, at?: number, turn?: number}[]} notes Oldest first
  */
@@ -1535,17 +1709,20 @@ export function mergeChanges(index, notes) {
         const names = [note.name, ...note.name.split(/\s*\/\s*/)].map(norm).filter(Boolean);
         const keys = new Set(names);
         for (const n of names) for (const e of index?.byName.get(n) ?? []) for (const x of e.names) keys.add(norm(x));
-        let turn = note.turn;
+        let turn = note.turn, died;
         if (turn === undefined) {
             for (let i = out.length - 1; i >= 0; i--) {
                 const c = out[i];
                 if (!names.some(n => c.keys.includes(n)) && !c.names.some(n => keys.has(n))) continue;
                 // Someone held before a turning point stays there when more is noted about them.
                 turn ??= c.turn;
+                died ??= c.died;
                 out.splice(i, 1);
             }
         }
-        if (note.text) out.push({ turn, ...(note.fits ? { fits: true } : {}), name: note.name, text: note.text, era: note.era, at: note.at ?? -1, given: note.given ?? [], names, keys: [...keys] });
+        const dead = deathNoted(note.text, [...keys]);
+        died = dead ? died ?? { era: note.era } : dead === null ? died : undefined;
+        if (note.text) out.push({ turn, ...(died ? { died } : {}), ...(note.fits ? { fits: true } : {}), name: note.name, text: note.text, era: note.era, at: note.at ?? -1, given: note.given ?? [], names, keys: [...keys] });
     }
     return out;
 }
@@ -1636,6 +1813,64 @@ export function castAsKnown(index, state) {
     };
 }
 
+/** What stands beside a first name without being a family name: in front of it ("Masked Izuku"), or on either side ("Mirio Senpai", "Izuku Clone"). */
+const RE_DESCRIBED = /^(?:young|little|old|older|younger|elder|adult|teen|teenage|child|baby|chibi|tiny|small|big|injured|wounded|hurt|bleeding|bandaged|unconscious|sleeping|dying|dead|drunk|sick|feverish|tired|exhausted|angry|crying|masked|disguised|hooded|captive|captured|possessed|controlled|brainwashed|corrupted|transformed|evil|dark|real|fake|other|poor|dear)$/;
+const RE_NO_SURNAME = /^(?:senpai|sempai|sensei|san|kun|chan|sama|dono|tan|villain|vigilante|hero|pro|future|past|alternate|quirkless|clone|copy|double|ghost|spirit|vestige|illusion|puppet)$/;
+/** Family names too common to make somebody a relative of canon's. */
+const RE_COMMON_SURNAME = /^(?:sat(?:ou?)|suzuki|mori|tanaka|got(?:ou?)|kud(?:ou?)|sait(?:ou?)|takagi|sasaki|kan|ito|kimura)$/;
+/** The entries of whoever has this family name: "midoriya" of Izuku and Inko. All of them are read once for a book, whichever view of it asks. */
+const families = new WeakMap();
+function familyOf(index, w) {
+    if (!families.has(index.entries)) {
+        const all = new Map();
+        for (const e of index.entries) for (const n of e.names) { const x = norm(n).split(' '); if (x.length === 2) for (const part of x) (all.get(part) ?? all.set(part, new Set()).get(part)).add(e); }
+        families.set(index.entries, new Map([...all].map(([part, list]) => [part, [...list]])));
+    }
+    return families.get(index.entries).get(w) ?? [];
+}
+const RE_RELATIVE = /\b(?:sisters?|brothers?|twins?|siblings?|cousins?|nieces?|nephews?|daughters?|sons?|stepsister|stepbrother)\b/i;
+/**
+ * Whether the player has told of somebody of their own by this first name: "his best friend Kai Mori", "a little sister called
+ * Mina". Not "sister of Mina", "son of Izuku and Ochaco", nor "his brother Shoto" of a Todoroki: that is the one of canon.
+ */
+function isToldOf(index, state, first) {
+    const text = plainLetters([state.persona?.name, state.persona?.text, state.setup].filter(Boolean).join(' \n ')), all = norm(text), n = escapeRegex(first);
+    if (!new RegExp(`(?<![\\p{L}])${n}(?![\\p{L}])`, 'u').test(all)) return false;
+    const theirs = (index.byName.get(first) ?? []).flatMap(e => e.names.map(norm)), lasts = theirs.filter(x => x.split(' ').length === 2 && x.includes(first)).flatMap(x => x.split(' ')).filter(x => x !== first);
+    const isCanon = other => index.byName.has(`${first} ${other}`) || index.byName.has(`${other} ${first}`) || lasts.some(x => x.length >= 4 && other.startsWith(x.slice(0, 4)));
+    // "Mina Sato": both with a capital, which the flag for small letters does not ask for.
+    for (const m of text.matchAll(new RegExp(`(?<![\\p{L}])(${n})[ \\t]+([\\p{L}][\\p{L}'’-]+)`, 'giu'))) {
+        const other = norm(m[2].replace(/['’]s$/, ''));
+        if (/^\p{Lu}/u.test(m[1]) && /^\p{Lu}/u.test(m[2]) && !isCanon(other) && !isDescription(other, false) && !/^(?:and|is|was|has|who|the|but|or)$/.test(other)) return true;
+    }
+    if ([...new Set(theirs.concat(lasts))].some(x => x !== first && x.length >= 4 && new RegExp(`(?<![\\p{L}])${escapeRegex(x)}(?![\\p{L}])`, 'u').test(all))) return false;
+    const name = new RegExp(`(?<![\\p{L}])${n}(?![\\p{L}])`, 'iu'), of = new RegExp(`${RE_RELATIVE.source}\\s+(?:of|to)\\s+[^.;!?\\n]{0,40}?${n}(?![\\p{L}])`, 'iu');
+    return text.split(/[.;!?\n]+/).some(s => name.test(s) && (EVERYDAY_NAMES.has(first) || (RE_RELATIVE.test(s) && !of.test(s))));
+}
+/** Whether the word beside a first name only describes them: "Masked Izuku", "Mirio Senpai". */
+const isDescription = (other, inFront) => (inFront && RE_DESCRIBED.test(other)) || RE_NO_SURNAME.test(other);
+/**
+ * Whether a first name with a family name that is not theirs is somebody of canon after all: the family name is that of somebody of
+ * canon who is about ("Ochaco Midoriya" beside Izuku, "Eri Aizawa"). Not what the player has told of as somebody new, nor a
+ * namesake in the player's own family: "Mina Bakugo" in the scenes of a Ren Bakugo is his sister.
+ */
+function isStillThem(index, state, first, other, near) {
+    if (EVERYDAY_NAMES.has(first)) return false;
+    const family = familyOf(index, other);
+    if (!family.length || RE_COMMON_SURNAME.test(other)) return false;
+    const told = norm(plainLetters([state.persona?.name, state.persona?.text, state.setup, ...(state.changes?.players ?? []).map(a => a.name)].filter(Boolean).join(' \n ')));
+    if (told.includes(`${first} ${other}`) || told.includes(`${other} ${first}`) || isToldOf(index, state, first)) return false;
+    const me = norm(state.persona?.name ?? '');
+    if (me.split(' ').length > 1 && me.split(' ').includes(other) && !index.byName.has(me)) return false;
+    // Somebody without a family name in the book gets one by being adopted.
+    if (index.byName.get(first).every(e => e.names.every(n => norm(n).split(' ').length !== 2))) return true;
+    return family.some(e => near.has(e));
+}
+
+/** Whether a text gives somebody this Quirk. A name of one word ("Tape", "Steel") counts only with "Quirk" or a bracket at it. */
+const hasQuirk = (text, quirk) => !!quirk && (/[ -]/.test(quirk) ? text.toLowerCase().includes(quirk.toLowerCase())
+    : new RegExp(`\\bQuirk(?:\\s+(?:is|called|named)|:|,)?\\s+["“]?${escapeRegex(quirk)}\\b|\\b${escapeRegex(quirk)}["”]?\\s+Quirk\\b|\\(${escapeRegex(quirk)}\\b`).test(text));
+
 /** For how many replies the first name of somebody the story has made up goes on being theirs. */
 const NAMESAKE_REPLIES = 60, NAMESAKE_NOW = 3;
 /**
@@ -1652,20 +1887,36 @@ export function namesakes(index, state) {
     const note = (names, ago) => { for (const n of names ?? []) if (!seen.has(n)) seen.set(n, ago); };
     note(state.cast, 0);
     for (let i = replies.length - 1, ago = 0; i >= 0 && ago < NAMESAKE_REPLIES; i--, ago++) note(replies[i].names, ago);
-    const made = new Map(), theirs = new Map();
+    const made = new Map(), theirs = new Map(), near = new Set(), lately = new Map(), described = [];
+    const isThem = (entries, ago) => { for (const e of entries) for (const n of e.names) if (!/\s/.test(n)) theirs.set(norm(n), Math.min(ago, theirs.get(norm(n)) ?? Infinity)); };
+    const entriesIn = label => [label, ...namesWithin(index, label)].flatMap(n => index.byName.get(norm(plainLetters(n).replace(/\([^)]*\)/g, ' '))) ?? []);
+    for (const [label, ago] of seen) if (ago < NAMESAKE_NOW) for (const e of entriesIn(label)) near.add(e);
     for (const [label, ago] of seen) {
         const key = norm(plainLetters(label).replace(/\([^)]*\)/g, ' ').replace(RE_HONORIFIC, '').replace(/["“”*]/g, ' ')), words = key.split(' ').filter(Boolean);
         if (index.byName.has(key) || (words.length === 2 && index.byName.has(`${words[1]} ${words[0]}`))) {
             // Someone of canon, by their full name or one that is not such a first name.
-            if (words.length > 1 || !EVERYDAY_NAMES.has(key)) for (const e of index.byName.get(key) ?? index.byName.get([...words].reverse().join(' ')) ?? []) for (const n of e.names) if (!/\s/.test(n)) theirs.set(norm(n), Math.min(ago, theirs.get(norm(n)) ?? Infinity));
+            if (words.length > 1 || !EVERYDAY_NAMES.has(key)) isThem(index.byName.get(key) ?? index.byName.get([...words].reverse().join(' ')) ?? [], ago);
         } else if (words.length === 2 && /^\p{L}/u.test(words[0])) {
+            // "Injured Izuku", "Young Toshinori", "Mirio Senpai": whose name it is, the names with nothing around them say (see below).
+            const inside = namesWithin(index, label), only = inside.length === 1 ? norm(inside[0]) : '';
+            if (inside.length) { described.push({ w: words.includes(only) ? only : '', ago, entries: inside.flatMap(n => index.byName.get(norm(n)) ?? []) }); continue; }
             for (const [w, other] of [words, [...words].reverse()]) {
                 if (!index.byName.has(w) || NOT_A_MENTION.has(w) || !isGivenName(index, w)) continue;
+                if (isDescription(other, other === words[0])) { described.push({ w, ago, entries: index.byName.get(w) }); continue; }
+                if (isStillThem(index, state, w, other, near)) { isThem(index.byName.get(w), ago); continue; }
                 // "Mei Hatsumei": hers, with a slip in it.
                 if (index.byName.get(w).some(e => e.names.some(n => norm(n).split(' ').some(x => x !== w && x.length >= 4 && other.startsWith(x.slice(0, 4)))))) continue;
+                lately.set(w, Math.min(ago, lately.get(w) ?? Infinity));
                 if (ago < (EVERYDAY_NAMES.has(w) ? NAMESAKE_REPLIES : NAMESAKE_NOW)) made.set(w, Math.min(ago, made.get(w) ?? Infinity));
             }
         }
+    }
+    // "Injured Kai" after "Kai Mori", or with a Kai Mori in the persona, is he. Otherwise it is the one of canon.
+    const firm = new Map(theirs);
+    for (const { w, ago, entries } of described) {
+        const own = w && isGivenName(index, w) && ((lately.get(w) ?? Infinity) < (firm.get(w) ?? Infinity) || (!lately.has(w) && !firm.has(w) && isToldOf(index, state, w)));
+        if (!own) isThem(entries, ago);
+        else if (ago < (EVERYDAY_NAMES.has(w) ? NAMESAKE_REPLIES : NAMESAKE_NOW)) made.set(w, Math.min(ago, made.get(w) ?? Infinity));
     }
     return [...made].filter(([w, ago]) => !((theirs.get(w) ?? Infinity) <= ago)).map(([w]) => w);
 }
@@ -1781,7 +2032,7 @@ export function whoIsPlayed(index, answers, persona, setup = '') {
     // "Player: Kai (fire from the hands)" is no more than the name the player gave: whose it is, the persona has to say.
     const bare = mine && known(mine.name) && EVERYDAY_NAMES.has(personaName(mine.name)) && !RE_AS_CANON.test(mine.text) ? personaName(mine.name) : null;
     // "Player: Kai Mori (first-year, Quirk Ember Palm)" says as much as "own character": nobody the book knows.
-    const isNew = !!mine && !inAnswer(mine).found && (!nameOnly || (EVERYDAY_NAMES.has(nameOnly) && personaName(mine.name).split(' ').length > 1));
+    const isNew = !!mine && !inAnswer(mine).found && (!nameOnly || (EVERYDAY_NAMES.has(nameOnly) && personaName(mine.name).split(' ').length > 1) || isSomebodyNew(personaName(mine.name).split(' ')));
     const isOwn = !!mine && (RE_OWN_CHARACTER.test(mine.name) || RE_OWN_CHARACTER.test(mine.text) || isNew);
     const shared = mine && !isOwn && !bare ? [] : sharedNames(index, persona, setup, isOwn, bare ? mine.text : '');
     const byPersona = shared.includes(nameOnly) ? null : nameOnly;
@@ -1807,6 +2058,35 @@ export function whoIsPlayed(index, answers, persona, setup = '') {
     const namesake = shared.length ? (index.byName.get(shared[0]) ?? []).flatMap(e => e.names).find(n => norm(n).startsWith(`${shared[0]} `) && !/[/()]/.test(n)) ?? null : null;
     return { kind: 'open', text: '', hold: false, ...nobody, shared, namesake };
 
+    /**
+     * A persona called just "Mina" whose text and the bot's answer both say "Mina Sato": nobody of the book. Not "Izuku Yagi, All
+     * Might's son" or a Mina who is Pinky: what ties them to canon makes them the player's version of canon's person.
+     */
+    function isSomebodyNew(words) {
+        if (words.length !== 2 || !words.includes(nameOnly) || !isGivenName(index, nameOnly)) return false;
+        const other = words[0] === nameOnly ? words[1] : words[0], names = [`${nameOnly} ${other}`, `${other} ${nameOnly}`];
+        if (names.some(n => index.byName.has(n)) || RE_NO_SURNAME.test(other) || RE_DESCRIBED.test(other)) return false;
+        const text = plainLetters([persona?.text, setup, mine.name, mine.text].filter(Boolean).join(' \n ')), all = norm(text);
+        const says = (n, t = all) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(n)}s?(?![\\p{L}\\p{N}])`, 'u').test(t);
+        const own = norm(plainLetters([persona?.text, setup].filter(Boolean).join(' \n ')));
+        if (!names.some(n => says(n, own))) return false;
+        const theirs = index.byName.get(nameOnly) ?? [], lasts = theirs.flatMap(e => e.names.map(norm)).filter(n => n.split(' ').length === 2 && n.includes(nameOnly)).flatMap(n => n.split(' '));
+        const isTheirs = new Set(theirs), anyOf = list => [...new Set(list)].sort((a, b) => b.length - a.length).map(escapeRegex).join('|') || '(?!)';
+        // Canon's Quirk of that person ("Explosion Quirk", "Half-Cold Half-Hot"), One For All, or Izuku without one.
+        if (theirs.some(e => hasQuirk(text, index.records?.quirks?.get(e.uid))) || (nameOnly === 'izuku' && /\bquirkless\b|\bfreckle/.test(all))) return false;
+        if (/\bone for all\b|\bofa\b|\binstead of\b|\bversion of\b|\balternate (?:universe|version)\b/.test(all) || /\bAU\b/.test(text)) return false;
+        // The family name of somebody else of canon: "Ochaco Midoriya", "Izuku Yagi". Not one that many people have.
+        if (!RE_COMMON_SURNAME.test(other) && !/^(?:yamada|yoshida)$/.test(other) && familyOf(index, other).length) return false;
+        // Somebody of that person's own family is theirs: "mother Inko".
+        const family = lasts.filter(n => n !== nameOnly && !RE_COMMON_SURNAME.test(n)).flatMap(n => familyOf(index, n)).filter(e => !isTheirs.has(e)).flatMap(e => e.names.map(norm)).filter(n => n.length >= 3 && !lasts.includes(n));
+        if (new RegExp(`\\b(?:mother|father|mom|mum|dad|parents?|sister|brother|siblings?|(?:son|daughter|child|kid) of)[\\s:,]+(?:(?:is|are|was|named|called|the)\\s+)*(?:${anyOf(family)})(?![\\p{L}\\p{N}])`, 'u').test(all)) return false;
+        // Another of that person's names, unless it is that of somebody beside them: "rival of Dabi" is not Dabi, "known as Dabi" is.
+        const names2 = [...theirs, ...familyOf(index, other)].flatMap(e => e.names.map(norm)).concat(lasts).filter(n => n.length >= 4 && n !== nameOnly && n !== other && !names.includes(n)), name = `(?:${anyOf(names2)})(?![\\p{L}\\p{N}])`;
+        const beside = new RegExp(`\\b(?:(?:rivals?|sidekicks?|friends?|fans?|students?|pupils?|apprentices?|interns?|classmates?|room-?mates?|partners?|colleagues?|admirers?|enem(?:y|ies)|nemesis|neighbou?rs?)\\s+(?:of|with|to|for|and)|hates|hunts|hunting|admires|idoli[sz]es|looks up to|works (?:for|with|under)|trains (?:under|with)|(?:taught|trained|rescued|saved|mentored) by)\\s+(?:the\\s+)?(?:(?:pro|hero|villain|number|one|rabbit|famous)\\s+){0,3}${name}`, 'u');
+        const same = new RegExp(`\\b(?:aka|alias|known as|called|codename|(?:hero|villain) name|secretly|really|actually|becomes?|became|is|was)[\\s:,]+(?:the\\s+)?${name}`, 'u');
+        if (names2.some(n => says(n)) && (!beside.test(all) || same.test(all))) return false;
+        return !findMentions(index, text, true).some(n => norm(n) !== nameOnly && new RegExp(`(?<![a-z])${escapeRegex(norm(n))}s?\\s+(?:[a-z-]+\\s+){0,2}(?:son|daughter|child|kid|clone|heir)\\b|\\b(?:son|daughter|child|kid|clone|heir|raised|adopted)\\s+(?:of|to|by)\\s+(?:[a-z-]+\\s+){0,2}${escapeRegex(norm(n))}`).test(all));
+    }
     /** An answer with the name as much of it as the book knows: "Izuku Midoriya at 95 percent of One For All". `found` is whom it names. */
     function inAnswer(mine) {
         const words = mine.name.split(/\s+/);
@@ -1898,7 +2178,7 @@ const sayOnce = list => list.filter((a, i) => !(i && a.yes === list[i - 1].yes &
  * @returns {Map<string, string>} The ids that are on, each with where that comes from
  */
 export function whatIfsNow(index, state, prefs = {}) {
-    const said = { on: prefs.branches, off: prefs.off, declared: state.changes?.declared, declaredAt: state.changes?.declaredAt, facts: state.facts, persona: state.persona?.text, setup: state.setup, startsAt: timeOf((state.changes?.replies ?? []).find(r => r.era)?.era) };
+    const said = { on: prefs.branches, off: prefs.off, declared: state.changes?.declared, declaredAt: state.changes?.declaredAt, facts: state.facts, persona: state.persona?.text, setup: state.setup, startsAt: timeOf((state.changes?.replies ?? []).find(r => r.era)?.era), now: timeOf(state.era) };
     if (!index?.byName) return activeWhatIfs(said);
     const bare = name => String(name).replace(/\s*\([^)]*\)/g, '').trim();
     const entriesOf = name => new Set([name, bare(name), ...bare(name).split(/\s*\/\s*/)].flatMap(n => index.byName.get(norm(n)) ?? []));
@@ -1956,6 +2236,18 @@ const RE_SEVERAL = (() => {
 const calledLike = L => (L?.length ? new RegExp(`(?<![a-z])(?:${L.map(escapeRegex).join('|')})(?:[\\s,-]+(?!${LITTLE_WORDS})[a-z'-]+){0,2}[\\s-]+$`, 'i') : null);
 /** Place words: any of them at the beginning of a word, short ones ("bar", "sea") only as the whole word; "Jaku + corridor" wants both. */
 const placeLike = L => { const all = (L ?? []).map(x => x.split(' + ').map(p => (/^[A-Za-z]{1,4}$/.test(p) ? new RegExp(`(?<![A-Za-z])${p}s?(?![A-Za-z])`, 'i') : anyOf([p])))); return all.length ? { test: place => all.some(parts => parts.every(p => p.test(place))) } : null; };
+
+/** "Noumu" is how many write "Nomu". Only used to find people, like withKinds; a player's own character of that name keeps it. */
+const RE_NOUMU = /(?<![A-Za-z])(no)u(mus?)(?![A-Za-z])/gi;
+function withNomu(state) {
+    const fix = t => (typeof t === 'string' ? t.replace(RE_NOUMU, '$1$2') : t), list = L => (Array.isArray(L) ? L.map(fix) : L);
+    const texts = ['userText', 'botText', 'prevBotText', 'recentText', 'beat'];
+    if (fix(state.persona?.name) !== state.persona?.name || ![...texts.map(k => state[k]), ...(state.cast ?? []), ...(state.trackerPresent ?? [])].some(t => fix(t) !== t)) return state;
+    return {
+        ...state, askedText: state.askedText ?? state.userText, ...Object.fromEntries(texts.map(k => [k, fix(state[k])])), cast: list(state.cast), trackerPresent: list(state.trackerPresent),
+        castFull: Array.isArray(state.castFull) ? state.castFull.map(x => ({ ...x, name: fix(x.name), full: fix(x.full) })) : state.castFull,
+    };
+}
 
 /**
  * The turn with the creatures called by their own names. The bot writes "Nomu" for every one of them, and the book has a page for
@@ -2125,7 +2417,7 @@ export function selectCharacters(index, state, settings = {}) {
     result.playerText = formatPlayer(played);
     // Without a known era the book keeps its own keys, so setup pages and start commands behave as before.
     if (eraIdx === undefined) return result;
-    state = castAsKnown(index, withLocalNames(index, withKinds(index, state, eraIdx), eraIdx));
+    state = castAsKnown(index, withLocalNames(index, withKinds(index, withNomu(state), eraIdx), eraIdx));
     const longAgo = isPastPeriod(state.era);
     // What-ifs that hold in this story and that the book has pages for (see whatif.js).
     const whatIfs = state.whatIfs instanceof Map ? state.whatIfs : new Map();
@@ -2200,7 +2492,7 @@ export function selectCharacters(index, state, settings = {}) {
     const about = new Set([...(state.cast ?? []), ...(state.assignments ?? []).flatMap(a => a.names)].map(norm));
     if (state.era === NINES_FILM || NINES_PEOPLE.test(`${state.userText ?? ''}\n${state.botText ?? ''}`)) about.add('nine');
     for (const name of state.cast ?? []) addPerson(name, 'in the Cast line');
-    if (cfg.namedCountsAsPresent) for (const name of findMentions(index, state.userText ?? '', about, lastAsked(state.botText))) addPerson(name, 'named in your message');
+    if (cfg.namedCountsAsPresent) for (const name of findMentions(index, state.userText ?? '', about, lastAsked(state.botText), true)) addPerson(name, 'named in your message');
     // The bot keeps state codes for people it is tracking. A tracked person who also appears in its latest
     // reply is in the scene even when the Cast line (kept short by the card) leaves them out.
     const inLatestReply = new Set(findMentions(index, state.botText ?? '', about).map(norm));
@@ -2259,17 +2551,28 @@ export function selectCharacters(index, state, settings = {}) {
         return person.aliases.has(w) || person.aliases.has(`${w} ${a}`) || (!index.byName.has(`${w} ${a}`) && !speaker.includes(w) && (OPENS_A_FACT.has(w) || (before.index === 0 && NOT_A_MENTION.has(w))));
     }).map(m => ({ at: m.index, end: m.index + m[0].length })));
     const factParts = line => plainLetters(line).replace(/[’']s\b/g, '').split(/(?<!\b(?:Mr|Mrs|Ms|Dr|Mt|St|Prof))[.;!?]+(?:\s+|$)|,\s+(?:and|but|while|so)\s+/).filter(x => x && !RE_JUST_KNOWS.test(x));
-    /** A fact is about them: more than who knows, trusts or has met whom. */
-    const factsAbout = person => (state.facts ?? []).some(line => factParts(line).some(part => namedAt(person, part).length));
+    /** A fact is about them: more than who knows, trusts or has met whom, and more than everyday life. */
+    const factsAbout = person => (state.facts ?? []).some(line => factParts(line).some(part => namedAt(person, part).length && !isEveryday(person, part)));
     /** A part of a fact says that something about this person is not as canon has it. */
-    const factTurns = (person, line) => factParts(line).some(part => {
+    const factTurns = (person, line) => factParts(line).some(part => partTurns(person, part));
+    const partTurns = (person, whole) => {
+        const first = RE_OF_THE_PLAYER_FIRST.exec(whole)?.[0];
+        if (first && !namedAt(person, first).length) whole = whole.slice(first.length);
+        const aside = RE_OF_THE_PLAYER.exec(whole), part = (aside && namedAt(person, whole.slice(0, aside.index)).length ? `${whole.slice(0, aside.index)}${/^because/.test(aside[0]) ? '' : '~'}` : whole).replace(RE_TO_THE_PLAYER, ' ');
         if (!RE_FACT_CHANGES.test(part)) return false;
         const hits = namedAt(person, part);
         if (!hits.length) return false;
         if (RE_FACT_CHANGES.test(part.replace(RE_LOOSE, ' '))) return true;
-        // A small word ("not", "left", "early") counts for the one it is said of: their name in front of it, and nobody else between.
-        return [...part.matchAll(RE_LOOSE)].some(m => hits.some(h => { const between = part.slice(h.end, m.index); return h.end <= m.index && !/\b(?:I|my|me|and|who|that)\b|\p{Lu}/u.test(between) && between.trim().split(/\s+/).length <= 4; }));
-    });
+        // A small word ("not", "left", "early") counts for the one it is said of, their name in front of it and nobody else between,
+        // and only where it says what has become of them (see FATE).
+        return [...part.matchAll(RE_LOOSE)].some(m => hits.some(h => { const between = part.slice(h.end, m.index); return h.end <= m.index && !/\b(?:I|my|me|and|who|that)\b|\p{Lu}/u.test(between) && between.trim().split(/\s+/).length <= 4 && isFate(between, part.slice(m.index)); }));
+    };
+    /** Everyday life with the player: "saved my life", "never smiles at me", "is my adoptive father". Canon goes on as it was. */
+    const isEveryday = (person, part) => {
+        const hits = namedAt(person, part), behind = part.slice(Math.min(...hits.map(h => h.end)));
+        if (partTurns(person, part) || RE_OFF_COURSE.test(behind)) return false;
+        return RE_KIN_OR_FRIEND.test(behind) || [...behind.matchAll(RE_LOOSE)].some(m => { const between = behind.slice(0, m.index); return !/\b(?:and|who|that)\b|\p{Lu}/u.test(between) && between.trim().split(/\s+/).length <= 4; });
+    };
     // ---- what this story has changed ------------------------------------------------------------------------------
     // A flashback shows people as they were: a note made in a later period says nothing about an earlier one.
     const placeInTime = timeOf;
@@ -2316,14 +2619,53 @@ export function selectCharacters(index, state, settings = {}) {
         const all = changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n)))).filter(c => !(ids.size && coveredBy(ids, c.text, c.fits)));
         return all.length ? { at: Math.max(...all.map(c => c.at ?? -1)), given: all.flatMap(c => c.given), turn: all.find(c => c.turn !== undefined)?.turn } : undefined;
     };
+    /** What the bot has noted about this person since they were last back to normal, oldest first. */
+    const notesOn = (person, ids) => {
+        const all = (state.changes?.notes ?? []).filter(n => begunBy(n.era) && nameHits(person.aliases, n.name) && !(state.changes?.struck ?? []).includes(`${n.name}|${n.text}`));
+        return all.slice(all.findLastIndex(n => !n.text) + 1).filter(n => !(ids.size && coveredBy(ids, n.text, n.fits)));
+    };
+    /** Words that are somebody's name in a note: the player's, and those of the Cast. */
+    const nameWords = new Set([state.persona?.name, ...(state.cast ?? []), ...(state.changes?.replies ?? []).slice(-NAMESAKE_REPLIES).flatMap(x => x.names ?? [])].flatMap(n => norm(n ?? '').split(' ')).filter(Boolean));
+    /** "engaged to Ren", "new haircut": nothing but words of everyday life and names (see SMALL_WORDS). They are where canon has them. */
+    const isSmallNote = text => {
+        if (RE_NO_NAME.test(text)) return false;
+        let small = false;
+        const rest = text.replace(RE_SMALL_PHRASE, () => { small = true; return ' '; });
+        for (const m of rest.matchAll(/\p{L}[\p{L}'’-]*/gu)) {
+            const w = m[0].toLowerCase();
+            if (SMALL_WORDS.has(w)) { small = true; continue; }
+            if (SMALL_FILLERS.has(w)) continue;
+            // A capital is a name, except where a sentence begins: "Ren's roommate", but not "Abroad with his wife".
+            if (!/^\p{Lu}/u.test(m[0]) || !(/['’]s$/.test(m[0]) || nameWords.has(norm(m[0])) || /[\p{L}'’]\s+$/u.test(rest.slice(0, m.index)))) return false;
+        }
+        return small;
+    };
+    /** The notes that still count, each with whether it is small: a wound that they have recovered from since does not. */
+    const standing = notes => notes.map((n, i) => {
+        const wound = m => RE_FRESH_WOUND.test(m.text) && !RE_NO_NAME.test(m.text), over = RE_WELL_AGAIN.test(n.text) && notes.slice(0, i).some(wound);
+        return { ...n, over, small: over || isSmallNote(n.text), past: wound(n) && notes.slice(i + 1).some(m => RE_WELL_AGAIN.test(m.text)) };
+    }).filter(n => !n.past);
+    /**
+     * Whether the notes leave it open that this turning point came. One from before it or from its own period does, unless it is small
+     * (the leg was saved at Jaku). One made later does when it takes the loss back; "engaged to Ren", two periods on, does not give
+     * Aizawa his leg back. Whom canon has dead or in prison by then, every later note shows alive and about, but for those on the grave or the cell.
+     */
+    const reopens = (x, notes, aliases) => notes.some(n => {
+        const at = placeInTime(n.era);
+        if (at === null || at <= x.period) return !n.small;
+        if (x.dead) return !saysDead(n.text, aliases) && !RE_LAID_TO_REST.test(n.text);
+        if (RE_CUSTODY.test(x.what) && !RE_FOUND_OUT.test(x.what)) return !RE_IN_CUSTODY.test(n.text) || RE_OUT_OF_IT.test(n.text);
+        return deniesLoss(x.what, n.text, n.over);
+    });
     /** The first message in which the bot gave this person this code. */
     const firstGiven = (person, code) => Math.min(Infinity, ...(state.changes?.codes ?? []).filter(c => c.code === code && c.names.some(n => person.aliases.has(norm(n)))).map(c => c.first ?? Infinity));
     /** One of the player's facts says something about this person that canon's course may not survive. */
     const factChanges = (person, ids) => cfg.storyChanges && (state.facts ?? []).some(line => factTurns(person, line) && !(ids.size && coveredBy(ids, line)));
     /** The last word of this story on them is that they are dead. */
-    const isDead = person => { const last = changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n)))).at(-1); return !!last && saysDead(last.text, [...person.aliases]); };
+    const diedBy = person => changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n)))).at(-1)?.died;
+    const isDead = person => !!diedBy(person);
     /** The period in which this story noted them as dead, or null. */
-    const diedIn = person => (isDead(person) ? placeInTime(changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n)))).at(-1)?.era) ?? nowPlace ?? 0 : null);
+    const diedIn = person => (isDead(person) ? placeInTime(diedBy(person).era) ?? nowPlace ?? 0 : null);
     /** They stand in the scene in person, by the Cast line. */
     const isBodily = person => (state.cast ?? []).some(n => person.aliases.has(norm(n)) && isThere((state.castFull ?? []).find(x => x.name === n)?.full ?? n));
     const reachedEarly = (person, e) => (state.changes?.codes ?? []).some(c => c.code === e.code && begunBy(c.era) && c.names.some(n => person.aliases.has(norm(n))));
@@ -2386,7 +2728,8 @@ export function selectCharacters(index, state, settings = {}) {
         const ids = ownWhatIfs(person);
         const change = changeOf(person, ids);
         const powerOnly = !!change && change.turn === undefined && change.given.some(g => g.names.some(n => person.aliases.has(norm(n))) && all.some(e => e.early && e.code === g.code));
-        const changed = (!!change && !powerOnly) || factChanges(person, ids);
+        const notes = change && !powerOnly && change.turn === undefined ? standing(notesOn(person, ids)) : [];
+        const byFacts = factChanges(person, ids), noted = !!change && !powerOnly, changed = (noted && !(notes.length && notes.every(n => n.small))) || byFacts;
         let held = null, heldAs = null, asked = false;
         if (cfg.storyChanges && !longAgo) for (const x of turnsOf(person.names, person.aliases)) {
             // Their pages say what is true without it.
@@ -2395,6 +2738,7 @@ export function selectCharacters(index, state, settings = {}) {
             if (x.id && [...whatIfs.keys()].some(id => ROUTE_NOTES.get(id)?.rules === x.id)) { held = x.period; heldAs = x.as; break; }
             // Whom canon has dead by now, and who stands in the scene all the same.
             const stands = x.dead && !x.answer && isBodily(person);
+            const open = byFacts || (noted && (notes.length ? reopens(x, notes, [...person.aliases]) : true));
             // Dead in this story: nothing that was still to come for them is a question any more. They stay as they were when they died.
             const died = !x.answer && !stands ? diedIn(person) : null;
             if (died !== null) {
@@ -2403,13 +2747,13 @@ export function selectCharacters(index, state, settings = {}) {
                 heldAs = x.as;
                 break;
             }
-            if (x.answer ? x.answer.yes || change?.turn === undefined : x.coded && !changed && !stands) continue;
+            if (x.answer ? x.answer.yes || change?.turn === undefined : x.coded && !open && !stands) continue;
             if (!x.answer) {
-                if (!x.met && !changed && !stands) continue;
+                if (!x.met && !open && !stands) continue;
                 const ask = { label: person.label, what: x.what, key: `${x.period}|${norm(person.names[0])}` };
                 // A bot that never answers: canon, unless the story had already changed this person. A chat that was
                 // under way before there was such a question is asked it now, with canon's pages in the meantime.
-                if (x.since >= TURN_ASKED && !changed && !stands) {
+                if (x.since >= TURN_ASKED && !open && !stands) {
                     if (state.askedBefore && (state.askedBefore[ask.key] ?? 0) < TURN_ASKED) { asked = true; asks.push({ ...ask, late: true }); }
                     continue;
                 }
@@ -2655,7 +2999,7 @@ export function selectCharacters(index, state, settings = {}) {
     // first; within each group the order of the scene is kept.
     const menuOrder = cfg.menuNeedFirst ? [...menuAll.filter(x => !x.assigned), ...menuAll.filter(x => x.assigned)] : menuAll;
     result.stateMenu = menuOrder.slice(0, Math.max(0, cfg.stateMenuPeople)).map(({ assigned, ...rest }) => rest);
-    result.changes = changes.map(({ keys, names, at, given, turn, fits: _, ...rest }) => rest);
+    result.changes = changes.map(({ keys, names, at, given, turn, died, fits: _, ...rest }) => rest);
     result.asked = asks;
     // A what-if that nothing else the bot is sent has told it of: switched on by the player, or read from the scenes.
     const told = longAgo || nowPlace === null ? [] : [...whatIfs.keys()].map(id => BY_ID.get(id) ?? ROUTE_NOTES.get(id)).filter(w => w && w.from <= nowPlace && !changes.some(c => coveredBy([w.id], c.text, c.fits) && (c.keys.includes(norm(w.name)) || c.names.includes(norm(w.name)))));
@@ -2694,7 +3038,7 @@ export function selectCharacters(index, state, settings = {}) {
         // few before it) have two between them.
         const recent = String(state.recentText ?? '');
         const pastInPlay = !!cfg.backstory && (PAST_CUES.test(exchange) || (recent.match(new RegExp(PAST_CUES.source, 'gi')) ?? []).length >= 2);
-        const inUserMessage = new Set(findMentions(index, state.userText ?? '', about, lastAsked(state.botText)).map(norm));
+        const inUserMessage = new Set(findMentions(index, state.userText ?? '', about, lastAsked(state.botText), true).map(norm));
         const inRecent = new Set(recentMentions(index, state, about).map(norm));
         // What has come up in this story: the player's facts, and the messages of the chat (or, failing that,
         // the few being read), each on its own so that two names can be looked for in the same one.

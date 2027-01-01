@@ -40,6 +40,9 @@ const FREE = String.raw`(?:${IS}(?:${NOT}\s+(?:been\s+|get\s+|got\s+)?(?:capture
 const WHOLE = part => String.raw`(?:(?:still\s+|now\s+)?(?:has|have|had|keeps?|kept|retains?|retained)\s+(?:still\s+)?(?:both\s+(?:of\s+)?|all\s+(?:of\s+)?)?(?:(?:his|her|their)\s+)?(?:(?:left|right|real|own|original|two)\s+)*(?:${part})\b(?!\s+(?:blown|cut|torn|replaced|amputated|destroyed|missing|gone))|${NOT}\s+(?:lose|lost|loses)\s+(?:(?:his|her|their|an?|the|any|either)\s+)?(?:(?:left|right|own|lower)\s+)*(?:${part})\b|(?:both\s+)?(?:(?:his|her|their|the)\s+)?(?:(?:left|right)\s+)?(?:${part})\s+(?:is|are|was|were|stays?|remains?|being)?\s*(?:still\s+)?(?:intact|whole|fine|unharmed|unhurt|spared|saved|restored|healed|regrown|regrew|back)\b)`;
 const HEALED = (who, part) => String.raw`(?:heal|restor|sav|regr[eo]w|reattach|fix|kept)\w*\s+(?:${who})['’]s\s+(?:\w+\s+){0,2}(?:${part})\b`;
 
+/** "Izuku has his own Quirk, telekinesis" is a story in which he never had One For All; "has his own Quirk, One For All", "has his own Quirk again" and "has his Quirk" are about it. */
+const A_QUIRK_OF_HIS_OWN = String.raw`(?!(?:now\s+)?(?:has|have|had)\s+(?:(?:his|her|their|a|the)\s+)?(?:(?:very|real)\s+)*own\s+Quirks?\b(?!\s+(?:back|again)\b)(?!\s*(?:[,(:–—-]\s*|and\s+|called\s+|named\s+)*(?:One For All|OFA)\b(?!\s+(?:never|not|went|goes|was|is)\b)))`;
+
 /**
  * Every what-if the books are written for.
  *   from   the last period in which canon has not done it yet, or does it: what the switch changes shows from there on
@@ -75,7 +78,7 @@ export const WHAT_IFS = Object.freeze([
     { id: 'KUROGIRI_LIVES', from: 22, title: 'Kurogiri survives the final war', name: 'Kurogiri', tell: 'alive after the final war, in custody', who: 'Kurogiri', says: ALIVE, dead: true, war: 28 },
     { id: 'TOGA_ALIVE', from: 22, title: 'Toga survives the final war', name: 'Himiko Toga', tell: 'alive; she was brought to hospital in time', who: '(?:Himiko )?Toga|Himiko', says: ALIVE, dead: true, war: 20 },
     { id: 'TOMURA_ALIVE', from: 22, title: 'Shigaraki survives the final war', name: 'Tomura Shigaraki', tell: 'alive after the final war, without any Quirk, under guard', who: '(?:Tomura )?Shigaraki|Tomura|Tenko(?: Shimura)?', by: '(?:Izuku )?Midoriya|Izuku|Deku', says: ALIVE, dead: true, war: 25 },
-    { id: 'IZUKU_OFA', from: 22, title: 'Izuku keeps One For All', name: 'Izuku Midoriya', tell: 'still has One For All and all its Quirks', who: 'Izuku(?: Midoriya)?|Deku|Midoriya', says: `${WHOLE('One For All|OFA|Quirks?')}|${NOT}\\s+(?:gave|give|given)\\s+(?:up|away)\\s+(?:One For All|OFA|his Quirk)`, war: 24 },
+    { id: 'IZUKU_OFA', from: 22, title: 'Izuku keeps One For All', name: 'Izuku Midoriya', tell: 'still has One For All and all its Quirks', who: 'Izuku(?: Midoriya)?|Deku|Midoriya', says: `${WHOLE('One For All|OFA')}|${A_QUIRK_OF_HIS_OWN}${WHOLE('Quirks?')}|${NOT}\\s+(?:gave|give|given)\\s+(?:up|away)\\s+(?:One For All|OFA|his Quirk)`, war: 24 },
     { id: 'BAKUGO_WHOLE', from: 22, title: 'Bakugo\'s heart never stops', name: 'Katsuki Bakugo', tell: 'his heart was never stopped and his right arm never crushed', who: '(?:Katsuki )?Bakugou?|Katsuki|Kacchan', says: `${NOT}\\s+(?:die[ds]?|killed)\\b|heart never stopped|${WHOLE('arms?')}`, war: 7 },
     { id: 'HAWKS_QUIRK', from: 22, title: 'Hawks keeps his Quirk', name: 'Hawks', tell: 'still has Fierce Wings after the final war', who: 'Hawks|Keigo(?: Takami)?', says: WHOLE('Quirk|Fierce Wings'), war: 13 },
     { id: 'ENDEAVOR_ARM', from: 22, title: 'Endeavor keeps his right arm', name: 'Endeavor', tell: 'still has both arms after the final war', who: 'Endeavor|Enji(?: Todoroki)?', says: WHOLE('arms?'), also: w => HEALED(w, 'arms?'), war: 5 },
@@ -346,6 +349,8 @@ const FRAMED = /\b(?:in (?:this|my|our) (?:story|au|world|timeline|version|unive
 const NOT_YET = /(?:\b(?:never|not|yet to be)|n['’]?t)\s+(?:(?:been|get|got|be|yet|even)\s+)*(?:captured|caught|arrested|imprisoned|jailed|taken|wounded|crippled|injured|hurt|maimed|paraly[sz]ed|bedridden|run through|impaled|kidnapped|abducted)\b|\bwalks?\b|\bstill\s+(?:Ingenium|a hero)|\b(?:never|n['’]?t)\s+(?:die[ds]?|dead)\b/i;
 /** Of a fact that much settles it: "Twice is alive.", "Compress still has both arms." This does not: "Izuku has One For All.", "Stain is still at large." */
 const SAID_ANYHOW = /\b(?:still|both|own|all (?:of )?(?:his|her|their|the)|keeps?|kept|retain\w*|never|alive|living|free)\b/i, AT_LARGE = /\bat large\b|\b(?:never|not)\s+(?:been\s+|yet\s+)*(?:caught|captured|arrested)\b/i;
+/** And of these, what goes on saying no more than that once the turning point is past. "Stain was never caught" is then the player's own story. */
+const FOR_NOW = /\bat large\b|\b(?:still|yet)\b/i;
 /** No word on what somebody has or has lost: "has his Quirk under control", "has his hands full", "is not hurt easily". */
 const IDIOM = /^\s+(?:under\s+(?:\w+\s+){0,2}(?:control|training)\b|full\b|of\s+(?:steel|iron|stone|gold)\b|(?:all|everywhere)\s+over\b|on\s+(?:his|her|their|the|every)\b|easily\b|faster\b|better than\b|when the story (?:starts|begins|opens)\b)/i;
 /** What says that all that follows is the player's own version of the story, as a heading does. */
@@ -355,9 +360,10 @@ const sentences = text => String(text ?? '').split(/(?<=[.!?])\s+|[\n;]+/).map(s
 /**
  * Whether a text of the player's says that a what-if holds. `plain` for their list of facts, where every line is one;
  * `early` for a story that begins before the turning point: what is so in canon as well until then settles nothing. Of a fact
- * more counts than of what stands in a persona, as the player writes it down to have it so.
+ * more counts than of what stands in a persona, as the player writes it down to have it so. `past`: the story has come
+ * past the turning point since.
  */
-export function saysSo(w, text, plain = false, early = false) {
+export function saysSo(w, text, plain = false, early = false, past = false) {
     const p = patterns(w);
     let own = false;
     return sentences(text).some(s => {
@@ -375,7 +381,7 @@ export function saysSo(w, text, plain = false, early = false) {
         const after = w.dead ? AFTER_ALL.exec(behind) : null;
         if (after && !BELIEVED.test(after[0])) return false;
         if ((w.dead && elsewhere(w, m[0] + behind)) || earlier(w, before, m[0], behind, !!done)) return false;
-        if (early && !own && !FRAMED.test(s) && latest(w, s.replace(new RegExp(w.who, 'gu'), '')) < w.from && (plain ? (STILL_CANON.test(m[0]) && !SAID_ANYHOW.test(m[0])) || AT_LARGE.test(m[0]) : STILL_CANON.test(m[0]) || NOT_YET.test(m[0]))) return false;
+        if (early && !own && !FRAMED.test(s) && latest(w, s.replace(new RegExp(w.who, 'gu'), '')) < w.from && (plain ? (STILL_CANON.test(m[0]) && !SAID_ANYHOW.test(m[0])) || (AT_LARGE.test(m[0]) && !(past && !FOR_NOW.test(m[0]))) : STILL_CANON.test(m[0]) || NOT_YET.test(m[0]))) return false;
         return plain ? !/\b(?:if|unless|wish\w*|hop(?:es|ed|ing)|thinks?|thought|believe[sd]?)\b/i.test(clause) : !UNREAL.test(clause + m[0]);
     });
 }
@@ -450,6 +456,60 @@ export function saysDead(text, names = []) {
     const m = deaths.get(who).exec(line);
     return !!m && !/\b(?:officially|legally|publicly|supposedly|allegedly|presumed|believed|thought|nearly|almost|pretend\w*)\b/i.test(line.slice(0, m.index + m[0].length))
         && !/\b(?:(?<!(?:not|longer|n[’']t) )alive|revived|resurrected|brought back|came back|back to life|fak(?:e|ed|ing)|staged)\b/i.test(line);
+}
+
+/** What may stand behind the words for a death, so that nobody counts as dead who did it to somebody else: "stabbed to death a guard". */
+const DEATH_ENDS = String.raw`(?=\s*(?:$|[,;.:)]|(?:by|in|at|on|during|when|after|while|for|with|before|near|inside|under|outside|beside|alone|as|to|last|this|that|saving|protecting|defending|fighting|shielding|trying)\b))`;
+/** Ways to say it that saysDead does not know. */
+const DEATHS = [
+    String.raw`(?:stabbed|shot|choked|strangled|suffocated|smothered|battered|bludgeoned|trampled|hacked|slashed|clubbed|kicked|mauled|electrocuted|drained|torn|bled|fell|fallen|falls|plunged|plummeted|jumped|leapt|thrown|dropped|dragged) to (?:(?:his|her|their) )?death${DEATH_ENDS}`,
+    String.raw`(?:killed|murdered|slain) (?:instantly|outright|on the spot|saving|protecting|defending|shielding|fighting|trying|covering)\b`,
+    String.raw`lost (?:his|her|their) (?:own )?life${DEATH_ENDS}`, String.raw`(?:gave|laid down) (?:his|her|their) (?:own )?life(?=\s*(?:$|[,;.)]|(?:for|so|in|at|on|saving|protecting|defending|shielding|to (?:save|protect|defend|shield|stop|hold|cover|buy|let|free))\b))`,
+    String.raw`(?:(?:his|her|their) )?death (?:(?:is|was|has been) )?confirmed\b`, String.raw`pronounced dead\b`, String.raw`fatally (?:shot|stabbed)\b`,
+    String.raw`drowned(?=\s*(?:$|[,;.)]|(?:by|at sea|when|while|during|in the (?:sea|ocean|river|lake|flood|harbor|bay|water|sewers?))\b))`,
+    String.raw`(?:(?:his|her) )?head (?:torn|blown|cut|ripped|bitten|chopped) off\b`,
+].join('|');
+/** And those that are as often said of an arm, a glove or a friendship: only of the person, and with who did it. "Left arm gone, decayed by Shigaraki" is an injury. */
+const TORN = String.raw`(?:(?:torn|ripped|blown) (?:apart|to (?:pieces|shreds|bits)) by(?! (?:(?:his|her|the|their) )?(?:guilt|grief|doubts?|remorse|shame|love|worry|loyalt\w+|press|media|crowd|heart|mind))|(?:disintegrated|vaporized|dusted|decayed) by)\b`;
+const DEATH_OPENS = '(?:is|was|were|has|had|been|be|got|then|later|finally|already|sadly|eventually|confirmed|found|he|she|they|who)';
+const RE_DEATHS = new RegExp(String.raw`(?:^|[,;.:(]|\b(?:but|and|then)\b)\s*(?:${DEATH_OPENS}\s+)*(?:${DEATHS})`, 'i'), RE_TORN = new RegExp(String.raw`^\W*(?:${DEATH_OPENS}\s+)*${TORN}`, 'i'), RE_KIA = /(?:^|[,;.:(])\s*KIA(?=\s*(?:$|[,;.)]|(?:at|in|by|during|on|while)\b))/;
+const RE_UNSURE = /\b(?:officially|legally|publicly|supposedly|allegedly|presumed|believed|thought|nearly|almost|pretend\w*|not|never|would|could|might|half)\b/i;
+const RE_ALIVE = /(?<!\b(?:not|never|longer|n[’']t) )\b(?:alive|surviv(?:es|ed|ing)(?! by\b)|revived|resurrected|brought back|(?:comes?|came) back|back (?:to life|from the dead)|fak(?:e|ed|ing)|staged|awake|wakes?|woke|conscious|breathing|undone|rewound)\b|\b(?:not (?:really |actually )?dead|never (?:really |actually )?died|did(?: not|n[’']t) die)\b/i;
+/**
+ * What is noted of somebody who is dead: where the body is, who mourns. Not "body healed", "remains at U.A.", "carried Midnight's body". With any
+ * other note they are about again: "in intensive care", "knocked out", "engaged to Ren".
+ */
+const RE_BURIED = /(?<!['’]s )\b(?:corpse|ashes|autopsy|(?<!\b(?:at|attend(?:s|ed|ing)?|visit(?:s|ed|ing)?|during|after|before|to|from|by|plans?|planning|speaks at|spoke at) (?:the |a |an )?)(?:grave|tomb|coffin|funeral|burial|memorial)|(?:lifeless |dead )?bod(?:y|ies)(?![^,;.]*\b(?:heal\w*|recover(?:s|ing)|ach\w*|hurt\w*|sore|strong\w*|weak\w*|failing|regenerat\w*|intact|respond\w*|tired|trembl\w*|shak\w*|bandag\w*|bruis\w*|broken|changed|enhanced|modified|scar\w*|wound\w*|covered in|full of)\b)|remains (?:were|was|are|found|buried|brought|taken|recovered|returned|never|cremated|identified))\b|\b(?:cremated|buried(?! (?:under|beneath|alive|in (?:work|rubble|debris|paperwork)))|laid to rest|(?:in|at|to) the morgue|(?:mourned|avenged|grieved|remembered) by|survived by|posthumous\w*)\b|\b(?:secrets?|past|crimes?|identity|name|betrayal|story|deeds)\b[^,;.]*\b(?:exposed|revealed|cleared|made public|known|told)\b|^\W*(?:(?:his|her|their|the) )?death\b/i;
+const BODY = '(?:lifeless |dead )?body|corpse|remains|ashes|grave|tomb|coffin|funeral|burial|memorial|death';
+const escaped = names => names.map(n => String(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+/**
+ * The words without what they say of somebody else: "mourns Midnight, who was killed at Gunga" makes nobody dead but Midnight. Behind the
+ * person's own name it stays.
+ */
+function aboutThem(text, names) {
+    const line = String(text ?? '').replace(/\s+[–—-]+\s+/g, ', ').replace(/\bdead (?:inside\b|to (?:me|us|him|her|them|his|the|their|everyone)\b)/gi, '');
+    const own = names.length && /\bwho/i.test(line) ? new RegExp(`(?:^|[^\\p{L}])(?:${escaped(names)})\\s*$`, 'iu') : null;
+    return line.replace(/,?\s+who(?:se)?\b[^,;.]*/gi, (m, at) => { const before = line.slice(Math.max(0, at - 60), at); return !before.trim() || own?.test(before) ? m : ''; })
+        .replace(/\b((?:mourn|griev|aveng)(?:s|es|ed|ing)\b(?! by\b)[^,;.]*),[^,;.]*/gi, '$1');
+}
+/** Whether these words say of a person that they are dead. In one of the player's facts (`fact`) the person has to stand there by name. */
+export function saysDeath(text, names, fact = false) {
+    const line = aboutThem(text, names);
+    if (saysDead(line, names)) return true;
+    if (RE_ALIVE.test(line)) return false;
+    const m = fact ? new RegExp(`(?<![\\p{L}-])(?:${escaped(names)}),?\\s+(?:${DEATH_OPENS}\\s+)*(?:${DEATHS}|${TORN})`, 'iu').exec(line) : RE_DEATHS.exec(line) ?? RE_TORN.exec(line) ?? RE_KIA.exec(line);
+    return !!m && !RE_UNSURE.test(line.slice(0, m.index + m[0].length));
+}
+/**
+ * What a note on somebody says of whether they are dead. A death stands while later notes are about the body or the mourning ("body
+ * carried below deck by Ren", "funeral held in Musutafu"), and ends with any other. A note without words is "back to canon".
+ * @returns {boolean|null} null when it leaves that as it was
+ */
+export function deathNoted(text, names) {
+    const says = String(text ?? '').trim();
+    if (!says) return false;
+    if (saysDeath(says, names)) return true;
+    return !RE_ALIVE.test(says) && RE_BURIED.test(says) && RE_BURIED.test(says.replace(new RegExp(`(?<![\\p{L}-])(?:${escaped(names)})['’]s (?=(?:${BODY})\\b)`, 'giu'), '')) ? null : false;
 }
 
 // ---- pages ----------------------------------------------------------------------------------------------------------
@@ -626,6 +686,7 @@ const STANDS_THERE = 8;
  * @param {string} [x.persona] The persona's text
  * @param {string} [x.setup] The player's first messages
  * @param {number|null} [x.startsAt] The period of the bot's first reply
+ * @param {number|null} [x.now] The period the story is in
  * @param {{name: string, text: string, place: number|null, at: number}[]} [x.notes] The bot's Changed notes, oldest first
  * @param {{id: string, yes: boolean, at: number, name: string}[]} [x.answers] Its answers to whether a turning point happened, oldest first
  * @param {(name: string, w: object) => boolean} [x.isAbout] Whether a name in a note is this what-if's person
@@ -648,7 +709,7 @@ export function activeWhatIfs(x) {
     for (const w of WHAT_IFS) {
         if (off.has(w.id) || out.has(w.id)) continue;
         const early = typeof x.startsAt === 'number' && x.startsAt < w.from;
-        if ((x.facts ?? []).some(line => saysSo(w, line, true, early))) { put(w.id, 'your facts'); continue; }
+        if ((x.facts ?? []).some(line => saysSo(w, line, true, early, typeof x.now === 'number' && x.now > w.from))) { put(w.id, 'your facts'); continue; }
         if (saysSo(w, x.persona, false, early)) { put(w.id, 'your persona'); continue; }
         if (saysSo(w, x.setup, false, early)) { put(w.id, 'your first messages'); continue; }
         // The bot's word: its answer when it was asked, or what it noted by itself, whichever is later.

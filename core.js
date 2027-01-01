@@ -318,6 +318,13 @@ const TRAITS = new Set(('hair haired eyes eyed year years old young tall short h
  */
 const ABROAD = new Set(('ich und ist der das ein eine mit nicht sie je suis est les une dans mon mes et soy los una quiero ser es que como con eu sou uma com quero meu minha é io sono il che di mio jestem jest się nie moja chcę moje je být ik een het mijn wil jag är och min vill minun olen ja haluan én lenni ben bir ve aku saya dan yang ingin tôi là muốn și vreau să ako ang sa'
     + ' jahre haare haar augen eigenart klasse ans nom taille caractère cheveux yeux fille años edad nombre pelo cabello ojos anos idade nome cabelo olhos anni capelli occhi ragazza lat wiek oczy klasa jaar leeftijd naam ogen meisje år namn navn hår ögon klass nimi ikä hiukset haj szem vlasy oči yaş saç göz tahun nama umur usia rambut kelas nume ani ochi godina kosa oči').split(' '));
+/** More of them, which count only in small letters and beside a second one: "la" and "du" stand in names too. */
+const LITTLE = new Set(('el la las y del por para pero su sus se lo sin muy todos le du des et avec qui sur puis rien elle aux ses della nel nella gli un uno e da tutti senza na os um em ela ele dem auf von zu sich im wird seine ihre er med som det att av hon han met zijn op z w bez jest ng mga ni si lalu ke dengan untuk seorang bersama tanpa itu ini wa ga desu wo masu imasu cu din pe u vor bei nach aus ihm ihn kein keine immer jeden jede nur aber auch wie ale też przez jej swoje przy toujours très pour sous chez mais siempre cuando tiene sono anche molto suo sua loro seu muito ao enquanto'
+    + ' klein gross gern gerne hasst liebt wohnt houdt woont gillar bor aime habite vive odia gusta gosta odeia suka tinggal lubi mieszka mahilig').split(' '));
+/** "Los Angeles", "Lake Como", "Dan" and "Ben" are no words of another language. */
+const NO_SIGN = /^(?:Los|Como|Dan|Ben)$/;
+/** In a text of fewer words than this nothing follows from missing English ones: "A noir detective story in 1947 Los Angeles." has none. */
+const SIGNS_BELOW = 20;
 /**
  * Whether a text is plainly not in English. The names of this world are written in many ways then ("Академия героев",
  * "sa particularité"), and whether they are missing cannot be told.
@@ -334,6 +341,8 @@ export function isNotEnglish(text, short = false) {
     const abroad = words.filter((w, i) => ABROAD.has(w) || (/[^a-z]/.test(w) && /^\p{Ll}/u.test(written[i])));
     if (short) return new Set(abroad).size > 1;
     if (words.length < 8 || (!abroad.length && new Set(words.filter(w => SMALL.has(w))).size > 1)) return false;
+    // A card of one line may have none of the English words by chance: only signs of another language count there.
+    if (words.length < SIGNS_BELOW && new Set(words.filter((w, i) => (abroad.includes(w) && !NO_SIGN.test(written[i])) || (LITTLE.has(w) && written[i] === w))).size < 2) return false;
     // An English list of traits, unless there is more of another language in it than of English.
     const traits = words.filter(w => TRAITS.has(w));
     return new Set(traits).size < 2 || abroad.length >= traits.length;
@@ -493,17 +502,44 @@ export function normalizeEra(raw) {
     return `MHA-${n}`;
 }
 
+/**
+ * A chat is read from its first message on with every reply, and only the last messages are new: what was read of a text is kept.
+ * For readers that go by the text alone; what they give back is shared, and nobody may change it.
+ */
+function kept(read, most = 3000) {
+    const known = new Map();
+    return text => {
+        const t = String(text ?? '');
+        let x = known.get(t);
+        if (x === undefined) {
+            if (known.size >= most) known.clear();
+            known.set(t, x = read(t));
+        }
+        return x;
+    };
+}
+
 /** The World State HUDs of a reply, each with its fields, where it stands and where the text goes on after it. */
-function hudsIn(mes) {
+const hudsIn = kept(readHuds);
+function readHuds(mes) {
     const out = [];
     let from = 0;
     for (let head; out.length < 4 && (head = RE_HUD_HEAD.exec(mes.slice(from)));) {
         const index = from + head.index, start = index + head[0].length, rest = mes.slice(start, start + 3000), lines = rest.split('\n'), fields = {};
         let at = 0, close = 0, found = false, gap = false, divided = false;
-        const goesOn = i => lines.slice(i + 1).filter(l => l.trim()).slice(0, 2).some(l => RE_HUD_FIELD.test(l.replace(/\r$/, '')));
+        // With its Scene line read, and a field that has been given already, it is over: what follows is a file or an alert on a
+        // phone with lines of the same names ("**Location:** Kamino Ward").
+        const whole = () => ('scene' in fields || 'stage' in fields) && Object.keys(fields).length > 2;
+        const goesOn = i => {
+            const more = lines.slice(i + 1).filter(l => l.trim()).slice(0, 2).map(l => RE_HUD_FIELD.exec(l.replace(/\r$/, ''))?.[1].toLowerCase()).filter(Boolean);
+            // (One that begins with its Scene line has the rest behind it: there, what stands right under the line is a part of it.)
+            const first = /^(?:scene|stage)$/.test(Object.keys(fields)[0] ?? '') && RE_HUD_FIELD.test((lines[i + 1] ?? '').replace(/\r$/, ''));
+            return more.length > 0 && (!whole() || first) && !more.some(name => name in fields);
+        };
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i].replace(/\r$/, ''), next = Math.min(rest.length, at + lines[i].length + 1), m = RE_HUD_FIELD.exec(line);
             if (m) {
+                if (whole() && m[1].toLowerCase() in fields) break;
                 fields[m[1].toLowerCase()] = m[2];
                 found = true;
             } else if (!line.trim()) {
@@ -651,7 +687,8 @@ function standard(body) {
  * thoughts is a draft, and counts only when there is no other.
  * @returns {{era: string|null, body: string}[]}
  */
-function routings(mes) {
+const routings = kept(readRoutings);
+function readRoutings(mes) {
     const text = String(mes ?? '');
     if (!text.includes('MHA_CURRENT')) return [];
     const read = t => [...t.matchAll(RE_CURRENT)].map(m => ({ era: normalizeEra(m[1]), body: standard(m[2]) }));
@@ -674,6 +711,13 @@ function lastMatch(re, text) {
 
 const pad2 = n => String(Number(n)).padStart(2, '0');
 const RE_SCENE_FIELD = /(?:^|[|;,])\s*Scene\s*[=:]\s*([^;|>]*)/i;
+/**
+ * "none" at the start of the value, whatever the bot adds to it: a code behind it is where the story was or will be ("none (between
+ * 02.05 and 02.06)", "none (back to 03.01 tomorrow)"). "No. 02.05", "original: 02.05" and "no new scene (still 02.05)" name a scene.
+ */
+const RE_NO_SCENE = /^[\s("'*_]*(?:(?:none|null|n\/a)(?![\p{L}\p{N}])|no(?!\s+(?:new\s+scene|(?:scene\s+)?change)\b\D*\d)(?=\s*(?:$|[(–—-]|\.\s*$|(?:\w+\s+){0,2}(?:scene|canon|code|match)\b))|original(?![\p{L}\p{N}])(?!\s*[:=–—(-]?\s*\d))/iu;
+/** Other words for a scene that is not of the book, where there is no code. */
+const RE_OWN_SCENE = /^[\s("'*_]*(?:na|free[\s-]*(?:play|form|rp|role[\s-]?play)|off[\s-]?(?:canon|script)|non[\s-]?canon|custom|[\s—–-]*$)(?![\p{L}\p{N}])/iu;
 
 /**
  * Reads the scene the bot named in its routing comment: `Scene=05.02` (chapter.position) or `Scene=none`.
@@ -685,9 +729,10 @@ export function parseSceneChoice(rest) {
     if (!m) return null;
     // The value ends at a comma or at "Cast:" when the bot left the semicolon out.
     const raw = m[1].split(/\bCast\s*:|\(?\bStage\s*[=:]/i)[0].split(',')[0].trim().replace(/^[("']+\s*([^()"']*?)\s*[)"']+/, '$1').trim();
+    if (RE_NO_SCENE.test(raw)) return { raw, code: null, none: true };
     const code = /(\d{1,3})\s*[.:·]\s*(\d{1,2})(?!\d)/.exec(raw);
     if (code) return { raw, code: `${pad2(code[1])}.${pad2(code[2])}`, none: false };
-    return { raw, code: null, none: /^(?:none|no|null|n\/?a|original|free\s*play|off[- ]?canon|[-—]*)$/i.test(raw) };
+    return { raw, code: null, none: RE_OWN_SCENE.test(raw) };
 }
 
 /** A name of someone, for a Cast line that has semicolons between the people: every word but the small ones is written large. */
@@ -695,22 +740,39 @@ const isNames = part => part.trim() !== '' && splitOutside(part, ',').every(x =>
     const words = x.replace(/\([^)]*\)?/g, ' ').trim().split(/\s+/);
     return words.length <= 6 && !/[:=]/.test(x.replace(/\([^)]*\)?/g, '')) && words.every(w => /^(?:["“'#]?[\p{Lu}\p{N}]|(?:of|the|and|de|la|no|a|an)$|&$|-+$)/u.test(w));
 });
+/** Words that are written large and are nobody's name, and what is said of people who are somewhere else. */
+const RE_NOBODYS = /\b(?:U\.?A\.?|PLF|HPSC|Class(?:es)?|Nomus?|High[- ]Ends?|Pros?|Quirks?|League|Front|Commission|Army|Agency|\d-?[A-K])(?![\p{L}\p{N}])/gu;
+const RE_ELSEWHERE = /\b(?:absent|missing|away|gone|elsewhere|not|no longer|later|expected|mentioned|left|(?:on|over) (?:the |their |his |her )?(?:way|phone|radio|line|screen|TV))\b/i;
+/**
+ * A part in small letters between the people of a Cast line: a group ("two nurses", "Endeavor and two sidekicks", "two guards and Dabi"), and not a remark on
+ * somebody who is not there ("waiting for Dabi and Toga", "Dabi and Toga absent").
+ */
+const isGroup = part => part.trim() !== '' && splitOutside(part, ',').every(x => {
+    const said = x.replace(/\([^)]*\)?/g, ' ').trim(), rest = said.replace(/^(?:["“']?\p{Lu}[\p{L}\p{N}.'’☆-]*["”']?\s+)+(?:and|&|with)\s+(?=\p{Ll}|\d)/u, '')
+        .replace(/^([^\p{Lu}]+?)\s+(?:and|&)\s+(?:["“']?\p{Lu}[\p{L}\p{N}.'’☆-]*["”']?\s*)+$/u, '$1');
+    return said.split(/\s+/).length <= 6 && !/\p{Lu}/u.test(rest.replace(RE_NOBODYS, '')) && !RE_ELSEWHERE.test(said);
+});
 /**
  * The Cast field of a comment, and the people in it, each with the note behind the name. They stand between commas; semicolons, an
- * "and" before the last and brackets round the whole list are read as well.
+ * "and" before the last and brackets round the whole list are read as well. Between semicolons a part in small letters is a group of
+ * people ("two nurses") and not the end of the list: that is a part with a sign of its own, "Mood: tense" or "Name=S03".
  * @param {string} body In the standard form
  * @returns {{from: number, to: number, people: string[]}|null}
  */
-function castField(body) {
+const castField = kept(readCastField);
+function readCastField(body) {
     const start = /(?:^|[;,(\s])Cast\s*[:=]\s*/i.exec(body);
     if (!start) return null;
     const from = start.index + start[0].length, parts = splitOutside(body.slice(from), ';');
-    let to = from + parts[0].length;
+    let to = from + parts[0].length, at = to, text = parts[0];
     for (const part of parts.slice(1)) {
-        if (!isNames(part)) break;
-        to += part.length + 1;
+        if (!isNames(part) && /[:=]/.test(part.replace(/\([^)]*\)?/g, ''))) break;
+        at += part.length + 1;
+        // (Anything else is a remark, and people may stand behind it.)
+        if (!isNames(part) && !isGroup(part)) continue;
+        text += `;${part}`;
+        to = at;
     }
-    let text = body.slice(from, to);
     const stage = /\(?\bStage\s*=/i.exec(text);
     if (stage) {
         text = text.slice(0, stage.index);
@@ -778,7 +840,7 @@ const isSide = doc => doc.chapter >= SIDE_FROM;
  *   in this era answered the menu with no scene of the book, `streak` how many replies in a row up to the
  *   newest did so, whatever their era, `shared` the side stories without a fixed period that have been begun in any
  *   era, `idle` and `minutes` the replies and the story's time since the scene named last, `arc` the same for the question
- *   whether the arc is over (see arcOver), `here` whether the newest reply is one of this era. null when no routing comment in
+ *   whether the arc is over (see arcOver), with the `mornings` since then, `here` whether the newest reply is one of this era. null when no routing comment in
  *   the chat has a Scene field, which means the bot is not using the scene menu and nothing can be said about
  *   progress
  */
@@ -787,15 +849,17 @@ export function readProgress(messages, era) {
     const played = [];
     const shared = new Set();
     // Since the scene named last in this era: the replies, and the time on the story's own clock.
-    let idle = 0, minutes = 0, clock = '';
+    let idle = 0, minutes = 0, clock = '', told = [];
     // The same for the question whether the arc is over, counted from when the story last came to this era.
-    const fresh = back => ({ furthest: null, at: -1, named: 0, idle: 0, minutes: 0, risen: false, back });
-    let arc = fresh(false), stay = 0, before = null, asked = null, elsewhere = 0;
+    const fresh = back => ({ furthest: null, at: -1, named: 0, idle: 0, minutes: 0, risen: false, mornings: [], back });
+    let arc = fresh(false), stay = 0, before = null, asked = null, elsewhere = 0, said = '';
     for (const m of messages ?? []) {
         if (!m) continue;
         const mes = String(m.mes ?? '');
         if (m.is_user) {
+            told.push(mes);
             asked = stageIn(mes);
+            said = mes;
             // "Set stage" for the arc the story is in, or was in before: the player wants to be there.
             // (After a reply or two in the later arc they only put right a change that came too early, and keep their place.)
             if (asked === era && (stay >= STAYED || (stay && laterArc(before, era)))) arc = { ...fresh(true), returned: !!arc.returned || (elsewhere > STAYED && laterArc(before, era)) };
@@ -828,11 +892,18 @@ export function readProgress(messages, era) {
             arc.idle++;
             const passed = clock && time ? minutesBetween(clock, time) : null;
             if (passed && !passed.back) {
-                minutes += passed.minutes;
-                arc.minutes += passed.minutes;
+                const gone = passed.least ? leastPassed(passed, clock, time, told) : passed.minutes;
+                minutes += gone;
+                arc.minutes += gone;
             }
-            if (!arc.risen && passed && overNight(clock, time, passed)) arc.risen = true;
-            if (time && !passed?.back) clock = time;
+            if (passed && overNight(clock, time, passed)) {
+                arc.risen = true;
+                arc.mornings.push({ idle: arc.idle, minutes: arc.minutes, time, from: clock, said });
+            }
+            if (time && !passed?.back) {
+                clock = time;
+                told = [];
+            }
             continue;
         }
         if (arc.returned) {
@@ -848,8 +919,10 @@ export function readProgress(messages, era) {
         }
         idle = minutes = arc.idle = arc.minutes = 0;
         arc.risen = false;
+        arc.mornings = [];
         arc.named++;
         clock = time;
+        told = [];
         named++;
         if (!played.includes(choice.code)) played.push(choice.code);
         latest = choice.code;
@@ -965,10 +1038,12 @@ function goneBy(eraIndex, era, progress, from, away, battle, text) {
     if (night) for (const end = dayEnd(era, ordered[place]); ordered[place + 1] && spot(ordered[place + 1]) <= end;) place++;
     // So is a side story the story has walked out of, but for a scene of it that is set as many days later.
     const walkedOut = !!side && !!away && !away.skipped, days = away ? Math.round(away.minutes / 1440) : 0;
+    // And so is not a scene of the chapter that is set as many days later, with what follows it on that day.
+    const back = !night || !days ? null : backIn(ordered.slice(stood + 1).filter(d => d.chapter === here), ordered[stood], days), sideBack = walkedOut ? backIn(side.rest, from, days) : null;
     let meant = null;
     return doc => {
         const at = ordered.indexOf(doc);
-        if (walkedOut && doc.chapter === side.chapter && !(doc.daysLater && doc.daysLater <= days)) return Infinity;
+        if (walkedOut && doc.chapter === side.chapter && !(sideBack && doc.position >= sideBack.position && doc.day === sideBack.day)) return Infinity;
         // One the bot named too early, or in an arc the player has gone back to, still lies ahead.
         if (played.has(doc.code)) return at > place ? 0 : Infinity;
         // The player's own front has gone past it, although the battle has not.
@@ -977,7 +1052,7 @@ function goneBy(eraIndex, era, progress, from, away, battle, text) {
         if (at < 0 || at > place || battle?.all.has(doc.code)) return 0;
         if (doc.chapter !== here && (meant ??= chaptersMeant(eraIndex, text)).has(doc.chapter)) return 0;
         // (The bot is told not to go back to it: then it is not offered either.)
-        if (at > stood) return doc === beat || (doc.daysLater && doc.daysLater <= days) ? 0 : Infinity;
+        if (at > stood) return doc === beat || (back && doc.position >= back.position && doc.day === back.day) ? 0 : Infinity;
         return place - at + 1;
     };
 }
@@ -988,7 +1063,13 @@ const RE_CHANGED = /\bChanged\s*[:=]\s*/gi;
 const RE_HAPPENED = /\bHappened\s*[:=]\s*/gi;
 const RE_PLAYER = /\bPlayer\s*[:=]\s*/i;
 const RE_UNCHANGED = /^(?:back to (?:normal|canon)|as in canon|none|nothing|no change|cleared)\b[^a-z]*$/i;
+/** "Same as before", "(unchanged)", "see above": what was noted last goes on. */
+const RE_AS_BEFORE = /^[^\p{L}\p{N}]*(?:(?:it['’]?s |it is |is |are |still |all |everything |everybody |everyone )*(?:the )?(?:same|unchanged)(?: (?:as|like) (?:it was )?(?:before|above|earlier|ever|always|last (?:time|reply|turn)|in the last (?:reply|turn)))?|(?:still |all |everything )?(?:as|see|like) (?:before|above|earlier|last (?:time|reply|turn))|no (?:new |further |other |more )?changes|no (?:new|further|other|more) change|nothing (?:new|else|changed|has changed))[^\p{L}\p{N}]*$/iu;
+/** The same said of nobody in particular, or that all is well: "[As in canon]", "(Everybody is fine)". */
+const RE_NO_NEWS = /^[^\p{L}\p{N}]*(?:(?:all |everything |same )?as in (?:the )?canon|(?:all|everything|everybody|everyone)(?: is| are)? (?:fine|ok|okay|well|normal|unharmed|as in canon))[^\p{L}\p{N}]*$/iu;
 
+/** Both fields, as they stand in the comment. */
+const changedIn = kept(body => readField(body, RE_CHANGED)), happenedIn = kept(body => readField(body, RE_HAPPENED));
 /**
  * The "Changed" field of a routing comment: "Changed: Gran Torino (chest decayed, cannot fight), Victor (U.S.J.) (free)".
  * The last bracket behind a name is what is true of that person; brackets before it belong to the name.
@@ -996,7 +1077,8 @@ const RE_UNCHANGED = /^(?:back to (?:normal|canon)|as in canon|none|nothing|no c
  * @returns {{name: string, text: string}[]} `text` is empty for someone who is back to normal
  */
 export function parseChanged(body) {
-    return readField(body, RE_CHANGED).map(x => ({ name: x.name, text: RE_UNCHANGED.test(x.text) ? '' : x.text }));
+    return changedIn(body).filter(x => !RE_AS_BEFORE.test(x.text) && ![RE_AS_BEFORE, RE_NO_NEWS].some(re => re.test(`${x.name} ${x.text}`)))
+        .map(x => ({ name: x.name, text: RE_UNCHANGED.test(x.text) ? '' : x.text }));
 }
 
 /**
@@ -1007,7 +1089,7 @@ export function parseChanged(body) {
  */
 export function parseHappened(body) {
     const out = [];
-    for (const x of readField(body, RE_HAPPENED)) {
+    for (const x of happenedIn(body)) {
         const m = /^(yes|no|not?\b|it did(?: not|n[’']t)?|did(?: not|n[’']t) happen)\b[\s,.;:–—-]*(.*)$/i.exec(x.text);
         if (m) out.push({ name: x.name, yes: /^(?:yes|it did)$/i.test(m[1]), text: m[2].trim() });
     }
@@ -1019,7 +1101,8 @@ export function parseHappened(body) {
  * "Player: Canon Name (what is different)", "Player: Izuku Midoriya (as in canon)" or
  * "Player: own character".
  * @param {string} body What follows the era in the comment
- * @returns {{name: string, text: string}|null} `text` is empty when nothing stands behind the name
+ * @returns {{name: string, text: string, same?: boolean}|null} `text` is empty when nothing stands behind the name; `same` when the
+ *   bot only says that it is as before
  */
 export function parsePlayer(body) {
     const source = standard(body);
@@ -1032,11 +1115,19 @@ export function parsePlayer(body) {
         else if (source[end] === ')') depth = Math.max(0, depth - 1);
         else if (source[end] === ';' && (!depth || !source.slice(end).includes(')')) && /^;\s*(?:(?:Cast|Changed|Happened|Scene|Stage)\s*[:=]|[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2})/i.test(source.slice(end))) break;
     }
-    const said = source.slice(start.index + start[0].length, end).replace(/\s*-{2,}\s*$/, '').replace(/\s+/g, ' ').replace(/[\s;,.]+$/, '').trim();
+    let said = source.slice(start.index + start[0].length, end).replace(/\s*-{2,}\s*$/, '').replace(/\s+/g, ' ').replace(/[\s;,.]+$/, '').trim();
+    for (let open; (open = withoutWrap(said, 0)) !== null;) {
+        said = open.replace(/[\s;,.]+$/, '').trim();
+        // "[as in canon]", "{not known yet}": nobody is named.
+        if (RE_UNCHANGED.test(said) || /^(?:unknown|unclear|undecided|not|nobody|n\/?a|null|tbd)\b/i.test(said)) return null;
+    }
+    if (RE_AS_BEFORE.test(said)) return null;
     // "Name (what is different)", or with a comma, a dash or a colon in place of the bracket.
     const m = /^([^(,;:–—]{2,}?)\s*(?:\((.*?)\)?|(?:[,;:–—]|\s-\s)\s*(.+))?$/.exec(said);
     // "Player=S03" is a state for somebody the bot calls "Player".
-    return m && !/^[A-Z]{1,4}\d{2}[A-Z]{0,5}$/.test(m[1]) ? { name: m[1].trim(), text: (m[2] ?? m[3] ?? '').trim().slice(0, CHANGES_LIMIT.player) } : null;
+    if (!m || /^[A-Z]{1,4}\d{2}[A-Z]{0,5}$/.test(m[1])) return null;
+    const name = m[1].trim(), text = bare(m[2] ?? m[3] ?? '').slice(0, CHANGES_LIMIT.player);
+    return text && RE_AS_BEFORE.test(text) ? { name, text: '', same: true } : { name, text };
 }
 
 /** One name with capitals, and the start of a note on several people at once: "Dabi, Himiko Toga and Magne (in custody)". */
@@ -1047,15 +1138,58 @@ const RE_NAME_AND_MORE = new RegExp(`^[\\s;,|]*(${NAME_WORDS}),\\s+\\p{Ll}[^;|()
 /** The people of such a list; "Star and Stripe" is one. */
 const eachName = list => list.split(/\s*,\s*(?:and\s+|&\s*)?|(?<!\bStars?)\s+(?:and|&)\s+(?!Stripes?\b)/).map(x => x.trim()).filter(Boolean);
 
+/** Where the bracket at this place closes, or -1. */
+function closing(text, at) {
+    for (let i = at, depth = 0; i < text.length; i++) {
+        if (text[i] === '(') depth++;
+        else if (text[i] === ')' && --depth === 0) return i;
+    }
+    return -1;
+}
+/** A note without a second pair of brackets round all of it: "{Dabi} ({captured})". */
+function bare(text) {
+    let out = text.trim();
+    while (out[0] === '(' && closing(out, 0) === out.length - 1) out = out.slice(1, -1).trim();
+    return out;
+}
+/**
+ * The text without the bracket or the quotation mark at this place, and without the one that closes it. Where a name is to begin it
+ * is no part of the name: the bot has put the whole list in it, one person or only the name ("[Dabi (captured), Toga (free)]",
+ * "{Dabi} (captured)", '"Mirko (lost both legs)"'). The length stays as it was.
+ * @returns {string|null} null without such a sign, or where it does belong to the name: '"Kai" Mori (left-handed)'
+ */
+function withoutWrap(text, at) {
+    const isQuote = text[at] === '"' || text[at] === '“';
+    if (!isQuote && text[at] !== '(') return null;
+    let end = isQuote ? -1 : closing(text, at);
+    if (isQuote) for (let i = at + 1, depth = 0; i < text.length && end < 0; i++) {
+        if (text[i] === '(') depth++;
+        else if (text[i] === ')') depth = Math.max(0, depth - 1);
+        else if (!depth && (text[i] === '"' || text[i] === '”')) end = i;
+    }
+    if (end < 0) return `${text.slice(0, at)} ${text.slice(at + 1)}`;
+    const inner = text.slice(at + 1, end), after = text.slice(end + 1);
+    if (isQuote && !/^\s*(?:[(;,|:–—-]|$)/.test(after)) return null;
+    // Round the name alone, or the name and another one of the same person: what is said of them stands behind.
+    const isName = (!/[(;|:]|\s[-–—]\s/.test(inner) && /^\s*[(:–—-]/.test(after)) || (/^[^(;|:,]+\((?:\p{Lu}[\p{L}.'’-]*\s*){1,4}\)\s*$/u.test(inner) && /^\s*(?:\([^()]*\)|[:–—-])/.test(after));
+    return `${text.slice(0, at)} ${inner}${isName ? ' ' : ';'}${after}`;
+}
+
 function readField(body, field) {
     const out = [];
-    const source = standard(body);
+    let source = standard(body);
     for (const start of source.matchAll(field)) {
         let i = start.index + start[0].length;
         while (i < source.length) {
             const rest = source.slice(i);
             // The next field of the comment: Cast, another Changed, or somebody's state code.
             if (/^[\s;,|]*(?:Cast|Changed|Happened|Player|Scene|Stage)\s*[:=]/i.test(rest) || /^[\s;,|]*[^;,|=()]{2,80}=\s*[A-Z]{1,4}\d{2}/.test(rest)) break;
+            const at0 = i + /^[\s;,|]*(?:and\s+)?/.exec(rest)[0].length, open = withoutWrap(source, at0);
+            if (open !== null) {
+                source = open;
+                i = at0 + 1;
+                continue;
+            }
             const head = RE_SEVERAL_NAMES.exec(rest) ?? /^[\s;,|]*(?:and\s+)?([^;,|()]{2,60}?)\s*(?=\()/.exec(rest) ?? RE_NAME_AND_MORE.exec(rest);
             if (!head) {
                 // Written with a dash or a colon instead of brackets, one person after the other.
@@ -1086,7 +1220,7 @@ function readField(body, field) {
             i = at;
         }
     }
-    return out.map(x => ({ name: x.name, text: x.text.replace(/\s+/g, ' ').trim().slice(0, CHANGES_LIMIT.chars) })).filter(x => /[a-z\u3040-\u9fff]/i.test(x.name) && !/^(?:none|no|nobody|no[- ]?one|nothing|n\/?a|null|no changes?)$/i.test(x.name));
+    return out.map(x => ({ name: x.name.replace(/\s*[:–—-]+$/, ''), text: bare(x.text.replace(/\s+/g, ' ')).slice(0, CHANGES_LIMIT.chars) })).filter(x => /[a-z\u3040-\u9fff]/i.test(x.name) && !/^(?:(?:no|n\/?a|null)$|(?:none|nobody|no[- ]?one|nothing|no (?:\w+ )?changes?)(?![\p{L}\p{N}]))/iu.test(x.name));
 }
 
 /**
@@ -1103,6 +1237,8 @@ function readField(body, field) {
 export function readChanges(messages) {
     const notes = [], codes = [], seen = new Map(), answers = [], replies = [], players = [];
     let speaker = null, declared = null;
+    // "Izuku Midoriya (same as before)" is what was said of him last.
+    const plays = ({ same, ...player }, era, at) => players.push({ ...player, text: (same && players.findLast(p => p.speaker === speaker && plainLetters(p.name).toLowerCase() === plainLetters(player.name).toLowerCase())?.text) || player.text, era, at, speaker });
     (messages ?? []).forEach((m, i) => {
         if (m?.is_user) speaker = m.name ?? null;
         if (!m || m.is_user) return;
@@ -1113,7 +1249,7 @@ export function readChanges(messages) {
             const given = codesIn(earlier.body), player = parsePlayer(earlier.body);
             for (const note of parseChanged(earlier.body)) notes.push({ ...note, era: earlier.era, at: i, given });
             for (const answer of parseHappened(earlier.body)) answers.push({ ...answer, era: earlier.era, at: i });
-            if (player) players.push({ ...player, era: earlier.era, at: i, speaker });
+            if (player) plays(player, earlier.era, i);
         }
         const { era, body } = current, given = codesIn(body);
         for (const x of given) {
@@ -1131,7 +1267,7 @@ export function readChanges(messages) {
         for (const note of parseChanged(body)) notes.push({ ...note, era, at: i, given });
         for (const answer of parseHappened(body)) answers.push({ ...answer, era, at: i });
         const player = parsePlayer(body);
-        if (player) players.push({ ...player, era, at: i, speaker });
+        if (player) plays(player, era, i);
         const cast = castIn(body);
         // `there` is who stands in the scene in person: someone canon has dead by now, reply after reply, is alive here.
         replies.push({ era, names: [...cast.flatMap(x => [x, x.replace(/\s*\([^)]*\)/g, '')]), ...given.flatMap(g => g.names)], there: standing(cast) });
@@ -1152,7 +1288,7 @@ export function readChanges(messages) {
 const DECLARED_FOR = 10;
 
 /** The names after "Cast:" in a routing comment, each with its note in brackets. */
-export const castIn = body => castField(standard(body))?.people ?? [];
+export const castIn = body => [...castField(standard(body))?.people ?? []];
 /** Those of them who stand in the scene in person. */
 const standing = cast => cast.filter(isThere).map(x => x.replace(/\s*\([^)]*\)/g, ''));
 
@@ -1165,20 +1301,21 @@ const standing = cast => cast.filter(isThere).map(x => x.replace(/\s*\([^)]*\)/g
  * by what the player wrote when the HUD has none. The list's own `pending` is the same for a message not answered yet.
  * `stage` is what the bot says about how far an event on several fronts has got, for a reply that names no scene of it.
  * `there` are the people its Cast line has in the scene in person, `codes` the states it gives them. `set` is whether the player
- * has set the stage to this period with the message it answers.
- * @returns {{era: string|null, code: string|null, stage: number|'over'|null, there: string[], paused: boolean, gap: number, set: boolean}[] & {pending: number}}
+ * has set the stage to this period with the message it answers, `anew` whether that message says that it starts again, and `turned` whether
+ * the HUD's clock has gone back with this reply.
+ * @returns {{era: string|null, code: string|null, stage: number|'over'|null, there: string[], paused: boolean, gap: number, set: boolean, anew: boolean, turned: boolean}[] & {pending: number}}
  */
 export function sceneTrail(messages) {
     /** Neither the player's nor the bot's: a comment, a line of the narrator, the call of a tool, a picture made on the side. */
     const isNotice = m => !!m.extra && (/^(?:narrator|comment)$/.test(m.extra.type ?? '') || !!m.extra.tool_invocations?.length || (!!m.is_system && !!(m.extra.media?.length || m.extra.image))) && !/MHA_CURRENT/.test(m.mes ?? '') && !RE_HUD_HEAD.test(m.mes ?? '');
     const trail = [];
-    let aside = false, before = '', said = 0, era = null, back = 0, stage = null;
+    let aside = false, before = '', reply = '', said = 0, told = [], era = null, back = 0, stage = null, anew = false;
     const clocks = new Map();
     for (const m of messages ?? []) {
         if (!m) continue;
-        if (m.is_user) { const cmd = RE_USER_STAGE.exec(String(m.mes ?? '')); if (cmd) stage = normalizeEra(cmd[1] ?? cmd[2]); aside = isAside(m.mes); if (!aside) said = Math.max(said, skipMinutes(m.mes, clocks.get(era))); continue; }
+        if (m.is_user) { const cmd = RE_USER_STAGE.exec(String(m.mes ?? '')); if (cmd) { stage = normalizeEra(cmd[1] ?? cmd[2]); anew = RE_ANEW.test(String(m.mes).replace(cmd[0], ' ')); } told.push(m.mes); aside = isAside(m.mes); if (!aside) said = Math.max(said, skipMinutes(m.mes, clocks.get(era), reply)); continue; }
         if (isNotice(m)) continue;
-        const mes = String(m.mes ?? '');
+        const mes = reply = String(m.mes ?? '');
         const current = parseCurrent(mes);
         const choice = current ? parseSceneChoice(current.body) : null;
         // A player who gives directions in brackets is playing all the same: then the HUD has moved on.
@@ -1186,22 +1323,26 @@ export function sceneTrail(messages) {
         era = current?.era ?? era;
         const time = parseHud(mes)?.fields?.time ?? '', passed = time && clocks.has(era) ? minutesBetween(clocks.get(era), time) : null;
         const paused = aside && (!stand || stand === standOf(before));
-        trail.push({ era: current?.era ?? null, set: !!stage && stage === current?.era, code: choice?.code ?? null, codes: current ? codesIn(current.body) : [], stage: current ? parseStage(current.body) : null, there: current ? standing(castIn(current.body)) : [], paused, gap: paused ? 0 : passed?.sure ? passed.minutes : Math.max(passed?.minutes ?? 0, said) });
+        trail.push({ era: current?.era ?? null, set: !!stage && stage === current?.era, anew: !!stage && anew, turned: !!passed?.back, code: choice?.code ?? null, codes: current ? codesIn(current.body) : [], stage: current ? parseStage(current.body) : null, there: current ? standing(castIn(current.body)) : [], paused, gap: paused ? 0 : passed?.sure && !passed.least ? passed.minutes : Math.max(passed?.least ? leastPassed(passed, clocks.get(era), time, told) : passed?.minutes ?? 0, said) });
         // A look back leaves the clock of the present alone. One that goes on for long is the bot putting its clock right.
         if (time && (!passed?.back || ++back >= LOOK_BACK_ENDS)) { clocks.set(era, time); back = 0; }
         said = 0;
+        told = [];
         stage = null;
         if (!aside || stand) before = mes;
     }
     trail.pending = said;
     return trail;
 }
+/** "Set stage MHA-18. We start the war from the beginning." */
+const RE_ANEW = /\b(?:start(?:s|ing)?|begin(?:s|ning)?|restart|redo|replay|repeat|again|anew|over|reset|rewind|(?:go|going|back) (?:back )?to)\b/i;
 /** The clock and the scene line of a reply's HUD. */
 const standOf = mes => { const f = parseHud(mes)?.fields; return f ? `${f.time ?? ''}|${f.scene ?? f.stage ?? ''}` : ''; };
 /** Commands that ask the bot for a report and leave the scene where it is. */
 const RE_REPORT = /^(?:hud: ?\w+|status|save(?: state| game)?|checkpoint|pause|recap|(?:show|list) (?:the |my )?(?:ledger|inventory|profile|resources|relationships?|known information|divergences?|viable canon beats|blocked canon beats|status|hud|stats?))[.!]*$/i;
 /** Whether a message is nothing but a word beside the story: "[OOC: what is my name?]", "Status." */
-export function isAside(text) {
+export const isAside = kept(onlyAside);
+function onlyAside(text) {
     let t = String(text ?? '').trim(), rest = '';
     if (!/\bOOC\b/i.test(t) && t.length > 60) return false;
     for (let m; (m = /([([{])\s*\1?\s*\/?OOC\b/i.exec(t));) {
@@ -1222,7 +1363,8 @@ export function splitSceneLine(value) {
     if (eraMatch) v = v.slice(eraMatch[0].length).replace(/^[\s—–:-]+/, '');
     const bar = v.indexOf('|');
     const title = (bar >= 0 ? v.slice(0, bar) : v).trim();
-    const beat = bar >= 0 ? v.slice(bar + 1).trim() : '';
+    // ("Sports Festival | Now: the crowd settles" in the HUD of older versions of the bot.)
+    const beat = bar >= 0 ? v.slice(bar + 1).trim().replace(/^Now\s*:\s*/i, '') : '';
     return { era, title, beat };
 }
 
@@ -1556,7 +1698,7 @@ function dateIn(text) {
  */
 export const dayOfYear = text => dateIn(text)?.day ?? null;
 
-const SKIP_NUMBER = String.raw`half\s+an?|\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:a\s+)?few|several|(?:a\s+)?couple(?:\s+of)?`;
+const SKIP_NUMBER = String.raw`half\s+an?|\d{1,3}(?:[.,]\d{1,2})?|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:a\s+)?few|several|(?:a\s+)?couple(?:\s+of)?`;
 const SKIP_COUNT = Object.freeze({ a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, few: 3, several: 4, couple: 2 });
 const SKIP_UNIT = Object.freeze({ day: 1, week: 7, month: 30, year: 365 });
 const RE_SKIP_SPAN = new RegExp(String.raw`(?:\b(${SKIP_NUMBER})\s+)?\b(day|week|month|year)(s?)\s+(?:later|pass(?:es|ed)?|go(?:es)?\s+by|went\s+by|(?:slid(?:e|es)?|slip(?:s|ped)?|roll(?:s|ed)?|fl(?:y|ies|ew)|crawl(?:s|ed)?|drag(?:s|ged)?|tick(?:s|ed)?)\s+(?:by|past)|ha(?:ve|s)\s+passed)\b(?!\s+(?:since|than)\b)`, 'i');
@@ -1573,7 +1715,8 @@ const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'satur
 const DAY_PARTS = [[/\bmidnight\b/i, 0], [/\blate[\s-]night\b|\bsmall hours\b|\bbefore dawn\b|\bpre-?dawn\b/i, 2], [/\bdawn\b|\bday ?break\b|\bsunrise\b|\bearly[\s-]morning\b/i, 6], [/\bmorning\b/i, 9], [/\bnoon\b|\bmidday\b/i, 12],
     [/\bafternoon\b/i, 15], [/\bevening\b|\bdusk\b|\bsunset\b|\bnightfall\b/i, 19], [/\bnight\b/i, 22]];
 /** What a HUD's Time line says: "Mid-June · 14:26 (Afternoon)", "Day 3, 2:15 PM", "Late Autumn · Night". */
-function readClock(text) {
+const readClock = kept(clockIn);
+function clockIn(text) {
     const t = String(text ?? ''), clock = /\b(\d{1,2}):(\d{2})(?!\d)\s*([ap])?\.?m?\b/i.exec(t) ?? /\b(\d{1,2})\.(\d{2})(?![\d.])\s*([ap])?\.?m?\b/i.exec(t) ?? /\b(\d{1,2})()\s*([ap])\.?m\b/i.exec(t), date = dateIn(t);
     let min = null;
     if (clock && Number(clock[1]) < 24 && Number(clock[2]) < 60) min = (clock[3] ? (Number(clock[1]) % 12) + (clock[3].toLowerCase() === 'p' ? 12 : 0) : Number(clock[1])) * 60 + Number(clock[2]);
@@ -1588,24 +1731,35 @@ function readClock(text) {
  * The time that passes in the story from one HUD Time line to the next. Two clocks give the minutes. Parts of the day
  * give something only when one lies between them ("afternoon" to "evening" may be five minutes).
  * @returns {{minutes: number, sure: boolean, back?: boolean}|null} null when the two lines do not tell; `sure` when both
- *   have a clock, `back` when the later line lies before the earlier one: a slip or a look back
+ *   have a clock, `back` when the later line lies before the earlier one: a slip or a look back, `least` when the labels
+ *   say only that one month or part of a month has given way to the next: it is that long at least
+ * @param {boolean} [apart] Take such labels for as far apart as their middles, all the same: the player has asked for a skip
  */
-export function minutesBetween(from, to) {
+export function minutesBetween(from, to, apart = false) {
     const a = readClock(from), b = readClock(to), sure = a.min !== null && b.min !== null, back = { minutes: 0, sure, back: true };
-    let days = 0;
-    if (a.day !== null && b.day !== null) {
+    let days = 0, least = false;
+    // "Late March", then "Early April", or "March", then "April": that a midnight lies between them is all it tells, so the clocks count, and a day at the most.
+    if (a.exact === b.exact && (a.exact === 'third' || a.exact === 'month')) {
+        const all = a.exact === 'month' ? 12 : 36, place = x => {
+            const month = MONTH_BEGINS.findLastIndex(d => d < x.day);
+            return all === 12 ? month : month * 3 + [5, 15, 25].indexOf(x.day - MONTH_BEGINS[month]);
+        };
+        least = !apart && (place(b) - place(a) + all) % all === 1;
+    }
+    if (!least && a.day !== null && b.day !== null) {
         days = (b.day - a.day + 365) % 365;
         // "Late October" and "October 28" are the same time told differently.
         if (a.exact !== b.exact && (days <= 16 || days >= 349)) days = 0;
         if (days > 180) return back;
     }
     if (!days && a.nth !== null && b.nth !== null) {
-        if (b.nth < a.nth) return back;
-        days = b.nth - a.nth;
+        if (b.nth < a.nth && !least) return back;
+        days = Math.max(0, b.nth - a.nth);
     }
     if (!days && a.week !== null && b.week !== null) days = (b.week - a.week + 7) % 7;
-    if (!days && b.next && !a.next) days = 1;
-    if (!sure && (a.hour === null || b.hour === null)) return days ? { minutes: days * 1440, sure: false } : null;
+    if (!days && ((b.next && !a.next) || least)) days = 1;
+    const more = least ? { least } : {};
+    if (!sure && (a.hour === null || b.hour === null)) return days ? { minutes: days * 1440, sure: false, ...more } : null;
     let rest = sure ? b.min - a.min : (b.hour - a.hour) * 60;
     if (!days && !sure) {
         // Round the clock: from "Night" to "Late Night" or back it is the same night.
@@ -1621,11 +1775,22 @@ export function minutesBetween(from, to) {
         if (rest < 0 && (rest > -180 || (today && !night))) return rest > -180 ? { minutes: 0, sure } : back;
         if (rest < 0) rest += 1440;
     }
-    return { minutes: Math.max(0, Math.round(days * 1440 + rest)), sure };
+    return { minutes: Math.max(0, Math.round(days * 1440 + rest)), sure, ...more };
+}
+/** "Later", "A bit later", "Much later" on a line of its own: hours or days, and days when the date has moved on as well. */
+const RE_LATER_LINE = /^[^\p{L}\p{N}\n]*(?:(?:much|way|even|some|a|time|little|bit|while|few|days?|sometime)\s+){0,4}later(?:\s+(?:on|again|once\s+(?:again|more)|that\s+\w+))?[^\p{L}\p{N}\n]*$/imu;
+/** "The next few days bring rain", "the weeks went by", "we use the other days for the decorations", "the rest of the week is quiet": days that have gone by. (Not "the exam is in a few days", "some days ago".) */
+const RE_DAYS_ON = /(?<!\b(?:in|within|last|past|previous)\s(?:just\s|about\s|only\s|a\s|the\s){0,2})\b(?:next|following|other|few|several|couple\s+of|many|some)\s+(?:few\s+|couple\s+(?:of\s+)?|more\s+)?(?:days|weeks)\b(?!\s+(?:ago|before|earlier|back|left|until|till|away|from\s+now)\b)|\b(?:days|weeks)\s+(?:go(?:es)?|went|pass(?:es|ed)?|kept|keep|roll(?:ed)?|fly|flew|flow(?:ed)?|slip(?:ped)?|turn(?:ed)?|blur(?:red)?|drag(?:ged)?|crawl(?:ed)?)\b|\b(?:rest|remainder)\s+of\s+(?:the|my|our|his|her|their|that|this)\s+(?:weekly\b|week\b(?!\s*-?\s*end)|month\b|days\b)/i;
+/** From "Early May" to "Mid-May" it is a night, unless the player has let more time pass in between, or has asked for a skip and not said how long. */
+function leastPassed(passed, from, to, told) {
+    // (More than the night the scene goes on into: "LATER" between 22:00 and 01:00 is an hour or two.)
+    const on = passed.minutes > 720;
+    const far = told.some(x => { const t = outsideQuotes(x), asked = skipAsked(t, from); return (on && (RE_LATER_LINE.test(t) || RE_DAYS_ON.test(t))) || (asked && !asked.minutes) || RE_SKIP_VAGUE.test(t) || skipGoal(t) || (RE_DAY_OF.test(t.trim()) && skipMinutes(x, from)); });
+    return Math.max(passed.minutes, far ? minutesBetween(from, to, true)?.minutes ?? 0 : 0, ...told.map(x => skipMinutes(x, from)));
 }
 /** The start of a sentence, a line or a clause, with the small words that may stand before a skip: "And then, about". */
 const SKIP_START = String.raw`(?:^|[.!?…:;\n(\[])[\s.…>-]*(?:(?:a+nd|then|so|as|after|once|about|around|roughly|only|just|almost|nearly|over|another|some|maybe|exactly|until|when|the|these|those|my|our|next|in\s+the\s+end)[\s,]+){0,4}`;
-const RE_SPAN = new RegExp(String.raw`(?:${SKIP_START}|,\s*(?:(?:a+nd|then|until|about|around|some|almost|nearly)\s+){1,3})(?:(${SKIP_NUMBER})\s+(?:more\s+|whole\s+|long\s+)?)?(minute|hour|night|day|week|month|year)(s?)\s+(?:later|pass(?:es|ed)?|go(?:es)?\s+by|went\s+by|(?:slid(?:e|es)?|slip(?:s|ped)?|roll(?:s|ed)?|fl(?:y|ies|ew)|crawl(?:s|ed)?|drag(?:s|ged)?|tick(?:s|ed)?)\s+(?:by|past)|ha(?:ve|s)\s+(?:passed|gone\s+by))\b(?!\s+(?:since|than)\b|,?\s+\w+(?:\s+would|\s+will|'d|'ll)\b)`, 'gi');
+const RE_SPAN = new RegExp(String.raw`(?:${SKIP_START}|,\s*(?:(?:a+nd|then|until|about|around|some|almost|nearly)\s+){1,3})(?:(?<!\d[.,])(${SKIP_NUMBER})\s+(?:more\s+|whole\s+|long\s+)?)?(minute|hour|night|day|week|month|year)(s?)\s+(?:later|pass(?:es|ed)?|go(?:es)?\s+by|went\s+by|(?:slid(?:e|es)?|slip(?:s|ped)?|roll(?:s|ed)?|fl(?:y|ies|ew)|crawl(?:s|ed)?|drag(?:s|ged)?|tick(?:s|ed)?)\s+(?:by|past)|ha(?:ve|s)\s+(?:passed|gone\s+by))\b(?!\s+(?:since|than)\b|,?\s+\w+(?:\s+would|\s+will|'d|'ll)\b)`, 'gi');
 const RE_NEXT = /(?:^|[.!?…:;\n(\[])[\s.…>-]*(?:(?:a+nd|then)\s+)?(?:on\s+|over\s+|for\s+)?(the\s+)?(?:next|following)\s+(?:few\s+)?(days?|morning|afternoon|evening|night|week(?:end)?|month|year)\b(['’]s\b)?(?:\s+([\p{L}']+))?/giu;
 /** What "the next week" lets pass. A day, a morning or a night is over with the night before it. */
 const NEXT_MINUTES = Object.freeze({ days: 4320, week: 10080, weekend: 4320, month: 43200, year: 525600 });
@@ -1633,13 +1798,13 @@ const RE_NEXT_GOES_ON = /^(?:at|in|on|by|around|after|before|when|while|as|comes
 /** A length not given: "Much later", "Aaand as more time passed", "And then after my rest, time passes". */
 const RE_A_WHILE = new RegExp(String.raw`${SKIP_START}(?:(?:(?:much|way)\s+)+|(?:a\s+)?(?:long|good)\s+(?:while|time)\s+|quite\s+(?:a\s+while|some\s+time)\s+)later\b(?!\s+than\b)|(?:${SKIP_START}|,\s*(?:a+nd\s+|then\s+)*)(?:(?:some|more|much|enough|a\s+lot(?:\s+of)?|lots(?:\s+of)?|a\s+(?:long|good))\s+)*time\s+(?:passes|passed|goes\s+by|went\s+by|flies|flew|has\s+passed)\b(?!\s+(?:so|very|too|as|slow|quick|like|differently|since|when|while)\w*)`, 'i');
 const SKIP_UNITS = 'minute|hour|night|day|week|month|year';
-/** Not a word against it before the skip: "no time skip, please", "don't skip ahead". */
-const NOT_REFUSED = String.raw`(?<!\b(?:no|not|never|don['’]?t|won['’]?t|without|avoid)\s(?:(?:do|want|need|any|an?|the|another|more|to|please)\s){0,3})`;
+/** Not a word against it before the skip: "no time skip, please", "don't skip ahead", "I did not ask for a time skip", "instead of a time skip", "before we timeskip", "undo the time skip", "why did you time skip?" (Not "I get off at the bus stop *time skip*", "never before *time skip*".) */
+const NOT_REFUSED = String.raw`(?<!\b(?:(?:no|not|never|don['’]?t|didn['’]?t|won['’]?t|without|avoid|undo|fewer|less|instead\s+of|rather\s+than|hold\s+off\s+on)\s(?:(?:do|doing|want|need|ask|asked|for|any|an?|the|that|this|you\sto|another|more|to|please)\s){0,3}|stop\s(?:doing|the|that|this|these|any)\s|why\sdid\s(?:you|we)\s|before\s(?:(?:we|you|i|do|the|any|an?|another)\s){1,2}))`;
 const SKIP_ASK = String.raw`(?:(?:let['’]?s|let\s+us|please|we|now|just|and|then|can\s+(?:we|you)|could\s+(?:we|you)|i(?:['’]d|\s+would)\s+like\s+to|i\s+want\s+to|i\s+wanna)\s+(?:do\s+)?)*`;
 /** "timeskip 3 days", "a 3 day time skip" */
-const RE_TIME_SKIP = new RegExp(String.raw`${NOT_REFUSED}\b(?:(${SKIP_NUMBER})[\s-]+(${SKIP_UNITS})(s?)[\s-]+)?time[\s-]?skip\b([^.\n]{0,60})`, 'i');
+const RE_TIME_SKIP = new RegExp(String.raw`${NOT_REFUSED}\b(?:(${SKIP_NUMBER})[\s-]+(${SKIP_UNITS})(s?)[\s-]+)?time[\s-]?skip\b((?:[^.\n]|(?<=\d)\.(?=\d)){0,60})`, 'i');
 /** "skip ahead two weeks", "fast forward" */
-const RE_SKIP_AHEAD = new RegExp(String.raw`${SKIP_START}${SKIP_ASK}${NOT_REFUSED}(?:skip\s+(?:(?:way|far)\s+)?(?:ahead|forward)|jump\s+(?:(?:way|far)\s+(?:ahead|forward)|ahead\s+in\s+time)|fast[\s-]?forward)\b(?!\s+of\b)([^.\n]{0,60})`, 'i');
+const RE_SKIP_AHEAD = new RegExp(String.raw`${SKIP_START}${SKIP_ASK}${NOT_REFUSED}(?:skip\s+(?:(?:way|far)\s+)?(?:ahead|forward)|jump\s+(?:(?:way|far)\s+(?:ahead|forward)|ahead\s+in\s+time)|fast[\s-]?forward)\b(?!\s+of\b)((?:[^.\n]|(?<=\d)\.(?=\d)){0,60})`, 'i');
 /** "skip two weeks" */
 const RE_SKIP_LENGTH = new RegExp(String.raw`${SKIP_START}${SKIP_ASK}${NOT_REFUSED}skip\s+(?:by\s+|about\s+|the\s+next\s+)?(${SKIP_NUMBER})\s+(${SKIP_UNITS})(s?)\b(?!\s+of\b)`, 'i');
 /** "skip to the next morning" */
@@ -1660,33 +1825,76 @@ const RE_SKIP_GOAL = /^[\s,:(-]*(?:(?:ahead|forward|straight|right)\s+)*(?:to|un
 const RE_SKIP_TAIL = new RegExp(String.raw`^[^.\n]{0,40}?\b(${SKIP_NUMBER})\s+(${SKIP_UNITS})(s?)\b`, 'i');
 /** Words of someone who is telling of another time. */
 const RE_RECALL = /\b(?:remember(?:s|ed|ing)?|recall(?:s|ed|ing)?|memor(?:y|ies)|back then|ago|that day|flashbacks?|reminisc\w+|when i was|used to)\b/i;
+/** How many of its unit a number stands for: "half a", "1.5", "1,5", "a couple of". With none, "months later" means a few of them. */
+function countOf(number, plural) {
+    const word = String(number ?? '').toLowerCase().replace(/^a\s+/, '').replace(/\s+of$/, '').trim();
+    return /^half\b/.test(word) ? 0.5 : /^\d/.test(word) ? Number(word.replace(',', '.')) : (SKIP_COUNT[word] ?? (plural ? 3 : 1));
+}
 const SPAN_MINUTES = Object.freeze({ minute: 1, hour: 60, night: 1440, day: 1440, week: 10080, month: 43200, year: 525600 });
 function countMinutes(number, unit, plural) {
-    const word = String(number ?? '').toLowerCase().replace(/^a\s+/, '').replace(/\s+of$/, '').trim();
-    return (/^half\b/.test(word) ? 0.5 : /^\d+$/.test(word) ? Number(word) : (SKIP_COUNT[word] ?? (plural ? 3 : 1))) * SPAN_MINUTES[unit.toLowerCase()];
+    return countOf(number, plural) * SPAN_MINUTES[unit.toLowerCase()];
 }
 /** The same for a match of RE_SPAN. "The night passes" is the rest of that night, and "The day goes by" ends on the same day. */
 const spanMinutes = m => (!m[1] && !m[3] && /^(?:minute|hour|night|day)$/i.test(m[2]) && !/\b(?:another|next)\b/i.test(m[0]) ? (/^night$/i.test(m[2]) ? 720 : 0) : countMinutes(m[1], m[2], m[3]));
+/** "One and a half years", "a year and a half" and "1½ years" in figures: "1.5 years". */
+const HALF_NUMBER = String.raw`\b(\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+`;
+const RE_HALF_BEFORE = new RegExp(String.raw`${HALF_NUMBER}and\s+a\s+half\s+(?=(?:${SKIP_UNITS})s?\b)`, 'gi'), RE_HALF_BEHIND = new RegExp(String.raw`${HALF_NUMBER}(${SKIP_UNITS})s?\s+and\s+a\s+half\b`, 'gi');
+const halvesInFigures = text => text.replace(/½\s+(?=an?\b)/g, 'half ').replace(/(\d{1,3})?\s?½/g, (all, n) => `${/^\s/.test(all) ? ' ' : ''}${n ?? 0}.5`)
+    .replace(RE_HALF_BEFORE, (all, n) => `${countOf(n) + 0.5} `).replace(RE_HALF_BEHIND, (all, n, unit) => `${countOf(n) + 0.5} ${unit}s`);
+/**
+ * A text typed in small letters the way others write it: "I" for "i", and a capital where a sentence begins. What tells "on monday we have
+ * a test, so i ask him for his notes" from a jump to Monday is "I ask", and the patterns go by that.
+ */
+const SMALL_I = String.raw`(?<![\p{L}\p{N}.'’&/-])i(?=['’](?:m|ve|ll|d)(?!\p{L})|[\s,;:!?…)*"”—–]|\.(?!\p{L})|$)`;
+const RE_HAS_SMALL_I = new RegExp(SMALL_I, 'u'), RE_SMALL_I = new RegExp(SMALL_I, 'gu'), RE_SENTENCE_SMALL = /(^[^\p{L}\p{N}\n]*|(?<!\.)\.\s+|[!?]\s+|\n[^\p{L}\p{N}\n]*)(\p{Ll})/gu;
+const asOthersWrite = text => (!RE_HAS_SMALL_I.test(text) && /\p{Lu}/u.test(text) ? text : text.replace(RE_SMALL_I, 'I').replace(RE_SENTENCE_SMALL, (all, before, c) => before + c.toUpperCase()));
 /** What a player's message says outside quotation marks: what somebody says in them is not the player letting time pass. */
 // (A row of a thousand dots or empty lines says no more than three of them, and would take the patterns seconds.)
-const outsideQuotes = text => String(text ?? '').replace(/([\s.…>=-])\1{7,}/g, '$1$1$1').replace(/[*_~]+/g, '').replace(/"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/g, ' " ');
+const outsideQuotes = text => halvesInFigures(asOthersWrite(String(text ?? '')).replace(/([\s.…>=-])\1{7,}/g, '$1$1$1').replace(/[*_~]+/g, '').replace(/"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/g, ' " '));
 /** The minutes until what a skip is to: "to the next morning"; null when it does not say. */
 function goalMinutes(tail) {
     const m = RE_SKIP_GOAL.exec(tail);
     return !m ? null : /^(?:week|month|year)$/i.test(m[1] ?? '') ? SPAN_MINUTES[m[1].toLowerCase()] : 720;
 }
+/** Goals of a skip that lie within the day or the week, with the hour that stands for each: "to lunch", "to after school", "to tonight". */
+const NEAR_GOALS = [['breakfast', 7.5], ['dawn|sunrise', 6], ['morning', 9], ['after\\s+lunch', 13.5], ['noon|midday|lunch(?:\\s*(?:time|break|hour))?', 12.5], ['after\\s+dinner', 20], ['dinner(?:\\s*time)?|supper|evening|dusk|sunset|nightfall|end\\s+of\\s+the\\s+day', 19],
+    ['after\\s+(?:the\\s+)?school(?:\\s+day)?|(?:the\\s+)?end\\s+of\\s+the\\s+school\\s+day|afternoon', 16], ['tonight|night|bed\\s?time|curfew', 21.5], ['midnight', 24],
+    // (A place or a lesson: a few hours at the most.)
+    ['(?:after|(?:the\\s+)?end\\s+of)\\s+(?:the\\s+)?(?:class(?:es)?|lessons?|training|practice|work|patrol)|class|lessons?|homeroom|training|practice|cafeteria|canteen|gym|classroom|library|roof(?:top)?|locker\\s+rooms?|room|home', null]]
+    .map(([words, hour]) => [new RegExp(`^(?:${words})$`, 'i'), hour, words]);
+const RE_NEAR_GOAL = new RegExp(String.raw`^[\s,:(-]*(?:(?:ahead|forward|straight|right)\s+)*(?:to|until|till)\s+(?:the\s+|my\s+|our\s+|that\s+|this\s+)?(?:(?:early|late|later\s+(?:that|in\s+the)|same)\s+)?(?:(?:(?:next|coming)\s+)?(${WEEKDAYS.join('|')})|(${NEAR_GOALS.map(g => g[2]).join('|')}))\b(?!['’-]|\s+(?:of|before|after|when|where|that|camp|year|week|month|with|against|exams?|finals|festival|trip|arc|in)\b)`, 'i');
+/**
+ * The minutes until such a goal by the HUD's clock; null when it is another one. "Time skip to the evening of the raid" and
+ * "to training, late June" name more than an hour, and the story may be in another arc then.
+ */
+function nearGoal(tail, clock) {
+    const m = RE_NEAR_GOAL.exec(tail);
+    if (!m || dateIn(tail) || /\b(?:spring|summer|autumn|winter|graduation)\b/i.test(tail) || TIMES.some(t => tail.search(t.re) >= 0)) return null;
+    const now = readClock(clock);
+    if (m[1]) return now.week === null ? 720 : ((WEEKDAYS.indexOf(m[1].toLowerCase()) - now.week + 7) % 7 || 7) * 1440;
+    const hour = NEAR_GOALS.find(([re]) => re.test(m[2]))[1];
+    const on = hour === null || now.hour === null ? 3 : (hour - now.hour + 24) % 24;
+    // ("To lunch" at a quarter to one is not the lunch of the next day. But in the forenoon "to morning" is the next one.)
+    return on > 22 && hour > 9 ? 60 : Math.max(60, Math.round(on * 60));
+}
 /**
  * The skip a player asks for in so many words.
  * @param {string} t The message, without what is said in quotation marks
+ * @param {string} [clock] The HUD's Time line before it
  * @returns {{minutes: number|null, spoken: boolean}|null} `minutes` null when no length is given; `spoken` when it is only talked of: "a time skip"
  */
-function skipAsked(t) {
+function skipAsked(t, clock = '') {
     let vague = null;
-    const time = RE_TIME_SKIP.exec(t);
-    if (time) {
-        const tail = RE_SKIP_TAIL.exec(time[4]), minutes = time[2] ? countMinutes(time[1], time[2], time[3]) : goalMinutes(time[4]) ?? (tail ? countMinutes(tail[1], tail[2], tail[3]) : null);
+    const time = RE_TIME_SKIP.exec(t), before = time ? t.slice(0, time.index) : '';
+    // ("That time skip was too long" and "that was a weird time skip" are about the last one.)
+    if (time && !/\bthat\s+was\s+(?:an?|the)\s+(?:\w+\s+){0,2}$/i.test(before) && !(/\b(?:that|this|the|your|last)\s+(?:(?:last|big|long|huge)\s+)*$/i.test(before) && /^\s+(?:was|were|felt|went|has\s+been|is\s+(?:too|so|very|really|way)\b)/i.test(time[4]))) {
+        // "A small time skip", with nothing it leads to, is a matter of hours.
+        const small = /\b(?:small|short|little|tiny|quick|brief)[\s-]+$/i.test(before) && !/\b(?:to|until|till|exams?|over)\b/i.test(time[4]) && !TIMES.some(x => time[4].search(x.re) >= 0) ? 180 : null;
+        const tail = RE_SKIP_TAIL.exec(time[4]), minutes = time[2] ? countMinutes(time[1], time[2], time[3]) : goalMinutes(time[4]) ?? (tail ? countMinutes(tail[1], tail[2], tail[3]) : null) ?? nearGoal(time[4], clock) ?? small;
         if (minutes) return { minutes, spoken: false };
-        vague = { minutes: null, spoken: /\ban?\s$/i.test(t.slice(0, time.index)) };
+        // "After the time skip I feel lost" asks for none. "After the time skip, we are second years" does.
+        const behind = /\bafter\s+(?:the|that|this|your|our)\s+(?:(?:last|big|long|huge)\s+)*$/i.test(before) && /^,?\s+I(?:['’]m|\s+am|\s+feel)\s+(?:\w+\s+){0,3}(?:lost|confused|dizzy|disoriented)\b/i.test(time[4]);
+        if (!behind) vague = { minutes: null, spoken: /\ban?\s$/i.test(before) };
     }
     const length = RE_SKIP_LENGTH.exec(t);
     if (length) return { minutes: countMinutes(length[1], length[2], length[3]), spoken: false };
@@ -1695,10 +1903,109 @@ function skipAsked(t) {
     const ahead = RE_SKIP_AHEAD.exec(t);
     if (ahead) {
         const tail = RE_SKIP_TAIL.exec(ahead[1]);
-        return { minutes: goalMinutes(ahead[1]) ?? (tail ? countMinutes(tail[1], tail[2], tail[3]) : null), spoken: false };
+        return { minutes: goalMinutes(ahead[1]) ?? (tail ? countMinutes(tail[1], tail[2], tail[3]) : null) ?? nearGoal(ahead[1], clock), spoken: false };
     }
     return vague;
 }
+const IRREGULAR_PAST = 'was|were|had|did|lost|saw|came|went|got|took|found|left|met|told|said|gave|heard|broke|burnt|died|fell|ran|began|became|knew|thought|felt|stood|sat|lay|fought|won|made|kept|held|brought|bought|caught|taught|sent|spent|slept|woke|wrote|spoke|stole|snuck|drew|grew|threw|flew|drove|rode|rose|chose|froze|swore|wore|tore|bit|hid|led|paid|sold|shot|struck|stuck|swung|sang|sank|drank|ate|built|dreamt|learnt|lent|meant|understood|forgot|forgave|shook|awoke|dealt|dug|hung|slid|sprang|swam'
+    + '|knelt|bent|crept|leapt|leant|clung|flung|slung|stung|wrung|strung|sped|bled|fled|fed|wept|swept|overslept|spun|strode|shrank|stank|dove|lit|spat|shone|sought|mistook|overheard|withdrew|overcame|undid|blew|rang|arose|strove|trod|wove|withstood|overtook|undertook|beheld|upheld|spilt|spelt|smelt|dwelt|wound|outran|foresaw|befell|misunderstood';
+/** Regular ones: "sneaked", "vanished". Not "need" and "shed". */
+const REGULAR_PAST = String.raw`(?!(?:need|feed|speed|bleed|heed|proceed|succeed|exceed|breed|shed|seed|weed|hundred|indeed)\b)\p{Ll}{2,}ed`;
+/** Somebody did something: "my mother got sick", "it finally showed", "he never came home". Not "I am tired", nor "we need". */
+const RE_DID = new RegExp(String.raw`\b(?:[Ii]|[Ww]e|[Hh]e|[Ss]he|[Ii]t|[Tt]hey|[Yy]ou|[Ww]ho|[Ee]very(?:one|body|thing)|[Ss]ome(?:one|body|thing)|[Nn]o(?:body|\s+one|thing)|[Pp]eople|[Tt]here|\p{Lu}\p{Ll}+|(?:[Mm]y|[Oo]ur|[Hh]is|[Hh]er|[Tt]heir|[Yy]our|[Tt]he|[Aa]n?)\s+\p{L}+(?:\s+\p{L}+)?)\s+(?:(?:never|finally|first|just|almost|even|all|\p{Ll}+ly)\s+)?(?:(?:${IRREGULAR_PAST})(?:n['’]t)?|${REGULAR_PAST})\b`, 'u');
+/** Words that cannot belong to the subject of a clause: what follows them is another clause, or the verb has come already ("the gym is crowded", "the man who attacked us"). */
+const NO_SUBJECT = 'who|whom|whose|that|which|what|where|when|while|why|how|as|and|or|but|if|because|so|than|then|to|of|in|on|at|for|with|from|by|is|are|am|be|been|was|were|has|have|had|do|does|did|can|could|will|would|shall|should|must|might|may|i|we|he|she|it|they|you|me|us|him|them|my|our|his|her|their|your|the|an?|not|no|very|too|more|most';
+const SUBJECT_WORD = String.raw`(?!(?:${NO_SUBJECT})\b)[\p{Ll}-]+`;
+/**
+ * The main clause right behind an opening when its verb stands in the past: ", I lost my parents", " in Hosu my brother never came home".
+ * Not "the camp is attacked", "I think about what Aizawa said", "I eat the soup my mother made", "I feel a little bit better", "we meet behind the old shed".
+ */
+const PAST_CLAUSE = String.raw`(?:,?\s+(?:back\s+)?(?:in|at|on|near|outside|behind|during|after|before|with)\s+(?:[^.,;:!?…\n"]{2,40},|\p{Lu}[\p{L}.]*))?,?\s+(?:`
+    + String.raw`(?<who>(?:[Ii]|[Ww]e|[Hh]e|[Ss]he|[Ii]t|[Tt]hey|[Yy]ou|[Ee]very(?:one|body|thing)|[Ss]ome(?:one|body|thing)|[Nn]o(?:body|\s+one|thing)|[Tt]here|[Pp]eople)(?:\s+(?:all|both))?|\p{Lu}\p{Ll}+(?:\s+\p{Lu}\p{Ll}+)?(?:\s+and\s+(?:I|\p{Lu}\p{Ll}+))?)\s+(?:(?:never|finally|first|just|almost|even|\p{Ll}+ly)\s+)?(?:(?:${IRREGULAR_PAST})(?:n['’]t)?|${REGULAR_PAST})`
+    // ("The two wounded students limp": behind the verb stands no noun of its own.)
+    + String.raw`|(?:(?<whose>[Mm]y|[Oo]ur|[Hh]is|[Hh]er|[Tt]heir|[Yy]our)|[Tt]he|[Aa]n?)\s+(?:${SUBJECT_WORD}|(?!\p{Ll}+s\s)${SUBJECT_WORD}\s+(?!\p{Ll}+s\s)${SUBJECT_WORD})\s+(?:(?:never|finally|first|just|almost|even|\p{Ll}+ly)\s+)?(?:(?!(?:bit|rose|shot|spoke|lent|dove|wound|saw|stole)\b)(?:${IRREGULAR_PAST})(?:n['’]t)?|${REGULAR_PAST}(?=\s*(?:[.,;:!?…\n—–]|$)|\s+(?:the|an?|my|our|his|her|their|your|me|us|him|them|it|you|in|on|at|to|from|with|by|for|into|through|behind|before|after|around|up|down|away|off|out|over|back|and|but|when|while|because|\p{Ll}+ly|\p{Lu}\p{Ll}+)(?![\p{L}])))`
+    + String.raw`)(?![\p{L}])`;
+const RE_PAST_CLAUSE = new RegExp(`^${PAST_CLAUSE}`, 'u'), RE_DAY_OF = /^(?:(?:and|then)\s+)*(?:on\s+)?the\s+(?:day|morning|evening|night)\s+of\s+(?:the|my|our|his|her|their)(?=\s)/i, RE_PAST_BEHIND_DAY = new RegExp(String.raw`^(?:\s+[\p{L}\d'’.-]+){1,3}?${PAST_CLAUSE}`, 'u');
+/** Somebody is telling of it: "…, I tell Deku". */
+const RE_TELLING = /,\s*(?:[Ii]|[Ww]e|[Hh]e|[Ss]he|[Tt]hey|\p{Lu}\p{Ll}+)\s+(?:\p{Ll}+ly\s+)?(?:tells?|says?|explains?|admits?|confess(?:es)?|repl(?:y|ies)|answers?)\b/u;
+const RE_THATS_WHY = /\b(?:[Tt]hat|[Tt]his|which)(?:['’]s|\s+is)\s+why\b/;
+/** What somebody does at this moment: "I look at my hands", "He shrugs", "I'm here". */
+const RE_DOES = new RegExp(String.raw`\b[Ii](?:['’]m|\s+am|\s+have)\b|\b[Ii]\s+(?:(?:just|still|now|then|only|\p{Ll}+ly)\s+)?(?!(?:${IRREGULAR_PAST}|put|hit|cut|let|set|shut|read|hurt|quit|beat|bet|cast|split|spread|burst|would|could|should|might|must|may|can|cannot|will|shall|never|always|also|almost|even|ever|just|still|now|then|only|and|or|but|too|alone|who|once|first|finally|instead|soon|again|later|very|quite|kind|sort|myself|both|all|to|in|on|at|with|for)\b|\p{Ll}+ly\b|${REGULAR_PAST}\b)\p{Ll}+(?!['’]t)\b|\b(?:[Hh]e|[Ss]he)\s+(?!(?:was|always|perhaps|sometimes|as|his)\b)\p{Ll}+s\b`, 'u');
+/** The first sentence of a text. */
+const firstSentence = text => /^[^.!?…\n]{0,240}/.exec(text)[0];
+/**
+ * Whether a message that opens with another day (`head`) only tells of it: "That night, I lost my parents. That's why I want to be a
+ * hero", "On the day of the exam I saw you smash the robot". For that the verb of its first main clause has to stand in the past, and
+ * somebody has to speak of it behind it, or act in the present when it was somebody else who did something: "That evening my father
+ * never came home. I show her the picture." ("In the evening I finished my homework. Now I sit on the roof" goes on, and so does "By
+ * nightfall the rain stopped. I look out".) A message that stays in the past ("That night, I sneaked out to
+ * train. I crept past his door.") is being played, and so is one whose speech stands in quotation marks: the rest of it is no speech.
+ * `part`: whether it opens with a part of the day or another day, not with a date or a heading.
+ */
+function isTold(t, head, part) {
+    const of = part ? RE_DAY_OF.exec(t) : null, at = of ? of[0].length : head.length, clause = (of ? RE_PAST_BEHIND_DAY : RE_PAST_CLAUSE).exec(t.slice(at, at + 300));
+    if (!clause) return false;
+    if (RE_TELLING.test(t)) return true;
+    const rest = t.slice(at + clause[0].length), first = firstSentence(rest);
+    // ("That night the door was locked. I knock.")
+    if (!part || t.includes('"') || (/\b(?:was|were)$/.test(clause[0]) && /^\s+(?:\p{Ll}+ly\s+)?\p{Ll}+(?:ed|en|ing|ught|ound)\b/u.test(rest))) return false;
+    // "…, and I still feel terrible about it", "…, so I ask Kirishima if he comes"
+    const goesOn = /,?\s+(?:so|and)\s+(?:now\s+)?(?=I\s+(?:still\s+)?\p{Ll})/u.exec(first);
+    const why = RE_THATS_WHY.exec(rest), { who, whose } = clause.groups, other = who ? !/^(?:i|we|it|there|every\w+|some\w+|no(?:body|thing|\s+one)|people)\b|\sI$/i.test(who) : !!whose;
+    return (!!why && RE_DOES.test(rest.slice(why.index))) || (!!of && /\byou\b/i.test(clause[0] + first)) || (!!goesOn && /\bso\b|\bstill\b|\bnow\b/.test(first.slice(goesOn.index)) && RE_DOES.test(first.slice(goesOn.index))) || (other && RE_DOES.test(rest.slice(first.length)));
+}
+/** The day itself is what comes: "The day of the festival is getting closer". */
+const RE_DAY_NEARS = /^(?:(?:and|then)\s+)*(?:on\s+)?the\s+(?:day|morning|evening|night)\s+of\s+[^.,;:!?\n]{2,40}?(?:(?:\s+(?:is|are)|['’]s)\s+(?:(?:finally|already|still|slowly|only|\w+ly)\s+)?(?:coming(?!\s+to\b)|getting\s+(?:closer|near(?:er)?)|(?:drawing|moving|creeping)\s+(?:closer|near(?:er)?)|approaching|near(?=\s*(?:[,.!]|$))|(?:\w+\s+){0,2}(?:away|off)\b)|\s+(?:approaches|draws?\s+near(?:er)?|(?:comes|gets)\s+closer))\b/i;
+/** A visit that is announced: "my parents are coming, so I clean my room". Not somebody "coming down the hallway". */
+const RE_VISIT = /^,?\s+(?:(?:my|our|his|her|their)\s+[\p{Ll}-]+(?:\s+[\p{Ll}-]+)?|\p{Lu}\p{Ll}+(?:\s+(?:and\s+)?\p{Lu}\p{Ll}+)?)(?:\s+(?:is|are)|['’]s)\s+coming(?=\s*(?:[.,!]|$)|\s+(?:over|by|to\s+(?:visit|see))\b)/u;
+/** What one has an appointment for: "we have a test", "there's a party", "the exams start". */
+const WHO_HAS = String.raw`(?:[Ii]|[Ww]e|[Tt]hey|[Hh]e|[Ss]he|\p{Lu}\p{Ll}+)(?:\s+(?:have|has)(?:\s+got)?|['’](?:ve|s)\s+got|(?:['’](?:m|re|s)|\s+(?:am|are|is))\s+having)|[Tt]here(?:['’]s|\s+is|\s+are)`, TO_PASS = 'tests?|exams?|quiz|finals|presentation', TO_MEET = 'match|date|meeting|appointment|interview|party|competition|tournament|trip|concert';
+const RE_APPOINTED = new RegExp(String.raw`^,?\s+(?:(?:${WHO_HAS})\s+(?:(?:an?|another|our|my|the)\s+)?(?:${SUBJECT_WORD}\s+){0,2}?(?:(${TO_PASS})|${TO_MEET})|(?:the|our|my)\s+(?:${SUBJECT_WORD}\s+)?(?:(${TO_PASS})|${TO_MEET})\s+(?:starts?|begins?))\b`, 'u');
+/** A day of the week, and then nothing but what one has to do or wants to: "On Friday I have to hand in the form." */
+const RE_ONLY_MEANT = new RegExp(String.raw`^,?\s+(?:[Ii]|[Ww]e)\s+(?:(?:have|need|want|plan)\s+to|have\s+an?\s+(?:test|exam|quiz|date|meeting|appointment|interview))\b(?![^\n]*\b(?:and|so|but)\b)[^.,;:!?…\n"]{0,60}[.!…]?\s*$`, 'u');
+/** All of it is said to somebody: "On Sunday I'm free, I tell her." */
+const RE_ALL_SAID = /^,?\s+[^.,;:!?…\n"]{2,80},\s*I\s+(?:\p{Ll}+ly\s+)?(?:tell|remind|assure|promise)\s+(?:her|him|them|\p{Lu}\p{Ll}+|my\s+\p{Ll}+)\s*(?:[.!…]|$)/u;
+/**
+ * Whether the opening that `head` ends is a plan or a habit, or the reason of something: "That night in Kamino is why I'm here".
+ * In the present tense an opening is being played ("In the evening we have a small party", "On Friday I can hardly walk"), unless the day
+ * or a visit is what comes, or the sentence itself shows that it is said now and for later: "On Monday we have a test, so I study now".
+ */
+function isPlanned(t, head, day) {
+    const rest = t.slice(head.length);
+    if (/^(?:(?:and|then)\s+)*by\s+night,?\s+(?:I|we|he|she)\s+(?:works?|am\s+an?|is\s+an?)\b/i.test(t) || /^,?\s+(?:I|we|he|she|they)\s+(?:usually|often|always|normally)\b/i.test(rest) || RE_DAY_NEARS.test(t)) return true;
+    if (/\bthat\b/i.test(head)) return /^(?:\s+(?:in|at|on|with)\s+(?:the\s+)?[\p{L}.-]+(?:\s+[\p{L}-]+)?)?\s+is\s+(?:the\s+reason|why|how|when)\b/u.test(rest);
+    if (RE_VISIT.test(rest)) return true;
+    const weekday = !!day?.[1], appointed = RE_APPOINTED.exec(rest);
+    if (appointed) {
+        const more = firstSentence(rest.slice(appointed[0].length));
+        if (/,?\s+so\s+(?!now\b).*\bnow\s*$/.test(more) || (weekday && (((appointed[1] ?? appointed[2]) && /,\s*so\s+(?:now\s+)?I\b/.test(more)) || (/,\s*(?:do|are|will|would|can|could|want|wanna)\b.*\b(?:you|come)\b/i.test(more) && rest[appointed[0].length + more.length] === '?')))) return true;
+    }
+    return weekday && (RE_ONLY_MEANT.test(rest) || RE_ALL_SAID.test(rest));
+}
+/** A question that a day, a month or a name answers: "So when do we meet?", "What is your name?" Not "Text me when you get home, okay?" */
+const RE_ASKS_WHEN = new RegExp(String.raw`^\s*(?:(?:so|and|but|well|oh|ah|hey|ok|okay|wait|now|then|by\s+the\s+way|tell\s+me,|\p{L}+,)[,\s]+){0,3}(?:(?:(?:do|can|could)\s+you\s+(?:know|tell\s+me|remember)|tell\s+me)\s+(?:when|(?:what|which)\s+(?:day|date|month))\b|(?:since\s+|until\s+)?when(?:['’]s|\s+(?:is|are|was|were|do|does|did|will|would|should|shall|can|could|have|has|am))\b|(?:on\s+|in\s+)?(?:what|which)(?:['’]s|\s+(?:is|was|are))?\s+(?:(?:your|the|his|her|our)\s+)?(?:[\p{L}-]+\s+)?(?:day|date|month|week|year|season|holiday|time|names?|birthday)\b|how\s+soon\b|what\s+(?:should|can|do|are)\s+(?:i|we|they|you)\s+call(?:ed)?\b|who\s+are\s+you\b|(?:what\s+about\s+)?your\s+(?:name|birthday)\s*\?)`, 'iu');
+/** Whether one of the last things said in the bot's reply is such a question. */
+function asksWhen(reply) {
+    const prose = proseOf(reply).replace(/<!--[\s\S]*?-->/g, ''), speech = prose.match(/"[^"\n]*"|“[^”\n]*”|«[^»\n]*»/g);
+    return ((speech ? speech.slice(-2).join(' ') : prose.slice(-300)).match(/[^.!?…"“”«»\n]{1,200}\?/g) ?? []).some(q => RE_ASKS_WHEN.test(q));
+}
+/** What somebody does who has just answered: "I smile at her", "I shrug". */
+const RE_ANSWERED = /^[\s.!…]*(?:$|(?:I|He|She)\s+(?:\p{Ll}+ly\s+)?(?:smiles?|grins?|winks?|nods?|shrugs?|laughs?|chuckles?|blush(?:es)?|says?|answers?|repl(?:y|ies)|tells?|mumbles?|mutters?)\b|I\s+(?:give|offer|hold\s+out|shake)\s+(?:(?:her|him|them)\s+)?(?:my|her|his)\s+hand\b|(?:[Ww]hy|[Ww]hat|[Hh]ow|[Aa]nd)\b[^.!…\n]{0,60}\?)/u;
+/**
+ * Whether a day or a month at the start of a message is an answer or a name: "October 3rd. Why, when's yours?", "Saturday? Sure",
+ * "June. June Carter.", "It's August, my brother!" `named` is the day, `rest` what follows it. "Saturday morning. I wait at the gate." is a
+ * heading, whatever was asked.
+ */
+function isAnswer(named, rest, reply) {
+    if (/^\s*\?/.test(rest) || /^[\s.,!…]*[^.!?…\n]{0,30}?(?:\b(?:and|about)\s+you|\byours)\s*\?/i.test(rest)) return true;
+    if (/^\s*,\s*(?:I\s+(?:say|answer|reply|respond|think|guess|mumble|mutter)\b(?=\s*(?:[.,;!?…\n]|$)|\s+(?:when|as|to|with|and|because|\w+ly)\b)|(?:of\s+course|obviously|maybe|probably)\s*(?:[.!?…\n]|$))/i.test(rest)) return true;
+    const name = named.replace(/^(?:(?:and|now|then|it['’]?s|it\s+is)\s+)+/i, '').trim(), again = /^[.,!…\s]+(\p{L}+)\s+\p{Lu}\p{Ll}/u.exec(rest)?.[1];
+    if ((again && again.toLowerCase() === name.toLowerCase()) || /^(?:April|May|June|August)\s+(?!Fool|Day\b)\p{Lu}\p{Ll}/u.test(name)) return true;
+    if (/^(?:april|may|june|august)$/i.test(name) && /^\s*,\s*(?:my|our|his|her)\b/i.test(rest)) return true;
+    return /^\s*(?:[.!…]|$)/.test(rest) && RE_ANSWERED.test(rest) && asksWhen(reply);
+}
+/** The teacher and hero of that name, in the last reply or its Cast line. (The time of day has a small letter.) */
+const RE_MIDNIGHT_HERSELF = /\b(?:Midnight|Nemuri|Kayama)\b/;
 /** Days that go by a name. */
 const NAMED_DAYS = [[/\bchristmas\s+eve\b/i, 'December 24'], [/\b(?:christmas|x-?mas)(?:\s+day)?\b/i, 'December 25'], [/\bnew\s+year['’]?s\s+eve\b/i, 'December 31'], [/\bnew\s+year(?:['’]?s)?(?:\s+day)?\b/i, 'January 1'],
     [/\bhalloween\b/i, 'October 31'], [/\bvalentine['’]?s(?:\s+day)?\b/i, 'February 14'], [/\bwhite\s+day\b/i, 'March 14']];
@@ -1715,10 +2022,11 @@ function daysUntil(named, clock, most = 200) {
     const days = goal && today ? (goal.day - (goal.exact === 'month' ? 14 : 0) - today.day + 365) % 365 : 0;
     return days <= most ? days : 0;
 }
-/** How many days a message lets pass by giving a date: the one it asks to skip to, or the one it is now. */
-function dateAhead(text, clock) {
+/** How many days a message lets pass by giving a date: the one it asks to skip to, or the one it is now. `reply`: see skipMinutes. */
+function dateAhead(text, clock, reply = '') {
     const t = outsideQuotes(text), to = RE_SKIP_TO_DATE.exec(t), now = to || RE_RECALL.test(t) ? null : RE_TODAY.exec(t);
     if (to) return daysUntil(to[1], clock, 330);
+    if (now && !/\b(?:now|already)\b/i.test(now[0]) && isAnswer(now[1], t.slice(now.index + now[0].length), reply)) return 0;
     // ("Now march!" is an order.)
     return now && !(/^march\b/i.test(now[1]) && t[now.index + now[0].search(/march/i) + 5] === '!') ? daysUntil(now[1], clock) : 0;
 }
@@ -1734,18 +2042,22 @@ const RE_PART_OPENS = /^(?:(?:and|then)\s+)*(?:(?:(?:late|early)\s+)?in\s+the|by
  * "Monday morning,", "In the evening we sit in the corridor". Counted from the clock of the HUD.
  * @param {string} text The player's message
  * @param {string} clock The HUD's Time line
+ * @param {string} [reply] See skipMinutes
  * @returns {number} Minutes; 0 when it names no moment, or one that is not ahead
  */
-function momentAhead(text, clock) {
+function momentAhead(text, clock, reply = '') {
     const t = outsideQuotes(text).replace(/^[^\p{L}\p{N}"]+/u, ''), now = readClock(clock);
     if (!clock || !t || RE_RECALL.test(t.slice(0, 240))) return 0;
-    const day = RE_DAY_OPENS.exec(t);
+    const day = RE_DAY_OPENS.exec(t), part = day ?? RE_PART_OPENS.exec(t);
+    if (part && (isTold(t, part[0], true) || isPlanned(t, part[0], day) || isAnswer(part[0], t.slice(part[0].length), reply))) return 0;
     if (day && !(day[1] && now.week !== null)) return 720;
-    const part = day ?? RE_PART_OPENS.exec(t);
     let head = part ? part[0] : (/^[^.,;:!?…—–\n()[\]{}|"]{2,60}(?=[.,;:!?…—–\n()[\]{}|]|$)/.exec(t)?.[0] ?? '').trim();
     if (!head || (!part && !head.split(/[\s-]+/).every(w => MOMENT_WORDS.test(w)))) return 0;
     // ("March!" is an order.)
     if (/(?:^|\s)march$/i.test(head) && t[head.length] === '!') return 0;
+    if (!part && (isTold(t, head, false) || isAnswer(head, t.slice(head.length), reply))) return 0;
+    // "Midnight! Behind you!" calls the hero of that name. By itself the word is an hour only as "Midnight." or "Midnight:", and when she is not about.
+    if (!part && (/^midnight$/i.test(head) || (/\sMidnight$/.test(head) && !/\b(?:at|by|around|about)\sMidnight$/i.test(head))) && (!/^(?:\.(?!\.)|\s*(?:[—–:]|$)|[^\S\n]*\n)/.test(t.slice(head.length)) || RE_MIDNIGHT_HERSELF.test(proseOf(reply)))) return 0;
     // "April. That was when it all began": somebody is telling of it.
     if (/^[\s.,;:!?…—–-]*(?:that|this|it)\s*(?:was|['’]s\s+(?:when|how)|is\s+when)\b/i.test(t.slice(head.length))) return 0;
     // (The day of the month may stand behind a comma: "Monday, April 8".)
@@ -1771,8 +2083,19 @@ function momentAhead(text, clock) {
  * The minutes a player's message lets pass: "3 hours later", "The next morning,", a line that says only "LATER". 0 when it says nothing of the kind.
  * @param {string} text
  * @param {string} [clock] The HUD's Time line before it, for a message that names a day or an hour
+ * @param {string} [reply] The bot's reply before it: whether it has asked for a day, and whether Midnight is there
  */
-export function skipMinutes(text, clock = '') {
+export function skipMinutes(text, clock = '', reply = '') {
+    // (Once for the battles and once for the scene menu, each with the reply it knows of.)
+    const t = String(text ?? ''), had = skipsKept.get(t) ?? [], was = had.find(x => x.clock === clock && x.reply === reply);
+    if (was) return was.minutes;
+    const minutes = minutesSkipped(text, clock, reply);
+    if (skipsKept.size >= 3000) skipsKept.clear();
+    skipsKept.set(t, [...had.slice(-3), { clock, reply, minutes }]);
+    return minutes;
+}
+const skipsKept = new Map();
+function minutesSkipped(text, clock, reply) {
     let t = outsideQuotes(text);
     let most = 0;
     // In a message that remembers something, only the present tense ("A week passes") and a line of its own ("2 WEEKS LATER") count.
@@ -1780,15 +2103,16 @@ export function skipMinutes(text, clock = '') {
         for (const m of t.matchAll(RE_SPAN)) if (/(?:pass|passes|go(?:es)?\s+by)$/i.test(m[0])) most = Math.max(most, spanMinutes(m));
         t = t.split('\n').filter(l => l.trim().split(/\s+/).length <= 5).join('\n');
     }
-    for (const m of t.matchAll(RE_SPAN)) most = Math.max(most, spanMinutes(m));
+    // ("He vanished in Kyoto, and two months later they found his mask, I tell the detective": told, not played.)
+    for (const m of t.matchAll(RE_SPAN)) if (!(m[0][0] === ',' && didBehind(t, m.index + m[0].length) && RE_TELLING.test(t))) most = Math.max(most, spanMinutes(m));
     for (const m of t.matchAll(RE_NEXT)) {
         const [, the, unit, own, word] = m, long = NEXT_MINUTES[unit.toLowerCase()];
         // "Next week I have a test" is talk of what is to come. "The next week I train" is not.
         if (long ? own || (!the && word) : false) continue;
         if (!word || own || /^\p{Lu}/u.test(word) || RE_NEXT_GOES_ON.test(word)) most = Math.max(most, long ?? 720);
     }
-    most = Math.max(most, momentAhead(text, clock), dateAhead(text, clock) * 1440);
-    const asked = skipAsked(t);
+    most = Math.max(most, momentAhead(text, clock, reply), dateAhead(text, clock, reply) * 1440);
+    const asked = skipAsked(t, clock);
     if (asked && !asked.spoken) most = Math.max(most, asked.minutes ?? 180);
     if (RE_A_WHILE.test(t)) most = Math.max(most, 180);
     // No length given. In the middle of a battle it is a matter of an hour or two.
@@ -1802,11 +2126,36 @@ const SKIP_MIN_DAYS = 7;
 const CLOCK_JUMP_DAYS = 28;
 
 function skipDays(number, unit, plural) {
-    const word = String(number ?? '').toLowerCase().replace(/^a\s+/, '').replace(/\s+of$/, '').trim();
-    // "Months later" with no number means a few of them.
-    const count = /^half\b/.test(word) ? 0.5 : /^\d+$/.test(word) ? Number(word) : (SKIP_COUNT[word] ?? (plural ? 3 : 1));
-    return Math.round(count * SKIP_UNIT[String(unit).toLowerCase()]);
+    return Math.round(countOf(number, plural) * SKIP_UNIT[String(unit).toLowerCase()]);
 }
+
+/** Whether the first words behind a span of time tell what somebody did: "a year later my mother got sick", "two years later it finally showed". */
+const didBehind = (text, at) => RE_DID.test(/^[\s,]*(?:[^\s.!?…\n]+\s+){0,3}[^\s.!?…\n]*/.exec(text.slice(at, at + 120))?.[0] ?? '');
+const RE_SPAN_OPENS = new RegExp(String.raw`${SKIP_START}(?:(?:but|yet|well|many|countless|more\s+than|a\s+good)\s+)*$`, 'i');
+/** Words of remembering that are not taken back: not "I don't remember anything". */
+const recalls = text => RE_RECALL.test(text.replace(/\b(?:(?:don|can|didn|couldn|won)['’]?t|cannot|not|nothing|never|no|barely|hardly)\s+(?:\w+\s+){0,2}?(?:remember\w*|recall\w*|memor(?:y|ies))\b|\b(?:remember|recall)\w*\s+(?:nothing|anything)\b/gi, ''));
+/**
+ * Whether a span of time is only talked of: somebody tells of the past ("My father left and a year later my mother got sick. I look
+ * away"), supposes something ("If a month goes by", "We should meet again a week later") or asks ("How many months passed?"). Not "I wake
+ * up three weeks later in the hospital", nor "Two weeks later I got into U.A.", "Finally, two weeks later the cast came off" and "I
+ * trained and two weeks later I passed the test" of a player who writes in the past tense.
+ * @param {boolean} aside Whether the message stands outside the story: "[OOC: I would like to continue two weeks later]" asks for it
+ */
+function isTalkOf(text, m, aside) {
+    const before = text.slice(0, m.index), behind = text.slice(m.index + m[0].length);
+    if (/\b(?:if|before|once|every|each|whenever|unless|how\s+many)\s+(?:(?:the|an?|another|this|that|even|just)\s+)*$/i.test(before)) return true;
+    if (aside) return false;
+    if (/^,?\s+\w+(?:\s+would|\s+will|['’]ll)\b/i.test(behind)) return true;
+    const sentence = before.slice(-400).split(/[!?…\n;:([]|\.(?=\s)/).pop(), did = didBehind(text, m.index + m[0].length), phrase = /^(.*?),\s*(?:(?:and|then|about|around|only|just|some)\s+)*$/.exec(sentence)?.[1];
+    // "Finally, two weeks later", "Back at U.A., three weeks later"
+    if (RE_SPAN_OPENS.test(before.slice(-80)) || (phrase && phrase.trim().split(/\s+/).length <= 6 && !RE_DID.test(phrase))) return did && recalls(before);
+    if (recalls(sentence)) return true;
+    if (/(?:\b(?:should|would|will|shall|might)|['’]ll)\b(?:(?!\band\b)[^,]){0,120}$/i.test(sentence) && !/\b(?:continue|pick|resume|start|scene|story|skip|jump)\b/i.test(sentence)) return true;
+    // ("I come back two weeks later, the wounds healed": what I do is the sentence.)
+    return did && !RE_DOES.test(sentence.split(',').pop()) && (RE_TELLING.test(behind) || (!/^[\s,]*(?:finally\s+)?(?:i|we)\b/i.test(behind) && RE_DOES.test(behind)));
+}
+/** What of the bot's last reply tells how the player's message is meant (see skipMinutes). */
+const lastReply = state => `${state.botText ?? ''}\nCast: ${[...(state.cast ?? []), ...(state.castFull ?? []).map(x => x.full)].join(', ')}`;
 
 /**
  * A time skip that can carry the story out of its period: asked for in the player's newest message ("2 MONTHS
@@ -1818,17 +2167,17 @@ function skipDays(number, unit, plural) {
 export function readSkip(state, era) {
     // A stage command in the same message has already settled the period.
     if (!state || state.eraSource === 'your stage command') return null;
-    const text = outsideQuotes(state.userText);
+    const text = outsideQuotes(state.userText), reply = lastReply(state), minutes = skipMinutes(state.userText, state.time, reply), aside = isAside(state.userText);
     // ("The days slipped by, then the weeks slipped by": the longest of them.)
     const long = m => (!m[1] && /^year/i.test(m[2]) ? 0 : skipDays(m[1], m[2], !!m[3]));
-    const span = [...text.matchAll(new RegExp(RE_SKIP_SPAN.source, 'gi'))].sort((a, b) => long(b) - long(a))[0], date = span ? 0 : dateAhead(state.userText, state.time), asked = span ? null : skipAsked(text);
+    const span = [...text.matchAll(new RegExp(RE_SKIP_SPAN.source, 'gi'))].filter(m => minutes >= (long(m) - 1) * 1440 || !isTalkOf(text, m, aside)).sort((a, b) => long(b) - long(a))[0], date = span ? 0 : dateAhead(state.userText, state.time, reply), asked = span ? null : skipAsked(text, state.time);
     if (date >= SKIP_MIN_DAYS) return { source: 'message', days: date, dated: true };
     if (span || asked) {
         const days = span ? skipDays(span[1], span[2], !!span[3]) : asked.minutes ? Math.floor(asked.minutes / 1440) : null;
         return days === null || days >= SKIP_MIN_DAYS ? { source: 'message', days } : null;
     }
     // "The next month", "April. The first day of school."
-    const named = Math.floor(skipMinutes(state.userText, state.time) / 1440);
+    const named = Math.floor(minutes / 1440);
     if (named >= SKIP_MIN_DAYS) return { source: 'message', days: named };
     // Its length unknown, the skip is offered as one: the bot is told to keep the period if the story is still in it.
     if (RE_SKIP_VAGUE.test(text)) return { source: 'message', days: null };
@@ -1841,7 +2190,9 @@ export function readSkip(state, era) {
     if (before !== null && now !== null && state.prevEra && state.prevEra === era) {
         const days = (now - before + 365) % 365;
         const date = text => dateIn(text).text;
-        if (days >= CLOCK_JUMP_DAYS && days <= 300) return { source: 'clock', days, from: date(state.prevTime), to: date(state.time) };
+        // ("March · 23:50", then "April · 00:10": twenty minutes. At the most it is a day and some hours.)
+        const turned = minutesBetween(state.prevTime, state.time);
+        if (days >= CLOCK_JUMP_DAYS && days <= 300 && !(turned?.least && turned.minutes < 2880)) return { source: 'clock', days, from: date(state.prevTime), to: date(state.time) };
     }
     return null;
 }
@@ -1873,6 +2224,9 @@ export const ERA_CALENDAR = Object.freeze({
 // ---------------------------------------------------------------------------------------------------------------
 // When an arc is over
 // ---------------------------------------------------------------------------------------------------------------
+
+/** Events that are several: "the final exams", "the raids on Gunga and Jaku". */
+const RE_MANY = /^the (?:\w+ ){0,2}(?:exams|studies|raids|weeks|preparations|years)\b/;
 
 /**
  * What each arc of the main story turns on, the chapter with which that is over (`over`: what comes after it is
@@ -1939,6 +2293,19 @@ function dateReached(time, { from, within = 150 }) {
 
 /** After so many replies without a scene of the arc a new day is the moment to ask where the story stands. */
 const MISSED_REPLIES = 3;
+/** A bot that has kept the period when it was asked is asked again on the fourth morning after that, and not on the next. */
+const ASK_AGAIN = 4 * 1440 - LEFT_MINUTES;
+/**
+ * Whether the next arc is still ahead by the story's date, also where no day is given on which it begins: before the time the note
+ * itself names for it ("usually September to October") there is nothing to ask. Only for that question: once the main event has been
+ * played the story may go on at once. Where both arcs fall into the same month (the festival and the internships in May) the date
+ * does not tell them apart. (Within half a year: a story with a calendar of its own is asked all the same.)
+ */
+function isTooEarly(time, era, next) {
+    const main = MAIN_EVENT[next], begins = e => /^(?:early |mid |late )?([A-Z][a-z]+)/.exec(ERA_CALENDAR[e] ?? ''), from = begins(next);
+    if (main?.from) return dateReached(time, main) === false;
+    return !!from && from[1] !== begins(era)?.[1] && dateReached(time, { from: from[0] === from[1] ? `${from[1]} 1` : from[0], within: 185 }) === false;
+}
 
 /**
  * Whether the story is through with its arc. A story that follows the book comes to the arc's last scenes; one of its own
@@ -1954,9 +2321,11 @@ const MISSED_REPLIES = 3;
 function arcOver(era, next, eraIndex, progress, state) {
     const arc = progress?.arc;
     if (!arc || arc.back || !next || isPastPeriod(era)) return null;
-    const main = MAIN_EVENT[era], then = MAIN_EVENT[next], skip = skipMinutes(state.userText, state.time), all = eraIndex.ordered;
+    const main = MAIN_EVENT[era], then = MAIN_EVENT[next], skip = skipMinutes(state.userText, state.time, lastReply(state)), all = eraIndex.ordered;
     if (then?.from === 'never') return null;
-    const far = arc.furthest ? eraIndex.byCode.get(arc.furthest) : null, at = all.indexOf(far);
+    // (A scene named in the newest reply is where the story stands, also when the bot had named a later one by mistake.)
+    const inPlay = arc.named && !arc.idle && progress.here && !progress.cleared ? eraIndex.byCode.get(progress.latest) : null;
+    const far = inPlay && !isSide(inPlay) && all.includes(inPlay) ? inPlay : arc.furthest ? eraIndex.byCode.get(arc.furthest) : null, at = all.indexOf(far);
     // The story has left what was going on; not when the player's message goes back to it.
     const gone = comesBack(eraIndex, progress.latest, state.userText) ? null : leftSince({ named: arc.named, idle: arc.idle, minutes: arc.minutes }, skip);
     // Slept through already, or let pass in the message just written.
@@ -1975,8 +2344,16 @@ function arcOver(era, next, eraIndex, progress, state) {
     }
     if (!main?.event || ended || (far && !gone) || arc.idle < MISSED_REPLIES || !dawn) return null;
     // By its date the story is still weeks away from the next arc: there is nothing to ask yet.
-    const missed = about('missed');
-    return missed.reached === false ? null : missed;
+    if (isTooEarly(state.time, era, next)) return null;
+    // On which of the mornings before this one it has been asked already: with the reply that had come to a new day, or one turn
+    // earlier, with the player's message that skipped the night.
+    let asked = -Infinity;
+    for (const m of arc.mornings) {
+        if (m.minutes - asked < ASK_AGAIN) continue;
+        const then = m.idle >= MISSED_REPLIES && m.idle < arc.idle && !isTooEarly(m.time, era, next);
+        if (then || (m.idle > MISSED_REPLIES && !isTooEarly(m.from, era, next) && skipMinutes(m.said, m.from) >= LEFT_MINUTES)) asked = m.minutes;
+    }
+    return arc.minutes + skip - asked < ASK_AGAIN ? null : about('missed');
 }
 
 /**
@@ -1999,8 +2376,8 @@ function arcLines({ over, title, era: next, scenes }, era, rest) {
     const how = `write ${next} in place of ${era} in the HUD's Scene line and in the comment. No canon scene is needed for that: an original scene is Scene=none there as well, for example: <!-- MHA_CURRENT ${next} | Scene=none; {assignments}; Cast: {names} -->${scenes.length ? ' If your reply plays one of the scenes below, write its code in place of none.' : ''} This changes only which pages you are given. The story itself goes on as it is, and the change is never mentioned in it.`;
     if (over.kind === 'missed') return [
         `A new day begins in this story. ${era} turns on ${event}, and ${over.named ? 'the story has gone its own way since the last scene of it' : 'no scene of it has been named so far'}. After it comes ${then}.`,
-        `If ${event} already lies behind this story, whether the player was there or not, the story has moved on${gap && reached !== true ? `, as soon as ${begins} has come` : ''}. Then change the period in this reply: ${how}`,
-        `If ${event} is still to come or going on, keep ${era}.`,
+        `If ${event} already ${RE_MANY.test(event) ? 'lie' : 'lies'} behind this story, whether the player was there or not, the story has moved on${gap && reached !== true ? `, as soon as ${begins} has come` : ''}. Then change the period in this reply: ${how}`,
+        `If ${event} ${RE_MANY.test(event) ? 'are' : 'is'} still to come or going on, keep ${era}.`,
     ];
     const keep = [rest && `your reply plays one of the ${era} scenes above`, 'the player wants to stay with what this period is about'].filter(Boolean).join(' or ');
     return [
@@ -2434,6 +2811,7 @@ export function* indexing(entries) {
         // The era's beats in book order, and by the code the bot uses for them. Recaps are not beats to play: they
         // stay out of the order, and count as the last chapter when it comes to how far the story has got.
         const inOrder = [...eraIndex.docs].sort((a, b) => a.chapter - b.chapter || a.position - b.position);
+        setDays(eraIndex.era, inOrder);
         // Side stories stay out of it as well, each in an order of its own.
         eraIndex.ordered = inOrder.filter(doc => !doc.recap && !isSide(doc));
         eraIndex.sides = inOrder.filter(doc => !doc.recap && isSide(doc));
@@ -2781,7 +3159,8 @@ function dayAfter(index, era, skip, state) {
 /** Where a skip carries the story by its length: the arc that day falls in, a week after its beginning at the earliest when it is not a date. Only for a skip that leaves the next arc behind as well; null otherwise. */
 function landing(index, era, day, dated = false) {
     const next = followingEra(index, era);
-    if (day === null || !next) return null;
+    // MHA-00 is ten years of a childhood: its date does not tell which of them it is, and "two years later" may still be before the exam.
+    if (day === null || !next || era === 'MHA-00') return null;
     const there = Object.keys(ERA_BEGINS).filter(e => index.eras.get(e)?.ordered.length && ERA_BEGINS[e] <= day - (dated ? 0 : 7)).pop();
     return there && ERA_BEGINS[there] > (ERA_BEGINS[next] ?? Infinity) ? there : null;
 }
@@ -2866,8 +3245,10 @@ function eraEnding(index, era, eraIndex, choice, progress, state, cfg, skip = nu
     }
     const nextIndex = nextEra ? index.eras.get(nextEra) : null;
     if (!nextIndex?.ordered.length || !eraIndex.ordered.length) return null;
-    // Where the story has got to: the scene the bot names now, or the furthest one it has named in this era.
-    const named = [choice.status === 'chosen' ? choice.doc : null, progress?.furthest ? eraIndex.byCode.get(progress.furthest) : null];
+    // Where the story has got to: the scene the bot names now, or the furthest one it has named in this era. (One named too early,
+    // the walk home on the first morning, is not where the story stands once the bot names the scene it is in. A battle that is over is.)
+    const now = choice.status === 'chosen' ? choice.doc : null, sure = now && eraIndex.ordered.includes(now) && !progress?.cleared;
+    const named = [now, !sure && progress?.furthest ? eraIndex.byCode.get(progress.furthest) : null];
     const at = stand ? stand.at : Math.max(-1, ...named.filter(Boolean).map(doc => eraIndex.ordered.indexOf(doc)));
     const left = eraIndex.ordered.length - 1 - at;
     // A side story is played to its end before the period closes.
@@ -3000,6 +3381,18 @@ function stalledAt(eraIndex, era, scored, progress, away = null, tight = false) 
     return agreed > (Number(progress.chapter) || 0) ? agreed : 0;
 }
 
+/**
+ * Whether a chapter lies in the middle of a battle that has not begun. Its scenes match only because the same people stand in them:
+ * on the first evening at the camp Kota and Mandalay brought up the raid two nights later. The chapters it begins in are open, and
+ * so are those that an event which has begun plays in as well: all three parts of the final war have scenes on the school's deck.
+ * @param {object[]} waiting The timetables of the events still to come (see eventStates in fronts.js)
+ * @param {object[]} begun Those of the others
+ */
+function inComingBattle(waiting, begun, chapter) {
+    const chapterOf = code => Number(code.split('.')[0]), plays = arc => [...arc.codeStep.keys()].some(code => chapterOf(code) === chapter);
+    return !(begun ?? []).some(plays) && (waiting ?? []).some(arc => arc.pace === 'battle' && plays(arc) && ![...arc.codeStep].some(([code, x]) => !x.step && chapterOf(code) === chapter));
+}
+
 /** The best matches of the era that have not been played. */
 function bestUnplayed(era, scored, progress) {
     const played = new Set(progress.played ?? []);
@@ -3024,8 +3417,9 @@ function agreedOn(era, scored, progress) {
  * best, so one reply about something else would take the story back to the beats it had left. When the matches lie in the chapter
  * it had left again, it has gone back.
  * @param {{messages: object[], clean?: (state: object) => object}|null} before The chat, and how the player's own names are taken out
+ * @param {(chapter: number) => boolean} shut The chapters it cannot have moved on to (see inComingBattle)
  */
-function movedBefore(index, era, eraIndex, before, progress, cfg, now) {
+function movedBefore(index, era, eraIndex, before, progress, cfg, now, shut) {
     const { messages, clean = state => state } = before ?? {}, replies = [], left = eraIndex.byCode.get(progress.latest)?.chapter;
     if (agreedOn(era, now, progress) === left) return 0;
     let first = false, none = 0;
@@ -3051,7 +3445,7 @@ function movedBefore(index, era, eraIndex, before, progress, cfg, now) {
             if (placed.size >= 60) placed.delete(placed.keys().next().value);
             placed.set(key, place);
         }
-        if (place) return Math.max(0, place);
+        if (place && !shut(place)) return Math.max(0, place);
     }
     return 0;
 }
@@ -3108,7 +3502,7 @@ export function formatMenu(menu) {
     for (const doc of menu.others) lines.push(`${doc.later ? 'Only once the story has got that far' : menu.current ? 'Also possible' : 'Possible'}: ${menuLine(doc)}`);
     if (menu.played?.length) {
         const earlier = menu.playedEarlier ? `${menu.playedEarlier} earlier ${menu.playedEarlier === 1 ? 'scene' : 'scenes'}, then ` : '';
-        lines.push(`Already played in this story, oldest first: ${earlier}${menu.played.map(doc => `${doc.code} ${doc.title}`).join(' · ')}. ${menu.played.length > 1 || earlier ? 'They have happened and are not on offer again. Where this story went differently from canon in them' : 'It has happened and is not on offer again. Where this story went differently from canon in it'}, the story stands.`);
+        lines.push(`Already played in this story, oldest first: ${earlier}${menu.played.map(doc => `${doc.code} ${doc.title}`).join(' · ').replace(/\.$/, '')}. ${menu.played.length > 1 || earlier ? 'They have happened and are not on offer again. Where this story went differently from canon in them' : 'It has happened and is not on offer again. Where this story went differently from canon in it'}, the story stands.`);
     }
     const ending = menu.ending;
     if (ending?.scenes.length) {
@@ -3154,6 +3548,40 @@ const DAYS_LATER = { day: 2, week: 5, month: 20 };
 const DAYS_LATER_WITHIN = 60;
 
 /**
+ * Where a chapter stretches over days and its scenes do not say so: how many days after the beginning of the chapter a scene is
+ * set. (Two weeks are down as ten days: from "Mid-April" to "Late April" it cannot be told more exactly.) The class chooses its internships, and about a week later it stands at the station; the festival is two weeks after the
+ * day it is announced. In the real chats the players skipped those days and the bot played exactly these scenes, while the menu
+ * had already closed the chapter.
+ */
+const CHAPTER_DAYS = {
+    'MHA-00': { '08.02': 2, '08.03': 60, '08.04': 280 }, 'MHA-01': { '04.05': 30 }, 'MHA-05': { '02.05': 10 }, 'MHA-06': { '03.05': 4 }, 'MHA-07': { '01.10': 2, '02.02': 3 },
+    'MHA-11': { '01.15': 3, '04.19': 2, '10.30': 2 }, 'MHA-13': { '01.31': 25, '05.10': 5 }, 'MHA-15': { '08.05': 5 }, 'MHA-16': { '11.06': 7 },
+    'MHA-17': { '01.15': 5, '01.25': 10, '02.31': 6, '09.03': 7, '09.05': 45 }, 'MHA-19': { '02.11': 4, '08.11': 3 }, 'MHA-23': { '02.08': 7, '10.05': 60, '10.06': 150 }, 'MHA-24': { '07.03': 3 },
+};
+/** Writes down for every scene of an era how many days after the beginning of its chapter it is set. */
+function setDays(era, docs) {
+    let chapter = null, day = 0;
+    for (const doc of docs) {
+        if (doc.chapter !== chapter) { chapter = doc.chapter; day = 0; }
+        const told = CHAPTER_DAYS[era]?.[doc.code];
+        day = told === undefined ? day + (doc.daysLater ?? 0) : Math.max(day, told);
+        doc.day = day;
+    }
+}
+/** With how many more days than a scene is set later the chapter is over as well: two weeks after the choice nobody stands at the station. */
+const DAYS_BEYOND = days => days * 1.5 + 4;
+/**
+ * Where a story that has let days pass comes back into a chapter: the first scene of the last day in it that has been reached, or null.
+ * @param {object[]} docs Scenes of one chapter, in order
+ * @param {object|null} from The scene the story was at, when it is in the same chapter
+ * @param {number} days How many days have passed since
+ */
+function backIn(docs, from, days) {
+    const on = doc => (doc.day ?? 0) - (from?.day ?? 0), last = docs.reduce((most, doc) => (on(doc) <= days ? Math.max(most, on(doc)) : most), 0);
+    return last >= DAYS_LATER.day && days <= DAYS_BEYOND(last) ? docs.find(doc => on(doc) === last) : null;
+}
+
+/**
  * How many days have to have passed for a scene that the book itself sets later than the one before it, or 0: "The class tries
  * its developing techniques several days later", "[IN CLASS A AFTER A WEEK OF PRACTICE]".
  */
@@ -3176,9 +3604,52 @@ function daysLater(title, content) {
 function comeIn(docs, days, matches = null) {
     if (days < DAYS_LATER.day) return docs;
     const found = (matches ?? []).map(doc => docs.indexOf(doc)).filter(i => i >= 0);
-    const later = docs.findIndex((doc, i) => i > 0 && doc.daysLater && doc.daysLater <= days);
+    const later = docs.indexOf(backIn(docs, null, days));
     const at = found.length ? Math.min(...found) : 0;
     return docs.slice(later > at && (!found.length || found[0] >= later) ? later : at);
+}
+
+/**
+ * The scenes in which canon itself lets somebody die. What comes after them reckons with it: "The students find Midnight", "Mic tries to
+ * talk to Aizawa about Kayama".
+ */
+const CANON_DEATHS = [
+    ['MHA-11', '04.10', /^(?:Magne|Kenji|Hikiishi|Kenji Hikiishi|Hikiishi Kenji|Big Sis(?:ter)?(?: Magne)?)$/i], ['MHA-11', '18.10', /^(?:(?:Sir )?Nighteye|Mirai|Sasaki|Mirai Sasaki|Sasaki Mirai)$/i],
+    ['MHA-16', '03.11', /^(?:Curious|Chitose|Kizuki|Chitose Kizuki|Kizuki Chitose)$/i], ['MHA-18', '02.28', /^(?:X-Less|Eye-Gun Hero:? X-Less)$/i], ['MHA-18', '02.31', /^(?:Crust|Shield Hero:? Crust)$/i],
+    ['MHA-18', '04.10', /^(?:Twice|Jin|Bubaigawara|Jin Bubaigawara|Bubaigawara Jin)$/i], ['MHA-18', '08.05', /^(?:Midnight|Nemuri|Kayama|Nemuri Kayama|Kayama Nemuri|R-Rated Hero:? Midnight)$/i],
+    ['MHA-20', '05.06', /^(?:Star(?:(?: and| &) Stripe)?|Cathleen|Bate|Cathleen Bate|Bate Cathleen)$/i], ['MHA-22', '20.44', /^(?:Toga|Himiko|Himiko Toga|Toga Himiko)$/i],
+    ['MHA-22', '21.46', /^(?:Stain|Chizome|Akaguro|Chizome Akaguro|Akaguro Chizome|(?:The )?Hero Killer(?::? Stain)?)$/i], ['MHA-22', '28.06', /^(?:Kurogiri|Oboro|Shirakumo|Oboro Shirakumo|Shirakumo Oboro)$/i],
+    ['MHA-22', '28.07', /^(?:All For One|Zen Shigaraki|Shigaraki Zen|AFO)$/i], ['MHA-22', '28.10', /^(?:Tomura|Tenko|Shimura|Shigaraki|Tomura Shigaraki|Shigaraki Tomura|Tenko Shimura|Shimura Tenko)$/i],
+];
+/**
+ * Those of the dead whom canon still has alive at a place of its story.
+ * @param {string[]} names
+ * @param {string} era The period of that place
+ * @param {(code: string) => boolean} past Whether a scene of that period lies before it
+ */
+export const deadBeforeCanon = (names, era, past) => (names ?? []).filter(n => !CANON_DEATHS.some(([e, code, who]) => who.test(n) && (laterArc(era, e) || (era === e && past(code)))));
+
+/**
+ * Whether a title or a sentence has somebody in it who is dead in this story, other than as the one who is dead: "Hawks offers Jin a way
+ * out" and "Dabi presses Hawks over the death he witnessed", but not "Mina refuses to make Midnight’s death a reason for revenge".
+ * @param {string[]} names Every name of the dead, as written
+ * @returns {(text: string) => boolean}
+ */
+export function needsDead(names) {
+    const one = [...new Set(names ?? [])].filter(n => n.length > 2).sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    if (!one) return () => false;
+    const who = `(?<![\\p{L}\\p{N}-])(?:${one})(?![\\p{L}\\p{N}-])`, named = new RegExp(who, 'u');
+    const loss = new RegExp([
+        `\\b(?:death|loss|murder|killing|funeral|memory|grave|body|corpse|ashes) of ${who}`,
+        `\\b(?:without|mourn(?:s|ed|ing)?|aveng(?:e|es|ed|ing)|(?:grief|grieves?|grieved|grieving|revenge|vengeance) (?:for|over)|has lost) ${who}(?!['’]s)`,
+        `${who}['’]s (?:\\p{Ll}+ )?(?:death|funeral|loss|murder|grave|ashes|corpse|sake|last words|memory)\\b`,
+        `\\b(?:beside|over|guards?|carr(?:y|ies)|bur(?:y|ies)|finds?|found|account for|shows? (?:him|her|them)) ${who}['’]s body\\b`,
+        `(?<!\\bwant(?:s|ed|ing)? )${who} (?:(?:is|was|has|had|been|lies|lay|now|already) )*(?:dead|died)\\b`, `${who} (?:was|has been|had been) killed\\b`,
+        // (And what is left of them, or a thought of them: "Dabi puts Jin's blood in Himiko's hands", "Star’s former flight", "the time Star bought".)
+        `\\b(?:remembers?|recalls?|imagines?|thinks? of|thought (?:for|of)|dreams? (?:about|of))\\b[^.;]{0,24}?${who}`, `\\b(?:face|form|name) of ${who}`,
+        `${who}['’]s (?:blood|form|name|old|former|late|final|greeting|farewell)\\b`, `${who} (?:once|believed|bought)\\b`,
+    ].join('|'), 'gu');
+    return text => named.test(text) && named.test(text.replace(loss, ' '));
 }
 
 function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress = null, moved = 0, sides = [], limit = Infinity, behind = null, battle = null, away = null, gone = () => 0, onto = 0) {
@@ -3195,6 +3666,8 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
     const listed = new Set();
     const next = [];
     const from = current ?? lastNamed;
+    // The scenes of the chapter left that are set on the later day the story has come to (see backIn).
+    let thatDay = () => false;
     // A period whose chapters are separate lives has no order to follow from one chapter into the next.
     const apart = !!eraIndex.overview?.past?.apart;
     if (from) {
@@ -3219,21 +3692,42 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         const night = !!starts && away.minutes >= LEFT_MINUTES && (starts.length > 0 || !!ending?.scenes.length), over = night && !away.skipped;
         // Days have passed: a scene of the same chapter that is set as long after the others comes next.
         const days = away ? Math.round(away.minutes / 1440) : 0;
-        const later = days ? rest.find(d => d.daysLater && d.daysLater <= days) : null;
-        const kept = later ? [later] : !starts || over ? [] : (away.skipped ? rest : rest.slice(0, LEFT_NEAR).sort((a, b) => fit(b) - fit(a))).slice(0, 1);
+        const later = days ? backIn(rest, from, days) : null;
+        if (later) thatDay = d => d.chapter === from.chapter && d.position >= later.position && d.day === later.day;
+        const kept = later ? [later, ...rest.filter(d => d !== later && thatDay(d)).sort((a, b) => fit(b) - fit(a)).slice(0, 1)] : !starts || over ? [] : (away.skipped ? rest : rest.slice(0, LEFT_NEAR).sort((a, b) => fit(b) - fit(a))).slice(0, 1);
         // Where its matches say it has gone to (see stalledAt) comes with the chapter in between, if there is one.
         const on = moved && from === lastNamed;
         const chapterOf = n => eraIndex.ordered.filter(d => d.chapter === n);
-        const into = on ? comeIn(chapterOf(moved), days, bestUnplayed(era, scored, progress).map(x => x.doc)) : [];
+        const there = on ? comeIn(chapterOf(moved), days, bestUnplayed(era, scored, progress).map(x => x.doc)) : [];
+        // In a calm stretch, on the same day, a chapter further on matches mostly because the same people stand in it. Then what comes
+        // next here and where the following chapter begins stay on offer beside it: the class was still to have its bath at the camp.
+        const onward = on && !away && !cfg.inFight && !isPastPeriod(era) ? eraIndex.ordered.slice(at + 1).filter(d => d.chapter < moved && !played.has(d.uid) && !isGone(d)) : [];
+        const between = onward.find(d => d.chapter !== from.chapter && !chapterOf(d.chapter).some(x => played.has(x.uid)));
+        const into = between ? [...onward.filter(d => d.chapter === from.chapter).slice(0, 1), between, ...there] : there;
         const after = starts && (starts.length || night || later) ? (on ? [...starts.filter(d => d.chapter < moved).slice(0, 1), ...into] : [...kept, ...starts.map((d, i) => (i || later ? d : comeIn(ahead.filter(x => x.chapter === d.chapter), days)[0])), ...(starts.length ? [] : ahead)])
             : inBattle ? [...battle.next.map(code => eraIndex.byCode.get(code)).filter(Boolean), ...eraIndex.ordered.slice(Math.max(...[...battle.all.keys()].map(code => eraIndex.ordered.indexOf(eraIndex.byCode.get(code)))) + 1)]
             : on ? into
             // (What the main story had left of that day is not waiting once the arc is over.)
-            : side ? [...(!away ? side.rest : away.skipped ? side.rest.slice(0, 1) : side.rest.filter(d => d.daysLater && d.daysLater <= days).slice(0, 1)), ...eraIndex.ordered.slice(at + 1).filter(d => !(away && !away.skipped && ending?.over?.kind === 'over') || spot(d) > dayEnd(era, eraIndex.ordered[at]))]
+            : side ? [...(!away ? side.rest : away.skipped ? side.rest.slice(0, 1) : [backIn(side.rest, from, days)].filter(Boolean)), ...eraIndex.ordered.slice(at + 1).filter(d => !(away && !away.skipped && ending?.over?.kind === 'over') || spot(d) > dayEnd(era, eraIndex.ordered[at]))]
             : at < 0 ? [] : eraIndex.ordered.slice(at + 1);
+        // A scene whose title needs somebody who is dead in this story comes only after the others, as long as canon has them alive by then.
+        const last = [], tests = new Map(), placeOf = new Map(cfg.dead?.length ? eraIndex.ordered.map((d, i) => [d.code, i]) : []);
+        const acts = doc => {
+            if (!cfg.dead?.length) return false;
+            const place = placeOf.get(doc.code) ?? -1, names = deadBeforeCanon(cfg.dead, era, code => placeOf.has(code) && placeOf.get(code) < place), key = names.join('|');
+            if (!tests.has(key)) tests.set(key, needsDead(names));
+            return tests.get(key)(doc.title);
+        };
         for (const doc of after) {
             if (next.length >= Math.max(0, cfg.menuNext)) break;
             if (played.has(doc.uid) || listed.has(doc.uid) || isGone(doc) || (apart && doc.chapter !== from.chapter)) continue;
+            if (acts(doc)) { last.push(doc); continue; }
+            next.push(doc);
+            listed.add(doc.uid);
+        }
+        for (const doc of last) {
+            if (next.length >= Math.max(0, cfg.menuNext)) break;
+            if (listed.has(doc.uid)) continue;
             next.push(doc);
             listed.add(doc.uid);
         }
@@ -3258,7 +3752,7 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         if (s.isNeighbour || s.doc.recap || listed.has(s.doc.uid) || played.has(s.doc.uid) || isGone(s.doc)) continue;
         // A candidate has to share at least a name with the conversation, or most of the HUD's own line.
         if (s.names < 1 && s.line < 0.5) continue;
-        if (s.doc.chapter === leftBy) continue;
+        if (s.doc.chapter === leftBy && !thatDay(s.doc)) continue;
         if (dead?.test(s.doc.title)) { late.push(s.doc); continue; }
         // What the story has gone past takes no room from what may come, but for a scene or two it may have stepped over.
         const back = gone(s.doc);
@@ -3463,7 +3957,8 @@ export function earlierCodes(messages, era) {
 }
 
 /** The states a comment assigns, "Izuku Midoriya=S03" or "Chizome Akaguro / Stain=SN07". The card asks for semicolons between them; in practice the bot also uses commas, and some write them behind the Cast. */
-function codesIn(body) {
+const codesKept = kept(readCodes), codesIn = body => codesKept(body).map(x => ({ ...x, names: [...x.names] }));
+function readCodes(body) {
     const out = [], text = standard(body), cast = castField(text);
     for (const part of (cast ? `${text.slice(0, cast.from)};${text.slice(cast.to)}` : text).split(/[;,|]/)) {
         if (/^\s*Scene\s*[=:]/i.test(part)) continue;
@@ -3480,14 +3975,19 @@ const GUESS_REPLIES = 2;
 const sayers = new Map();
 const sayer = (term, flags) => {
     const key = `${flags} ${term}`;
-    let re = sayers.get(key);
-    if (!re) {
+    let is = sayers.get(key);
+    if (!is) {
         if (sayers.size > 20000) sayers.clear();
-        sayers.set(key, re = new RegExp(`(?<![\\p{L}\\p{N}])${plainLetters(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, flags));
+        const word = plainLetters(term);
+        sayers.set(key, is = { word: flags.includes('i') ? word.toLowerCase() : word, re: new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, flags) });
     }
-    return re;
+    return is;
 };
-const saysAny = (text, terms, flags = 'iu') => (terms ?? []).filter(t => sayer(t, flags).test(text));
+/** Which of these terms a text has as words of their own. Most are not in it at all, and that is quicker to see. */
+const saysAny = (text, terms, flags = 'iu') => {
+    const t = String(text ?? ''), low = flags.includes('i') ? t.toLowerCase() : t;
+    return (terms ?? []).filter(term => { const is = sayer(term, flags); return low.includes(is.word) && is.re.test(t); });
+};
 /**
  * Names of those years that are also a word or an everyday name: "I have died twice", "Mina is my sister". One of them
  * alone does not make a chat with no other sign of this world a story of it.
@@ -3555,7 +4055,7 @@ function withPassed(progress, codes) {
     const last = [...codes, progress.furthest].filter(Boolean).sort((a, b) => at(b) - at(a))[0];
     if (at(last) <= at(progress.furthest)) return progress;
     const { arc } = progress;
-    return { ...progress, furthest: last, chapter: Math.max(Number(progress.chapter) || 0, Number(last.split('.')[0])), arc: !arc || arc.back || at(last) <= arc.at ? arc : { ...arc, furthest: last, at: at(last), named: Math.max(1, arc.named) } };
+    return { ...progress, cleared: true, furthest: last, chapter: Math.max(Number(progress.chapter) || 0, Number(last.split('.')[0])), arc: !arc || arc.back || at(last) <= arc.at ? arc : { ...arc, furthest: last, at: at(last), named: Math.max(1, arc.named) } };
 }
 
 /**
@@ -3563,8 +4063,9 @@ function withPassed(progress, codes) {
  * @param {ReturnType<typeof buildIndex>} index
  * @param {ReturnType<typeof readState>} state
  * @param {Partial<typeof DEFAULT_SETTINGS>} [settings]
- * @param {{eraOverride?: string|null, pins?: number[], branches?: string[], progress?: ReturnType<typeof readProgress>, behind?: object|null, battle?: object|null, fight?: object|null, before?: {messages: object[], clean?: Function}|null}} [prefs]
- *   Per-chat choices, and how far the bot has taken the story in this era (see readProgress)
+ * @param {{eraOverride?: string|null, pins?: number[], branches?: string[], progress?: ReturnType<typeof readProgress>, behind?: object|null, battle?: object|null, fight?: object|null, waiting?: object[], before?: {messages: object[], clean?: Function}|null}} [prefs]
+ *   Per-chat choices, and how far the bot has taken the story in this era (see readProgress); `waiting` are the timetables of the
+ *   events that have not begun
  */
 export function select(index, state, settings = {}, prefs = {}) {
     // The battle under way. With the other fronts switched off the menu takes no order from it, but it is a battle all the same: no
@@ -3611,18 +4112,20 @@ export function select(index, state, settings = {}, prefs = {}) {
     const mayStall = cfg.sceneMenu && cfg.moveOnStall && !!eraIndex && !!prefs.progress?.named && (prefs.progress.streak ?? 0) >= STALL_AFTER;
     // What the story was playing is over: a night has passed, or it has gone its own way for a while. A battle has a clock of
     // its own, and the years long before the story lie far apart anyway.
-    const away = cfg.sceneMenu && cfg.moveOnStall && eraIndex && !isPastPeriod(era) && !battle && !comesBack(eraIndex, prefs.progress?.latest, state.userText) ? leftSince(prefs.progress, skipMinutes(state.userText, state.time)) : null;
+    const away = cfg.sceneMenu && cfg.moveOnStall && eraIndex && !isPastPeriod(era) && !battle && !comesBack(eraIndex, prefs.progress?.latest, state.userText) ? leftSince(prefs.progress, skipMinutes(state.userText, state.time, lastReply(state))) : null;
     const sides = cfg.sceneMenu && eraIndex ? sidesOnOffer(eraIndex, lastDoc, prefs.progress, String(state.userText ?? ''), prefs.companyFor, away) : [];
     cfg.sidesOpen = sides.map(x => x.doc);
     const usual = mayStall || !calledOriginal ? rankScenes(index, era, state, cfg) : null;
     // (Not when the player's words go back to the chapter the story has left.)
     const returns = !!eraIndex && !!prefs.progress?.latest && comesBack(eraIndex, prefs.progress.latest, state.userText);
-    const found = mayStall && !returns ? stalledAt(eraIndex, era, usual, prefs.progress, away, !!fight || isPastPeriod(era)) : 0;
+    // (In a battle the rule below says where it can have gone: one part of the final war leads into the next.)
+    const shut = chapter => !fight?.battle && inComingBattle(prefs.waiting, prefs.begun, chapter);
+    const match = mayStall && !returns ? stalledAt(eraIndex, era, usual, prefs.progress, away, !!fight || isPastPeriod(era)) : 0, found = match && shut(match) ? 0 : match;
     // In the middle of a battle a chapter that has no part in it does not come next, however many of the same people it has.
     const agreed = found && fight && fight.step < Math.max(...fight.all.values()) - 1 && ![...fight.all.keys()].some(code => eraIndex.byCode.get(code)?.chapter === found) ? 0 : found;
     cfg.dead = isPastPeriod(era) ? [] : prefs.dead ?? [];
     cfg.inFight = !!fight;
-    const stays = mayStall && !returns && !agreed && !fight && !isPastPeriod(era) ? movedBefore(index, era, eraIndex, prefs.before, prefs.progress, cfg, usual) : 0;
+    const stays = mayStall && !returns && !agreed && !fight && !isPastPeriod(era) ? movedBefore(index, era, eraIndex, prefs.before, prefs.progress, cfg, usual, shut) : 0;
     // A night later the chapter it had moved to is over too, and the story goes on from there.
     const night = !!away && away.minutes >= LEFT_MINUTES;
     const moved = agreed || (night ? 0 : stays), after = night && !agreed ? stays : 0;
@@ -3844,4 +4347,36 @@ export function searchTitles(index, text, limit = 8) {
         out.push({ uid: doc.uid, era: doc.era, title: doc.title, chapterTitle: doc.chapterTitle, rank: overlap / Math.max(1, wanted.size) + (era && doc.era === era ? 0.5 : 0) });
     }
     return out.sort((a, b) => b.rank - a.rank).slice(0, limit);
+}
+
+/** What a prompt holds besides the pages, in tokens: the newest part of the chat (about its last fifteen messages), and a preset and a bot's card of usual length. */
+const CHAT_NEEDS = 20000, PRESET_NEEDS = 4000, USUAL_CARD = 8000;
+/** About so many characters of these pages, of a card or of a chat make a token. */
+export const CHARS_PER_TOKEN = 4.2;
+
+/**
+ * What to tell a player whose context the pages of a scene fill so far that the bot's card and the newest part of the chat no
+ * longer fit beside them. A long chat never fits whole, with or without these pages: that is nothing to warn about.
+ * @param {object} x Sizes in tokens
+ * @param {number} x.pages The pages of this scene
+ * @param {number} x.room The context size less what is kept free for the reply
+ * @param {() => number} [x.card] The bot's card and the persona: asked for only when it can make the difference
+ * @param {number} [x.chat] The chat, as far as it is not hidden
+ * @param {number} [x.limit] "People per turn" as it is set, 0 for everyone
+ * @param {{result: {people?: {label: string, entries?: number[]}[], picks?: {person?: string, chars: number}[]}}[]} [x.characters] The decision's people
+ * @returns {string} '' when everything fits
+ */
+export function roomWarning({ pages, room, card = () => USUAL_CARD, chat = Infinity, limit = 0, characters = [] }) {
+    if (!(room > 0) || !(pages > 0)) return '';
+    const least = PRESET_NEEDS + Math.min(chat, CHAT_NEEDS);
+    if (pages + least + 5 * USUAL_CARD <= room) return '';
+    const rest = least + (Number(card()) || USUAL_CARD), left = room - pages;
+    if (rest <= left) return '';
+    // So many people's pages would leave enough.
+    const people = characters.flatMap(c => c.result.people ?? []).filter(p => p.entries?.length), labels = new Set(people.map(p => p.label));
+    const theirs = characters.flatMap(c => c.result.picks ?? []).reduce((n, p) => n + (labels.has(p.person) ? p.chars : 0), 0) / CHARS_PER_TOKEN;
+    const fit = people.length > 1 && theirs > 0 ? Math.floor((room - rest - (pages - theirs)) / (theirs / people.length)) : 0, most = Math.max(limit === 2 ? 1 : 2, fit);
+    const say = n => (Math.round(n / 1000) * 1000).toLocaleString('en-US');
+    return `The pages for this scene need about ${say(pages)} tokens. Your context size has room for about ${say(room)} once the space for the reply (the response length) is taken off, so ${left >= 1000 ? `only about ${say(left)} are left` : 'nothing is left'} for the bot's card and the chat. `
+        + `Raise the context size if your model allows it, or lower the response length${limit === 1 || people.length < 2 ? '' : `, or set "People per turn" to ${most} (now ${limit || 'everyone'})`}.`;
 }

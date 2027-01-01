@@ -485,10 +485,15 @@ const RE_SCHOOL_STEP = new RegExp(`${LINE_STEP}(?:U\\.?\\s?A\\.?|Yuuei)(?:\\s+(?
 const RE_CLASS_STEP = new RegExp(`${LINE_STEP}((?:hallway|corridor)?\\s*(?:just |right )?(?:outside|in front of|near|by)\\s+)?(?:Class\\s*)?1-?A(?:['’]s)?(?:\\s+(?:room|hallway|corridor))?${STEP_ENDS}`, 'gi');
 /** Where "Class 1-A" is not the classroom. */
 const RE_CLASS_AWAY = /\b(?:dorm\w*|heights|alliance|camp|bus|u\.?s\.?j|gym|ground|stadium|hospital|arena|mall|shelter)\b/i;
-/** The location line with the names the book goes by. */
-export function knownPlaces(location) {
+/** Whether the book has a page for the agency of this name, also as "Genius Office", "Might Tower", or without "Sir", "The" and "Team". */
+const hasAgency = (index, name) => [name, name.replace(/^(?:Sir|The|Team)\s+/, ''), `Best ${name}`].some(n => [`${n}'s agency`, `${n}' agency`, `${n} agency`, `${n} office`].some(x => index?.byTerm?.has(norm(x)))) || (index?.byTerm?.get(norm(name)) ?? []).some(e => /^Place\b/.test(e.comment));
+/**
+ * The location line with the names the book goes by. An agency is written its way only when the book has it ("Endeavor Hero
+ * Agency"); "Local Hero Agency" and "Ren's Hero Agency" stay as they are, for the page on hero agencies.
+ */
+export function knownPlaces(location, index = null) {
     const line = HOMES.reduce((l, [place, home]) => l.replace(home, place), String(location ?? '')).replace(RE_SCHOOL_STEP, '$1 U.A. High School')
-        .replace(/(\p{Lu}[\p{L}.]+(?:\s\p{Lu}[\p{L}.]+)?)(?:['’]s)?\s+Hero\s+(?:Agency|Office)\b/gu, "$1's agency").replace(/\bsummer\s+(?:training\s+)?camp\b/gi, 'forest training camp');
+        .replace(/(\p{Lu}[\p{L}.]+(?:\s\p{Lu}[\p{L}.]+)?)(?:['’]s)?\s+Hero\s+(?:Agency|Office)\b/gu, (m, name) => (hasAgency(index, name) ? `${name}'s agency` : m)).replace(/\bsummer\s+(?:training\s+)?camp\b/gi, 'forest training camp');
     return RE_CLASS_AWAY.test(line) ? line : line.replace(RE_CLASS_STEP, (m, before, outside) => `${before} ${outside ?? ''}Class 1-A classroom`);
 }
 
@@ -532,7 +537,7 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     const eraIdx = state.era ? index.eraIndex.get(state.era) : undefined;
     const result = { active: eraIdx !== undefined, era: state.era, picks: [] };
     if (eraIdx === undefined) return result;
-    state = { ...state, location: knownPlaces(state.location) };
+    state = { ...state, location: knownPlaces(state.location, index) };
     // The years long before the story come last in the list of periods and first in time: what stands before them in
     // the list is written for later, so nothing stands in there.
     const longAgo = isPastPeriod(state.era);

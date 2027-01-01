@@ -710,11 +710,12 @@ export function createNotebook(api) {
     function buildDiary() {
         const r = parts.recap = {}, c = parts.carry = {};
         r.size = recapChoice('mha_nb_recap', () => { api.diary.set({ recap: r.size.value }); });
-        r.text = h('textarea', { id: 'mha_nb_recap_text', 'data-key': 'recap-text', rows: 9, maxlength: api.diary.most, oninput: () => { r.typed = true; } });
+        r.text = h('textarea', { id: 'mha_nb_recap_text', 'data-key': 'recap-text', rows: 9, maxlength: api.diary.most, oninput: () => { if (!r.typed) r.at = api.diary.mark(); r.typed = true; r.unsaved.hidden = false; } });
+        r.unsaved = h('p', { class: 'mha-nb-dim', role: 'status', hidden: true }, 'Not saved yet: press "Save my wording", and the bot gets it.');
         r.note = h('p', { class: 'mha-nb-dim', 'aria-live': 'polite' });
         r.back = button('Make it from the diary again', () => { r.typed = false; api.diary.set({ text: '' }); }, { small: true, key: 'recap-back' });
-        r.words = h('div', {}, h('label', { for: 'mha_nb_recap_text' }, 'What the bot gets. Change it as you like: your wording stays, and only what happens later is added.'), r.text,
-            h('div', { class: 'mha-nb-chips' }, button('Save my wording', () => { r.typed = false; api.diary.set({ text: r.text.value.trim() === r.made.trim() ? '' : r.text.value }); }, { small: true, on: true, key: 'recap-save' }), r.back));
+        r.words = h('div', {}, h('label', { for: 'mha_nb_recap_text' }, 'What the bot gets. Change it as you like: your wording stays, and only what happens later is added.'), r.text, r.unsaved,
+            h('div', { class: 'mha-nb-chips' }, button('Save my wording', () => { r.typed = false; api.diary.set({ text: r.text.value.trim() === r.made.trim() ? '' : r.text.value, at: r.at }); }, { small: true, on: true, key: 'recap-save' }), r.back));
         c.keep = h('input', { type: 'number', id: 'mha_nb_keep', 'data-key': 'mha_nb_keep', min: 2, max: 400, step: 1, inputmode: 'numeric', oninput: () => { c.typed = true; } });
         c.recap = recapChoice('mha_nb_carry', () => { c.typed = true; });
         c.why = h('p', { class: 'mha-nb-dim' });
@@ -776,6 +777,7 @@ export function createNotebook(api) {
         r.words.hidden = !own.recap;
         r.back.hidden = !own.text.trim();
         if (!r.typed) r.text.value = aside ? own.text : goes;
+        r.unsaved.hidden = !r.typed;
         r.box.hidden = !moments.length;
         c.box.hidden = offer.group || !moments.length;
         put(parts.diaryTop, drawDiaryTop(moments, chapters, own));
