@@ -498,32 +498,65 @@ const NOT_THEM = /^(?:['’]s)?[ -](?:(?:agency|office|family|hero|merch\w*)[ -]
 /** "The only woman Hawks trusts" is somebody else. */
 const WHOM = '(?:[Oo]nly|[Ff]irst|[Ll]ast|[Oo]ther|[Aa]nother|[Ee]very|[Ee]ach|[Aa]ny|[Oo]ne|[Nn]o)';
 /** "Shoto (16, a quiet girl)": what stands in brackets behind a name. Read part by part, see `saidInBrackets`. */
-const BRACKETS = new RegExp(String.raw`(?<![\p{L}])${NAME}\s*[([]([^()[\]\n]{1,300})`, 'gu');
+const BRACKET_MAX = 300, BRACKETS = new RegExp(String.raw`(?<![\p{L}])${NAME}\s*[([]([^()[\]\n]{1,${BRACKET_MAX}})`, 'gu');
 const KIN = { f: 'daughter|sister|wife|girlfriend|fianc[ée]e', m: 'son|brother|husband|boyfriend|fianc[ée]' };
-/** A part of a bracket that says of whoever stands in front of it what they are: "female", "now a boy", "always was a girl", "my twin sister". */
+/**
+ * A part of a bracket that says of whoever stands in front of it what they are, the surest first: "female", "now a boy"; "a quiet girl";
+ * "a girl with red hair", "the daughter of Endeavor"; "my twin sister".
+ */
 const HEADS = Object.fromEntries(['f', 'm'].map(s => {
-    const plain = s === 'f' ? 'girl|woman|female|lady|heroine' : 'boy|man|male|gentleman', pair = s === 'f' ? 'she/her(?:/hers)?' : 'he/him(?:/his)?';
+    const plain = s === 'f' ? 'girl|woman|female|lady|heroine' : 'boy|man|male|guy|gentleman', pair = s === 'f' ? 'she(?:/hers?){1,2}' : 'he(?:/hi[ms]){1,2}', alone = s === 'f' ? 'she' : 'he';
     const was = 'is|was|now|actually|always|here|still|also|born|really|secretly', is = String.raw`(?:(?:s?he(?:\s+(?:is|was)|['’]s)|${was})\s+){0,3}`, age = String.raw`(?:\d{1,3}(?:[- ]years?[- ]old)?[\s/]+)?`;
     const kind = '(?:(?:twin|older|elder|eldest|oldest|younger|youngest|little|big|baby|only|adopted|adoptive|foster|half|step|new|ex|secret|future|former|late|dear|beloved|childhood)[ -]){0,2}';
     const end = String.raw`(?=\s*(?:$|[/!?]|(?:here|now|instead|version|too|as well|from birth|by birth|since birth|(?:in|for) (?:this|my|our)\b)))`;
+    const a = String.raw`^${is}${age}an?\s+(?:(?!(?:of|for|with|to|from|by|in|on|at|like|as|than|and|or|not)\b)[\p{L}-]+\s+){0,3}`;
     return [s, [
-        new RegExp(String.raw`^${is}${age}(?:(?:${plain}|${pair})${end}|${s === 'f' ? 'F' : 'M'}(?=\s*(?:$|/)))`, 'iu'),
-        // A word or two may stand between "a" and "girl", and something about her behind it, as long as it is not about him.
-        new RegExp(String.raw`^${is}${age}an?\s+(?:(?!(?:of|for|with|to|from|by|in|on|at|like|as|than|and|or|not)\b)[\p{L}-]+\s+){0,3}(?:${plain}|${KIN[s]})(?:${end}|(?=\s+(?:with|who|of|aged)\b(?!.*\b(?:${s === 'f' ? 'he|him|his' : 'she|her|hers'})\b)))`, 'iu'),
+        new RegExp(String.raw`^${is}${age}(?:${plain}|${pair})${end}`, 'iu'),
+        new RegExp(String.raw`(?:${a}(?:${plain})|^${alone})${end}`, 'iu'),
+        // Something about her may stand behind "a girl", as long as it is not about him.
+        new RegExp(String.raw`${a}(?:(?:${KIN[s]})${end}|(?:${plain}|${KIN[s]})(?=\s+(?:with|who|of|aged)\b(?!.*\b(?:${s === 'f' ? 'he|him|his' : 'she|her|hers'})\b)))`, 'iu'),
         new RegExp(String.raw`^(?:(?:${was})\s+){0,2}(?:(?:my|your|our|his|her|their|the|\p{L}[\p{L}-]*(?:\s\p{Lu}[\p{L}-]*)?['’]s)\s+)?${kind}(?:step|half-)?(?:${KIN[s]})${end}`, 'u'),
     ]];
 }));
+/** Initials: "A.F.O.", "P.L.F.", "M. Power". Their letters say nothing of anybody. */
+const INITIALS = /(?<![\p{L}\p{N}])(?:(?:\p{Lu}\.[ ]?){2,}(?:\p{Lu}(?![\p{L}]))?|\p{Lu}\.(?=[ ]?\p{Lu}\p{Ll}))/gu;
+/** Where a part of a bracket ends. Not at the dot of "1.56 m". */
+const PART_ENDS = /\s*[,;]\s*|\s*[.!?]+(?:\s+|$)|\s+[–—-]\s+/;
+const AGE = /^\d{1,2}(?:[- ]?(?:years?(?:[- ]old)?|yo|y\/o))?$/i;
+/** What makes a part of a bracket tell of something, or of somebody else: "saved two hostages", "lives with his father". */
+const TELLS = /(?<![\p{L}])(?:of|for|with|to|from|by|in|on|at|and|or|his|her|their|him|them|who|whom|that|not|has|had|have|is|was|are|were|been|met|lost|found|took|led|saw|knew|fought|left|hurt|won|beat|kept|held|told|gave|got|made|went|came|did|will|would|shot|hid|sent|taught|brought|[\p{L}-]+(?:ed|ing)|(?:grand|step|half-)?(?:mother|father|son|daughter|sister|brother)s?|parents?|siblings?|twins?|wi(?:fe|ves)|husbands?|(?:girl|boy)?friends?|fianc[ée]e?s?|famil(?:y|ies)|aunts?|uncles?|cousins?|child(?:ren)?|kids?|bab(?:y|ies)|girls?|boys?|wom[ae]n|m[ae]n|people|hostages?|civilians?)(?![\p{L}])|^\p{L}*[^s\P{L}]s\s/iu;
+const A_TITLE = /^(?:Hero|Heroine|Student|Pro|Villain|Vigilante|Class|Course|Quirk|Quirkless|School|High|UA)$/;
+const SHE = /\b(?:she|her|hers|herself)\b/i, HE = /\b(?:he|him|his|himself)\b/i;
+/** Whether a text speaks of its people as "she" only ("f"), or as "he" only. */
+const speaksAs = (text, sex) => (sex === 'f' ? SHE : HE).test(text) && !(sex === 'f' ? HE : SHE).test(text), speaksAgainst = (text, to) => speaksAs(text, OTHER[to]);
+/** Whoever "disguised as Izuku, male" is said of is no man. */
+const PRETENDS = /\b(?:disguis|pretend|transform|shape|impersonat|pos(?:e|es|ed|ing)\b|looks?\b|looking|dress|cosplay|copie[sd]|copying)/i;
 /**
  * Whether what stands in brackets behind a name says that its owner is a girl ("f") or a boy ("m"). The word has to head a part of
- * its own: "father, trained his daughter from the age of five", "saved the girl Eri" and "killed by Toya, her son" tell of others.
+ * its own: "father, trained his daughter from the age of five", "saved the girl Eri" and "killed by Toya, her son" tell of others, and
+ * so do "saved two hostages, a girl, and a clerk" and "visits his mother, his sister, and Natsuo".
+ * @param {boolean} noted A note of the bot's: there only what says so outright counts, no relative and no letter without an age
+ * @param {(name: string) => boolean} someone Whether that is somebody's name
  */
-function saidInBrackets(text, to) {
-    const parts = text.split(/\s*[,;.]\s*|\s+[–—-]\s+/).map(x => x.trim().replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase()));
+function saidInBrackets(text, to, noted, someone) {
+    const raw = text.replace(INITIALS, 'xx ').split(PART_ENDS).map(x => x.trim()).filter(Boolean), isAge = x => AGE.test(x ?? '');
+    // (What is cut off in the middle of a word may look like "he" or "man".)
+    if (text.length >= BRACKET_MAX) raw.pop();
+    const parts = raw.map(x => x.replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase()));
+    /** Whether all that stands in front of a part is an age, "quiet", "hero student" and the like. */
+    const nothingElse = i => raw.slice(0, i).every(x => {
+        const w = x.split(/\s+/);
+        return isAge(x) || (w.length < 5 && !/^\p{Lu}$/u.test(x) && !TELLS.test(x) && !someone(x) && !w.some((y, k) => k && /^\p{Lu}\p{Ll}/u.test(y) && !A_TITLE.test(y)));
+    });
+    const letter = to.toUpperCase(), capital = new RegExp(String.raw`^(?:\d{1,2}\s*/?\s*)?${letter}(?=\s*(?:$|/))`, 'u'), small = new RegExp(String.raw`^(?:\d{1,2}\s*/\s*)?${to}(?:\s*/\s*\d{1,2})?$`, 'u');
     return parts.some((part, i) => {
-        const hit = HEADS[to].findIndex(re => re.test(part));
-        if (hit < 0) return false;
-        // "… killed by Toya, her son", "… saved Eri, a girl": that is whoever was named last.
-        return !hit || !/\p{Ll}\S*\s(?:.*\s)?\p{Lu}\p{Ll}[\p{L}'’-]*$/u.test(` ${parts[i - 1] ?? ''}`);
+        const hit = HEADS[to].findIndex(re => re.test(part)), first = !i || nothingElse(i);
+        const beside = isAge(raw[i - 1]) || isAge(raw[i + 1]);
+        if (noted) return hit === 0 ? first || speaksAs(text, to) : first && (!i || !speaksAgainst(text, to)) && (hit === 1 || (capital.test(part) && (beside || /\d/.test(part))));
+        if (hit === 0) return first || (!speaksAgainst(text, to) && !PRETENDS.test(raw.slice(0, i).join(', ')));
+        if (hit > 0) return first && (hit < 3 || !/^(?:his|her|their)\s/i.test(part) || raw.slice(0, i).every(isAge));
+        // "(F, 16)", "(hero student, F)", "(16/f)", and not "A, F and C", "6 m".
+        return first && (capital.test(part) || (small.test(part) && (part.includes('/') || beside)));
     });
 }
 /** Ways of saying in passing that somebody of canon is a girl or a boy in this story. The name is the first group. */
@@ -535,7 +568,7 @@ const SAID = ['f', 'm'].map(s => {
         // "A girl Izuku", and not "the girl Izuku likes" or "a girl Izuku met".
         new RegExp(String.raw`(?<![\p{L}])(?<!(?:${WHOM}|[Tt]he|[Tt]hat|[Tt]his)[ ])(?:${person})(?:!|[ ]|-)(?:version of |!)?${NAME}(?![\p{L}])${ENDS}`, 'gu'),
         BRACKETS,
-        new RegExp(String.raw`(?<![\p{L}])${NAME}(?:,[^.,\n]{0,50},|\s*\([^)]{0,60}\))?\s+(?:is|was|being|are)\s+(?:(?:actually|now|always|born|also|really|secretly|here|instead|in this story|in this world|in this AU)\s+)*(?:(?:an?|the|my|his|her|their|our|your)\s+)?(?:(?!not\b|never\b|no\b|like\b|as\b|than\b|with\b|to\b|for\b|and\b|or\b|the\b|a\b|dressed\b|disguised\b|afraid\b|looking\b|dating\b|saving\b|about\b)[\p{L}-]+\s+){0,2}(?:${noun})${ENDS}`, 'gu'),
+        new RegExp(String.raw`(?<![\p{L}])${NAME}(?:,[^.,\n]{0,50},|\s*\([^)]{0,60}\))?\s+(?:is|was|being|are)\s+(?:(?:actually|now|always|born|also|really|secretly|here|instead|in this story|in this world|in this AU|\p{L}+ly|very much|still|once|cis|trans)\s+)*(?:(?:an?|the|my|his|her|their|our|your)\s+(?:(?!not\b|never\b|no\b|like\b|as\b|than\b|with\b|to\b|for\b|and\b|or\b|the\b|an?\b|my\b|his\b|her\b|their\b|our\b|your\b|dressed\b|disguised\b|afraid\b|about\b)[\p{L}-]+\s+){0,2})?(?:${noun})${ENDS}`, 'gu'),
     ] };
 });
 const SWAPPED = [
@@ -556,9 +589,10 @@ const NAMED = /^[^.!?\n]{0,30}?\b(?:named|called)\s+(\p{Lu}[\p{L}'’-]*(?:\s\p{
  * @param {ReturnType<import('./characters.js').buildCharacterIndex>} index
  * @param {string} text
  * @param {string} [called] Whom the text describes, when it is a persona's
+ * @param {boolean} [noted] Whether it is a note of the bot's: those are long and tell of many others, so only what says so outright counts
  * @returns {{name: string, newName: string, looks: string, to: string, self: string}[]} `self`: whether they are that person themself, "yes" or "maybe"
  */
-export function swapsSaid(index, text, called = '') {
+export function swapsSaid(index, text, called = '', noted = false) {
     const out = [];
     const source = String(text ?? '');
     if (!source || !index?.byName) return out;
@@ -588,7 +622,7 @@ export function swapsSaid(index, text, called = '') {
         for (let len = w.length; len > 0; len--) for (let i = 0; i + len <= w.length; i++) {
             const name = w.slice(i, i + len).join(' ');
             // A name of one word that is an ordinary word as well ("Star", "Twice") is not enough.
-            if (len === 1 && (name.length < 3 || /^(?:Star|Twice|Stain|Mic|Spinner|Destro|Class|Pro|Hero|Mount|Mt|The|She|Her|Quirk|Sensei|Eraser|Present|Lock|Rock|Crust|Edge|Ending|End|Slide|Slice|Mustard|Curious|Trumpet|Skeptic|Gentle)$/.test(name))) continue;
+            if (len === 1 && (name.length < 3 || /^(?:Star|Twice|Stain|Mic|Spinner|Nomu|High-End|Destro|Class|Pro|Hero|Mount|Mt|The|She|Her|Quirk|Sensei|Eraser|Present|Lock|Rock|Crust|Edge|Ending|End|Slide|Slice|Mustard|Curious|Trumpet|Skeptic|Gentle)$/.test(name))) continue;
             const person = personOf(index, name);
             if (!person?.sex || (len === 1 && !isThem(person, w, i, source.slice(0, m.index + m[0].indexOf(m[1]))))) continue;
             // "She is a female Todoroki": one of the family. "Fem Bakugo" is him all the same, that is how fans write it.
@@ -603,7 +637,7 @@ export function swapsSaid(index, text, called = '') {
         }
     };
     // "A female Shoto Todoroki" may be the one who is described; "Shoto Todoroki is a girl" is about somebody else.
-    for (const { to, list } of SAID) list.forEach((re, i) => { for (const m of source.matchAll(re)) if ((re !== BRACKETS || saidInBrackets(m[2], to)) && (i || !NOT_THEM.test(source.slice(m.index + m[0].length)))) take(m, to, i < 2, !i && /male[ -]/i.test(m[0])); });
+    for (const { to, list } of SAID) list.forEach((re, i) => { for (const m of source.matchAll(re)) if ((re === BRACKETS ? saidInBrackets(m[2], to, noted, x => !!personOf(index, x)) : !noted || !speaksAgainst(source, to)) && (i || !NOT_THEM.test(source.slice(m.index + m[0].length)))) take(m, to, i < 2, !i && /male[ -]/i.test(m[0])); });
     SWAPPED.forEach((re, i) => { for (const m of source.matchAll(re)) take(m, '', i === 0); });
     return out;
 }
@@ -704,9 +738,12 @@ export function swapsNow(index, x) {
     for (const s of swapsSaid(index, (x.facts ?? []).join('\n'))) add(s, 'your facts');
     // The player's own version of somebody: their persona says it, in so many words or by the way it is written.
     const me = x.played?.name ? personOf(index, x.played.name) : null;
+    let settled = false;
     if (me?.sex) {
         const own = String(x.persona?.text ?? ''), table = peopleTable(index), how = text => sexPlayed(text, table, me, String(x.persona?.name ?? ''));
-        const sex = swapsSaid(index, own).find(s => personOf(index, s.name)?.id === me.id)?.to || how(own.length >= 40 ? own : `${own}\n\n${x.setup ?? ''}`) || how((x.notes ?? []).filter(n => personOf(index, n.name)?.id === me.id).map(n => n.text).join('\n\n'));
+        const said = swapsSaid(index, own).find(s => personOf(index, s.name)?.id === me.id)?.to || how(own.length >= 40 ? own : `${own}\n\n${x.setup ?? ''}`);
+        settled = !!said;
+        const sex = said || how((x.notes ?? []).filter(n => personOf(index, n.name)?.id === me.id).map(n => n.text).join('\n\n'));
         if (sex && sex !== me.sex) {
             // "Shoko Todoroki" played as Shoto Todoroki, or "born Toyoko instead of Toya".
             const called = String(x.persona?.name ?? '').trim();
@@ -725,7 +762,12 @@ export function swapsNow(index, x) {
         add(theirs ? { ...s, newName: called } : s, 'your persona');
     }
     for (const s of swapsSaid(index, x.setup)) add(s, 'your first messages');
-    for (const n of x.notes ?? []) for (const s of swapsSaid(index, `${n.name} (${n.text})`)) if (personOf(index, n.name)?.id === personOf(index, s.name)?.id) add(s, 'the bot\'s note');
+    for (const n of x.notes ?? []) {
+        const id = personOf(index, n.name)?.id;
+        // (What the persona says of the player's own character stands.)
+        if (!id || (settled && id === me?.id)) continue;
+        for (const s of swapsSaid(index, `${n.name} (${n.text})`, '', true)) if (personOf(index, s.name)?.id === id) add(s, 'the bot\'s note');
+    }
     return out;
 }
 

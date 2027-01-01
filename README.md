@@ -205,6 +205,13 @@ extension; nothing is loaded from elsewhere.
 The card, the three lorebooks and the picture pack are not in this repository. They are posted together with the bot, where you got
 this link.
 
+## What is new in 1.49.1
+
+- **Nobody becomes a girl by mistake.** 1.49.0 took the F in "A.F.O.", "O.F.A." or "P.L.F.", in the notes the bot keeps on people,
+  for "female", and told the bot that this person is a woman. Abbreviations, heights ("1.56 m") and relatives ("his sister") no longer
+  count, a note of the bot's counts only where it says so outright, and what your persona says of you stands. If a reply in your chat
+  has it wrong, update, reload the page and have that reply written again: the bot goes on with what the chat already says.
+
 ## What is new in 1.49.0
 
 No new pages: one long look through everything the extension does, in SillyTavern and with thousands of recorded replies, and a
@@ -928,7 +935,8 @@ What else to know:
 - **Everybody else goes by a rule** that changes a word only where it is sure who is meant. In a sentence with several people
   it may leave a "he"; the note covers that.
 - **Your persona counts without a line.** If it says that she is a female Izuku Midoriya, or if your facts, the first messages
-  or the bot's own note say so of anybody, the swap is on. A persona named Izumi Midoriya gives her that name as well. The
+  or the bot's own note say so of anybody, the swap is on. A note of the bot's has to say it outright, and it never goes against
+  what your persona says of you (since 1.49.1). A persona named Izumi Midoriya gives her that name as well. The
   panel names where it comes from and has a button to take it back.
 
 ## How characters are chosen
