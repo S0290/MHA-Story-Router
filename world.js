@@ -288,8 +288,10 @@ export function buildWorldIndex(facts, on = new Set()) {
     const strict = [];
     const loose = [];
     for (const [key, list] of byTerm) {
-        const sample = plainLetters(list[0].terms.find(t => norm(t) === key) ?? key);
+        let sample = plainLetters(list[0].terms.find(t => norm(t) === key) ?? key);
         if (!/^[\x20-\x7e]+$/.test(sample)) continue;
+        // A Quirk of one word is one too, however its page has it: a leaf that floats on the water is not Nana Shimura's.
+        if (/^[a-z]+$/.test(sample) && list.every(e => /^Quirk\b/.test(e.comment))) sample = sample[0].toUpperCase() + sample.slice(1);
         if (!/[ '-]/.test(sample) && /^[A-Z]/.test(sample)) strict.push(sample.replace(/’/g, '\''));
         else loose.push(key);
     }
@@ -474,8 +476,45 @@ export function undatedQuirkPage(text) {
     return `[How these powers work. How far this person has them, and at what cost, is what this story says.]\n${out.join('\n').replace(/\n{3,}/g, '\n\n').trim()}`;
 }
 
+/** The homes of canon by the name the book has for them, however the bot puts it: "Midoriya Residence", "Bakugo Household". */
+const HOMES = [['Todoroki estate', 'todoroki|shoto|fuyumi|natsuo|endeavor|enji'], ['Yaoyorozu estate', 'yaoyorozu|momo'], ['Bakugo house', 'bakugou?|katsuki|mitsuki'], ['Jiro family home', 'jirou?|kyoka'], ['Shimura family home', 'shimura|tenko'], ['Iida family home', 'iida|tenya'], ['Asui family home', 'asui|tsuyu'],
+    ['Midoriya apartment', 'midoriya|izuku|inko', true], ['Uraraka apartment', 'uraraka|ochaco', true],
+].map(([place, who, flat]) => [place, new RegExp(`\\b(?:${who})(?:['’]s?)?\\s+(?:family\\s+)?(?:house(?:hold)?|home|residence|mansion|estate|place${flat ? '|flat|apartment' : ''})\\b(?!\\s+agency)`, 'gi')]);
+const LINE_STEP = String.raw`(^|[→>»›|,(]|\s-\s)\s*`, STEP_ENDS = String.raw`(?=\s*(?:$|[→>»›|,)]|\s-\s))`;
+const RE_SCHOOL_STEP = new RegExp(`${LINE_STEP}(?:U\\.?\\s?A\\.?|Yuuei)(?:\\s+(?:Academy|High ?school))?(?=\\s*(?:$|[→>»›|,)]|grounds\\b|main building\\b|\\s-\\s))`, 'gi');
+const RE_CLASS_STEP = new RegExp(`${LINE_STEP}((?:hallway|corridor)?\\s*(?:just |right )?(?:outside|in front of|near|by)\\s+)?(?:Class\\s*)?1-?A(?:['’]s)?(?:\\s+(?:room|hallway|corridor))?${STEP_ENDS}`, 'gi');
+/** Where "Class 1-A" is not the classroom. */
+const RE_CLASS_AWAY = /\b(?:dorm\w*|heights|alliance|camp|bus|u\.?s\.?j|gym|ground|stadium|hospital|arena|mall|shelter)\b/i;
+/** The location line with the names the book goes by. */
+export function knownPlaces(location) {
+    const line = HOMES.reduce((l, [place, home]) => l.replace(home, place), String(location ?? '')).replace(RE_SCHOOL_STEP, '$1 U.A. High School')
+        .replace(/(\p{Lu}[\p{L}.]+(?:\s\p{Lu}[\p{L}.]+)?)(?:['’]s)?\s+Hero\s+(?:Agency|Office)\b/gu, "$1's agency").replace(/\bsummer\s+(?:training\s+)?camp\b/gi, 'forest training camp');
+    return RE_CLASS_AWAY.test(line) ? line : line.replace(RE_CLASS_STEP, (m, before, outside) => `${before} ${outside ?? ''}Class 1-A classroom`);
+}
+
 /** Words beside a Quirk in the HUD that say it was somebody else's: "Erasure · Stolen". */
 const RE_NOT_THEIRS = /\b(?:stolen|stole|taken|took|copied|copy|borrowed|acquired|received|given|granted|transferred|inherited)\b/i;
+/** The word with a colon behind it stands for the whole list: "Stolen Quirks: Erasure, Overhaul, Warp Gate". */
+const RE_NOT_THEIRS_LIST = new RegExp(`${RE_NOT_THEIRS.source}[^:()]*:[^)]*$`, 'i');
+/** What the Quirk line of the HUD names as somebody else's, piece by piece. */
+function othersQuirks(text) {
+    const out = [];
+    for (const line of String(text ?? '').split(/[;|\n]/)) {
+        let holds = false;
+        for (const piece of line.split(/[,/&]|\s+and\s+/)) {
+            if (RE_NOT_THEIRS.test(piece)) {
+                out.push(...piece.split(/[·•:()[\]–—]| - /));
+                holds = RE_NOT_THEIRS_LIST.test(piece);
+            } else if (holds) {
+                // Up to the end of the bracket, or to a piece with a name of its own: "own Quirk: Explosion".
+                const end = piece.search(/[)·•]/);
+                holds = !piece.includes(':') && end < 0;
+                if (!piece.includes(':')) out.push(end < 0 ? piece : piece.slice(0, end));
+            }
+        }
+    }
+    return out;
+}
 /** How many pages the status panel brings at most: one who takes Quirks can have a long list. */
 const PANEL_PAGES = 6;
 
@@ -493,6 +532,7 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
     const eraIdx = state.era ? index.eraIndex.get(state.era) : undefined;
     const result = { active: eraIdx !== undefined, era: state.era, picks: [] };
     if (eraIdx === undefined) return result;
+    state = { ...state, location: knownPlaces(state.location) };
     // The years long before the story come last in the list of periods and first in time: what stands before them in
     // the list is written for later, so nothing stands in there.
     const longAgo = isPastPeriod(state.era);
@@ -573,9 +613,7 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
             .filter(x => x.gap !== null).sort((a, b) => a.gap - b.gap || width(a.e.def) - width(b.e.def) || b.e.order - a.e.order || a.e.uid - b.e.uid)[0]?.e;
         if (page && panel.size < PANEL_PAGES && !panel.has(page.uid)) panel.set(page.uid, { entry: page, score: 2.1, term, reason: 'Quirk in the HUD' });
     };
-    for (const item of String(state.quirks ?? '').split(/[;,|\n]/).filter(x => RE_NOT_THEIRS.test(x))) {
-        for (const part of item.split(/[·•:()[\]–—]| - /)) if (index.byQuirk.has(norm(part))) intoPanel(index.byQuirk.get(norm(part)), norm(part));
-    }
+    for (const part of othersQuirks(state.quirks)) if (index.byQuirk.has(norm(part))) intoPanel(index.byQuirk.get(norm(part)), norm(part));
     const suffers = new Map();
     countTerms(index, state.condition, suffers, 'panel');
     for (const term of suffers.keys()) intoPanel(index.byTerm.get(term).filter(e => quirkOf(e) === term), term);

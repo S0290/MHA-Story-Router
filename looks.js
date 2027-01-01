@@ -12,8 +12,20 @@ const RE_HERO = /\bU\.? ?A\.?(?=\s|$|[,;)·])|\bhero(?:es|ine)?\b|\bagency\b|\bp
 const RE_GROUP = new RegExp(VILLAIN_GROUPS, 'i');
 const RE_VIGILANTE = /(?<!\b(?:anti|vs\.?|versus|against|hunting|former|ex)[- ])\bvigilant(?:e|ism)\b|\bNaruhata Vigilantes\b/i;
 const RE_UNDERCOVER = /\bunder ?cover\b|\binfiltrat|\bdouble agent\b|\bmole for (?:the )?(?:heroes|Commission|police)\b/i;
-// "(former U.A. student · Class 1-A)", "formerly League of Villains; ...": what somebody has left does not count.
-const RE_LEFT = /\((?:[^()]*?\b)?(?:former(?:ly)?|ex-)[^()]*\)|\b(?:former(?:ly)?|ex-)\s*[^();,·|]*/gi;
+// "(former U.A. student · Class 1-A)", "formerly League of Villains; ...", "Reformed villain": what somebody has left does not count.
+const RE_LEFT = /\((?:[^()]*?\b)?(?:former(?:ly)?|ex-|reformed|redeemed|defected from)[^()]*\)|\b(?:former(?:ly)?|ex-|reformed|redeemed|one-?time|defected from|deserted|ran away from|villain(?:ess)?[- ]turned\b)\s*[^();,·|]*/gi;
+/**
+ * Villains who are only named: the side in an exercise ("Class 1-A (Villain Team)"), a task force, whoever holds somebody
+ * captive or is being looked for. It says nothing of the side the player is on.
+ */
+const RE_ONLY_NAMED = new RegExp([
+    `(?:\\bvillains?|\\b(?:${VILLAIN_GROUPS}))['’]?s?\\s+(?:teams?|side|roles?|task ?force|units?|attacks?|incidents?|rehabilitation|containment|response|investigations?|cases?|experts?|analysts?|research\\w*|studies|crimes?)\\b[^()·|;,]*`,
+    '\\bteam\\s+[A-K]\\s*[(:–—-]\\s*villains?\\b', '\\b(?:role-?)?play(?:s|ing)?\\s+(?:the\\s+|an?\\s+)?villains?\\b[^()·|;,]*',
+    '\\b(?:captives?|hostages?|prisoners?|victims?|targets?|survivors?)\\s+(?:of|by|from)\\s+[^()·|;,]*', '\\b(?:kidnapped|abducted|captured|taken|held|hunted|wanted|saved|rescued|attacked|threatened)\\s+(?:\\w+\\s+)?by\\s+[^()·|;,]*',
+    '\\b(?:investigat|hunt|track|fight|pursu|monitor|combat)(?:e|es|ing|ting|s)?\\s+[^()·|;,]*',
+].join('|'), 'gi');
+/** "Civilian · sister of a villain": with a side of their own beside it, the family says nothing either. */
+const RE_FAMILY = /\b(?:son|daughter|child|brother|sister|twin|father|mother|husband|wife|cousin|nephew|niece|grand\w+)\s+(?:of|to)\s+[^()·|;,]*/gi;
 
 /** The people of canon who stand on the villains' side, for a player who plays one of them and has no Affiliation line yet. */
 const VILLAINS = new RegExp(`^(?:${[
@@ -34,13 +46,14 @@ const RE_NOT_VILLAIN = /\b(?:not|never|no longer|isn'?t|wasn'?t|pretend(?:s|ing)
  * @returns {{side: 'hero'|'villain'|'vigilante', by: 'affiliation'|'player'|'persona'|'nothing'}}
  */
 export function sideOf({ affiliation = '', player = null, persona = '' } = {}) {
-    const line = String(affiliation ?? '').replace(RE_LEFT, ' ');
-    if (RE_UNDERCOVER.test(line)) return { side: 'hero', by: 'affiliation' };
+    const whole = String(affiliation ?? '').replace(RE_LEFT, ' ');
+    if (RE_UNDERCOVER.test(whole)) return { side: 'hero', by: 'affiliation' };
+    const mine = whole.replace(RE_ONLY_NAMED, ' '), alone = mine.replace(RE_FAMILY, ' '), line = RE_HERO.test(alone) ? alone : mine;
     // "Vigilante, hunts villains": the word alone does not make a villain of a vigilante, a villains' group does.
     if (RE_VIGILANTE.test(line) && !RE_GROUP.test(line)) return { side: 'vigilante', by: 'affiliation' };
     if (RE_VILLAIN.test(line)) return { side: 'villain', by: 'affiliation' };
     if (RE_HERO.test(line)) return { side: 'hero', by: 'affiliation' };
-    const said = String(player?.text ?? '');
+    const said = String(player?.text ?? '').replace(RE_ONLY_NAMED, ' ');
     if (said && !RE_NOT_VILLAIN.test(said) && RE_VILLAIN.test(said.replace(RE_LEFT, ' '))) return { side: 'villain', by: 'player' };
     if (said && RE_VIGILANTE.test(said.replace(RE_LEFT, ' '))) return { side: 'vigilante', by: 'player' };
     if (player?.name) return { side: /\bhero\b/i.test(said) ? 'hero' : VILLAINS.test(player.name) ? 'villain' : VIGILANTES.test(player.name) ? 'vigilante' : 'hero', by: 'player' };

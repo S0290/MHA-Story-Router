@@ -12,7 +12,7 @@
 import { periodNumber } from './world.js';
 
 export const FOLDER = 'MHA-Portraits';
-const TYPES = /\.(png|jpe?g|jfif|webp|gif|bmp)$/i;
+const TYPES = /\.(png|jpe?g|jfif|webp|gif|bmp|avif)$/i;
 const PERIOD = /^MHA-(?:FILM-|VIG-(?:FB-)?)?\d\d$/;
 const SPAN = /^(MHA-[A-Z0-9-]*?\d\d)-?(?:TO|UNTIL|[–—-]|\.\.)-?(MHA-[A-Z0-9-]*?\d\d)$/;
 const STATE = /^[A-Z]{1,4}\d{1,3}[A-Z]{0,5}$/;
@@ -204,7 +204,8 @@ async function shrink(file, most = 720) {
     try {
         const image = new Image();
         image.src = url;
-        await image.decode();
+        // (HEIC from an iPhone, a damaged file: nothing is wrong with SillyTavern then.)
+        await image.decode().catch(() => { throw Object.assign(new Error('the browser cannot read this file'), { unread: true }); });
         const scale = Math.min(1, most / Math.max(image.naturalWidth, image.naturalHeight)), canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
         canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));

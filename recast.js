@@ -26,12 +26,21 @@ const PRONOUN = /^(?:he|him|his|himself|she|her|hers|herself)$/i;
 /** After "her" these show that nothing belongs to her: "hit her and ran" as against "her hand". After "his", that it stands alone. */
 const NOT_OWNED = /^(?:[\s]*(?:[.,;:!?)\]”"—–]|$)|\s+(?:a|an|the|this|that|these|those|and|but|or|nor|so|yet|as|if|when|while|who|whom|whose|which|what|where|why|how|because|since|until|before|after|than|though|although|to|too|from|in|into|on|onto|at|with|without|for|of|off|by|up|down|out|over|under|back|away|alone|again|about|against|around|across|along|through|between|behind|beside|near|toward|towards|once|here|there|now|then|instead|anyway|is|was|are|were|be|been|will|would|can|could|has|had|have|may|might|must|should|did|does|do|he|she|it|they|we|you|I|his|her|him|its|their|them|himself|herself|not|never|still|just|only|even|already|soon|either|personally|directly|first|last|enough|every|each|some|any|no|all|both|another|everything|nothing|something|anything|everyone|nobody|someone|somewhere|apart|aside|forward|home|inside|outside|upright|awake|alive|dead|safe|unconscious|free|\p{Lu}[\p{L}]*)\b)/u;
 
-/** One word in the other sex, written as it was: "He" → "She", "HIS" → "HER". */
-export function swapWord(word, after, to) {
+/** "Makes her ask", "saw her dancing": behind these a "her" may have a verb of its own, and then it is "him". */
+const LETS = /(?<![\p{L}])(?:(ma(?:ke|kes|de|king)|lets?|letting|help(?:s|ed|ing)?)|se(?:e|es|eing|en)|saw|hear(?:s|d|ing)?|watch(?:es|ed|ing)?|ke(?:ep|eps|pt|eping)|lea(?:ve|ves|ving)|left)\s+$/iu;
+/** Words that are only verbs, or adjectives that end the thought; and those that may be a noun as well ("her help"), which count by what follows. */
+const VERB = /^\s+(?:feel|follow|practi[sc]e|take|go|see|find|get|move|stand|speak|think|win|write|learn|know|hold|give|eat|do|come|carry|breathe|ask|sit|listen|join|become|lose|forget|understand|remember|recover|decide|choose|say|stay|tell|want|reach|run|live|keep|realize|admit|appear|seem|believe|accept|leave|let|make|put|bring|catch|close|explain|calm\s+down|grow|continue|begin|finish|prepare|protect|survive|escape|arrive|return|notice|imagine|bleed|float|slip|pull|push|throw|choke|faint|suppress|respond|complete|participate|distinguish|receive|swim|blend|stiffen|recogni[sz]e|remain|assume|absorb|discover|enter|evade|calculate|manage|treat|teach|improvise|guide|enjoy|commit|engage|agree|reconsider|abandon|obtain|steer|withdraw|avoid|include|bypass|dismiss|settle|hesitate|hurry|shrink|raise|lower|reopen|transform|burst|incapable|responsible|unable|able|guilty|unsure|aware|independent|immune|dependent|shut|omniscient|absent|sorry|helpless|less|more|willing|easy\s+to|easier\s+to|face\s+(?:the|an?|it|that|this|them))(?![\p{L}'’-])/u;
+const VERB_OR_NOUN = /^\s+(?:laugh|help|smile|walk|turn|try|look|use|wait|cry|sleep|fight|talk|act|stop|rest|step|hide|fall|work|train|play|dance|change|answer|hope|call|pass|start|show|scream|shout|jump|visit|study|drink|lead|relax|blush|attempt|risk|claim|trust|hurt|touch|shake|grin|glow|strike|dodge|slide|draw|clear|build|start|care|point|question|charge)(?=(\s*(?:[.,;:!?)]|$)|\s+(?:and|or|again|away)(?!\p{L}))|\s+(?:the|an?|it|this|that|these|those|him|them|out|off|away|up|down|back|into|onto|at|to|again|and|or|her|his|its|their|like|how|what|whether|another|others|someone|somebody|anyone|\p{Lu}\p{Ll}+|[\p{L}]+ly)(?![\p{L}]))/u;
+const DOING = /^\s+(?!(?:training|teaching|clothing|hearing|feelings?|meaning|being|timing|understanding|upbringing|morning|evening|building|thing|king|ring|wedding|drawings?|paintings?|surroundings|warning|belongings|landing|reading|footing|bearing|breathing|everything|nothing|offspring|sibling|darling|wing|string|swing|sting|spring|cunning|willing|living|lightning|standing|beginning|ending|opening|remaining|missing|striking|growing|fighting|blinding|lasting|moving|calming|burning|glowing|running|aching|trembling|shaking|bleeding|dying|existing|surviving|following|waking|working|winning|finishing|teasing|singing|cooking|writing|sewing|dressing|coming|going|closing|leading|starting|passing|charming|caring|loving|amazing|exciting|interesting)(?![\p{L}]))\p{Ll}+ing(?![\p{L}'’-])/u;
+const HOW = /^\s+(?:\p{Ll}+ly\s+)?(?:uneasy|useful|calm|busy|awake|angry|exposed|vulnerable|eager|mobile|reassuring|happy|sad|nervous|proud|strong|stronger|weak|weaker|sick|tired|dizzy|curious|careful|uncomfortable|furious|afraid|visible|invisible|weightless|innocent|anxious|drowsy|slow|sluggish|easy|easier|hurtful|blank|unseen|hopeful|hesitant|fearless|intangible|recogni[sz]able|gentle|fragile|solemn|impatient|trustworthy|valuable|approachable|present|comfortable|cynical|indifferent|doubtful|sore|quick|attentive|useless|shallow|remarkable|company|alive|quiet|warm|cold|blush|safe|ready|fast|faster|popular|dangerous|different|\p{Ll}+ed)(?=\s*(?:[.,;:!?)]|$)|\s+(?:and|or|but|to|about|when|if|as|because|with|for|in|around|enough|even|at|than|by|while|on|that|until|after|again|of|without|from|how|under)(?![\p{L}]))/u;
+const isHim = (before, after) => { const lets = LETS.exec(before); const both = lets && VERB_OR_NOUN.exec(after); return !!lets && (VERB.test(after) || (!!both && (!!lets[1] || both[1] === undefined)) || DOING.test(after) || HOW.test(after)); };
+
+/** One word in the other sex, written as it was: "He" → "She", "HIS" → "HER". `before` tells "makes her ask" from "her ask". */
+export function swapWord(word, after, to, before = '') {
     const key = word.toLowerCase();
     let put;
     if (to === 'f') put = key === 'his' && /^\s*(?:[.,;:!?)\]”"—–]|$|(?:and|or|but|is|was|are|were|as|to|in|that|when|than|alone)\b)/.test(after) ? 'hers' : TO_F[key];
-    else put = key === 'her' && NOT_OWNED.test(after) ? 'him' : TO_M[key];
+    else put = key === 'her' && (NOT_OWNED.test(after) || isHim(before.slice(-20), after)) ? 'him' : TO_M[key];
     if (!put) return word;
     if (word.length > 1 && word === word.toUpperCase() && /\p{L}{2}/u.test(word)) return put.toUpperCase();
     return /^\p{Lu}/u.test(word) ? put[0].toUpperCase() + put.slice(1) : put;
@@ -238,10 +247,33 @@ export const internals = { FEATURES, featuresOf, readLine, WEIGHTS, RE_M, RE_F, 
 
 const score = (f, weights) => { let z = 0; for (const k of FEATURES) if (f[k]) z += weights[k] ?? 0; return z; };
 
+/** "Her brother", "Tenya's older brother": whose relative somebody is. The first group is a pronoun, if it is one. */
+const OWNED = /(?<![\p{L}])(?:(his|her|my|your)|[\p{L}.]+[’']s?)\s+(?:(?!and\b|or\b)[\p{L}\p{N}-]+,?\s+){0,3}$/iu;
+/** Whether a "brother" or a "son" is that of the person in question, and so somebody else. `last`: the last word read before it. */
+function isTheirRelative(line, L, t, isMe, last) {
+    if (!/^(?:son|daughter|brother|sister|nephew|niece|grandson|granddaughter)$/i.test(t.word)) return false;
+    const owned = OWNED.exec(line.slice(0, t.at));
+    if (!owned) return false;
+    if (owned[1]) return /^(?:my|your)$/i.test(owned[1]) || (last?.at === owned.index && last.me);
+    return L.found.some(m => isMe(m) && m.at <= owned.index && m.end >= owned.index + 2);
+}
+
+/** Grown people of the cast: on their own pages "a boy" is mostly a pupil, a victim or somebody's child. */
+const GROWN = new Set(['all might', 'endeavor', 'shota aizawa', 'hawks', 'all for one', 'gran torino', 'best jeanist', 'sir nighteye', 'tomura shigaraki', 'dabi', 'twice', 'stain', 'mr compress', 'overhaul', 'kai chisaki', 'kurogiri', 'spinner', 'magne', 'giran', 're-destro', 'gentle criminal', 'present mic', 'vlad king', 'fat gum', 'edgeshot', 'kamui woods', 'mirko', 'midnight', 'mt lady', 'ryukyu', 'lady nagant', 'star and stripe', 'nana shimura', 'recovery girl', 'mandalay', 'pixie-bob', 'ragdoll', 'tiger', 'nezu', 'cementoss', 'ectoplasm', 'snipe', 'thirteen', 'naomasa tsukauchi', 'rei todoroki', 'inko midoriya', 'mitsuki bakugo', 'bubble girl', 'rock lock', 'wash', 'gang orca', 'tensei iida', 'la brava', 'burnin']);
+/** "As a boy", "was a happy boy", "takes him for its most easy-going boy", and "the boy he had been". */
+const IS_BOY = /(?<![\p{L}])(?:(?:as|is|was|be|been|being|becomes?|became|remains|so\s+[\p{L}-]+|(?:counts?|calls?|considers?)\s+(?:him|her))\s+(?:(?:just|only|still|not|once)\s+)?(?:an?|the|its|their|this|that)|(?:like|for)\s+(?:an?|its|their))\s+(?:(?!(?:of|for|with|to|and|or|who|that)\b)[\p{L}-]+,?\s+){0,4}$/iu, WAS_BOY = /^\s+s?he\s+(?:had been|has been|(?:once |still )?(?:was|is)(?=\s*(?:[.,;:!?]|$|in\b|at\b|then\b)))/i;
+/** Whether "the boy" on somebody's own page is another one. */
+function isOtherBoy(line, t, me) {
+    if (!/^(?:boy|girl)$/i.test(t.word)) return false;
+    const front = line.slice(0, t.at);
+    if (IS_BOY.test(front) || WAS_BOY.test(line.slice(t.at + t.word.length))) return false;
+    return me.grown || /(?<![\p{L}])(?:the|this|that|each|every|other|another|second)\s+(?:[\p{L}-]+\s+){0,2}$/iu.test(front);
+}
+
 /**
  * Which of a line's words mean one person.
  * @param {string} line
- * @param {{names: Set<string>, ids: Set<string>, sex: 'm'|'f'}} me `sex` is what the books have
+ * @param {{ids: Set<string>, sex: 'm'|'f', grown?: boolean}} me `sex` is what the books have
  * @param {Map} table See peopleTable
  * @param {{own: boolean, kind: string, ownerRival?: boolean}} page
  * @returns {{at: number, word: string, me: boolean, sure: number}[]}
@@ -255,7 +287,7 @@ export function whoIsMeant(line, me, table, page, weights = WEIGHTS) {
     if (!page.own && !L.found.some(isMe) && !page.carried) return tokens.map(t => ({ ...t, me: false, sure: 9 }));
     const done = [];
     return tokens.map(t => {
-        const z = score(featuresOf(line, L, t, isMe, page, done), weights);
+        const z = isTheirRelative(line, L, t, isMe, done.at(-1)) || (page.own && isOtherBoy(line, t, me)) ? -9 : score(featuresOf(line, L, t, isMe, page, done), weights);
         done.push({ at: t.at, s: L.sentenceAt(t.at), me: z > 0 });
         return { ...t, me: z > 0, sure: Math.abs(z) };
     });
@@ -442,6 +474,12 @@ export function parseSwaps(lines) {
             looks = (/[(（]/.test(more[0]) ? rest.replace(/[)）]/, '') : rest).trim();
             right = right.slice(0, more.index);
         }
+        // "= girl", "= a boy" say what they are and not what they are called; "= a girl named Shoko" and "= female Shoko" say both.
+        const kind = new RegExp(String.raw`^(?:an?\s+|the\s+)?(${SAYS_F}|${SAYS_M}|[fm])(?:\s+version)?(?:\s+(?:named|called)\s+(.+))?$`, 'i').exec(right.trim());
+        const front = /^(girl|female|fem|boy|male|masc)[ !]\s*(?=\p{Lu})/u.exec(right.trim());
+        if (kind) { to = readSex(kind[1]); right = kind[2] ?? ''; }
+        else if (front) { to = readSex(front[1]); right = right.trim().slice(front[0].length); }
+        else if (/^(?:the\s+)?(?:gender[- ]?(?:swap(?:ped)?|bent|bend)|swap(?:ped)?|rule[- ]?63|opposite(?:\s+(?:sex|gender))?)$/i.test(right.trim())) right = '';
         const name = left.replace(/\s+/g, ' ').trim(), cut = looks.length > LOOKS_MAX;
         if (cut) looks = `${looks.slice(0, LOOKS_MAX).replace(/\s+\S*$/, '')} …`;
         let newName = right.replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -455,8 +493,39 @@ export function parseSwaps(lines) {
 const NAME = String.raw`(\p{Lu}[\p{L}'’-]*(?:[ ]\p{Lu}[\p{L}'’-]*){0,2})`;
 const F_WORD = '[Gg]irl|GIRL|[Ww]oman|WOMAN|[Ff]emale|FEMALE|[Ss]he/[Hh]er|daughter|sister|wife|girlfriend|fianc[ée]e|lady|heroine|princess', M_WORD = '[Bb]oy|BOY|[Mm]an|MAN|[Mm]ale|MALE|[Hh]e/[Hh]im|son|brother|husband|boyfriend|fianc[ée]|gentleman|prince';
 const ENDS = String.raw`(?![’']s)(?=\s*(?:[.,;:!?)\]"”*]|$|\n|(?:and|who|in|with|of|from|at|here|version|instead|now|but|she|he|named|called|since|through|whose|like|just|rather|this|by|for|to|too|as well|again|after all)\b))`;
+/** "A female All Might fan", "the female Hawks agency intern" are somebody else as well. */
+const NOT_THEM = /^(?:['’]s)?[ -](?:(?:agency|office|family|hero|merch\w*)[ -])?(?:fan(?:girl|boy)?s?|intern|sidekick|agency|student|pupil|trainee|apprentice|stan|admirer|follower|worshipp?er|supporter|relative|cousin|descendant|heir|heiress|clone|copycat|cosplayer|impersonator|lookalike|wannabe|employee|assistant|member|child|kid|sibling|family)\b/i;
 /** "The only woman Hawks trusts" is somebody else. */
 const WHOM = '(?:[Oo]nly|[Ff]irst|[Ll]ast|[Oo]ther|[Aa]nother|[Ee]very|[Ee]ach|[Aa]ny|[Oo]ne|[Nn]o)';
+/** "Shoto (16, a quiet girl)": what stands in brackets behind a name. Read part by part, see `saidInBrackets`. */
+const BRACKETS = new RegExp(String.raw`(?<![\p{L}])${NAME}\s*[([]([^()[\]\n]{1,300})`, 'gu');
+const KIN = { f: 'daughter|sister|wife|girlfriend|fianc[ée]e', m: 'son|brother|husband|boyfriend|fianc[ée]' };
+/** A part of a bracket that says of whoever stands in front of it what they are: "female", "now a boy", "always was a girl", "my twin sister". */
+const HEADS = Object.fromEntries(['f', 'm'].map(s => {
+    const plain = s === 'f' ? 'girl|woman|female|lady|heroine' : 'boy|man|male|gentleman', pair = s === 'f' ? 'she/her(?:/hers)?' : 'he/him(?:/his)?';
+    const was = 'is|was|now|actually|always|here|still|also|born|really|secretly', is = String.raw`(?:(?:s?he(?:\s+(?:is|was)|['’]s)|${was})\s+){0,3}`, age = String.raw`(?:\d{1,3}(?:[- ]years?[- ]old)?[\s/]+)?`;
+    const kind = '(?:(?:twin|older|elder|eldest|oldest|younger|youngest|little|big|baby|only|adopted|adoptive|foster|half|step|new|ex|secret|future|former|late|dear|beloved|childhood)[ -]){0,2}';
+    const end = String.raw`(?=\s*(?:$|[/!?]|(?:here|now|instead|version|too|as well|from birth|by birth|since birth|(?:in|for) (?:this|my|our)\b)))`;
+    return [s, [
+        new RegExp(String.raw`^${is}${age}(?:(?:${plain}|${pair})${end}|${s === 'f' ? 'F' : 'M'}(?=\s*(?:$|/)))`, 'iu'),
+        // A word or two may stand between "a" and "girl", and something about her behind it, as long as it is not about him.
+        new RegExp(String.raw`^${is}${age}an?\s+(?:(?!(?:of|for|with|to|from|by|in|on|at|like|as|than|and|or|not)\b)[\p{L}-]+\s+){0,3}(?:${plain}|${KIN[s]})(?:${end}|(?=\s+(?:with|who|of|aged)\b(?!.*\b(?:${s === 'f' ? 'he|him|his' : 'she|her|hers'})\b)))`, 'iu'),
+        new RegExp(String.raw`^(?:(?:${was})\s+){0,2}(?:(?:my|your|our|his|her|their|the|\p{L}[\p{L}-]*(?:\s\p{Lu}[\p{L}-]*)?['’]s)\s+)?${kind}(?:step|half-)?(?:${KIN[s]})${end}`, 'u'),
+    ]];
+}));
+/**
+ * Whether what stands in brackets behind a name says that its owner is a girl ("f") or a boy ("m"). The word has to head a part of
+ * its own: "father, trained his daughter from the age of five", "saved the girl Eri" and "killed by Toya, her son" tell of others.
+ */
+function saidInBrackets(text, to) {
+    const parts = text.split(/\s*[,;.]\s*|\s+[–—-]\s+/).map(x => x.trim().replace(/^\p{Lu}(?=\p{Ll})/u, c => c.toLowerCase()));
+    return parts.some((part, i) => {
+        const hit = HEADS[to].findIndex(re => re.test(part));
+        if (hit < 0) return false;
+        // "… killed by Toya, her son", "… saved Eri, a girl": that is whoever was named last.
+        return !hit || !/\p{Ll}\S*\s(?:.*\s)?\p{Lu}\p{Ll}[\p{L}'’-]*$/u.test(` ${parts[i - 1] ?? ''}`);
+    });
+}
 /** Ways of saying in passing that somebody of canon is a girl or a boy in this story. The name is the first group. */
 const SAID = ['f', 'm'].map(s => {
     const adjective = s === 'f' ? '[Ff]emale|FEMALE|[Ff]em|FEM' : '[Mm]ale|MALE|[Mm]asc', person = s === 'f' ? '[Gg]irl|woman|lady' : '[Bb]oy|man';
@@ -465,7 +534,7 @@ const SAID = ['f', 'm'].map(s => {
         new RegExp(String.raw`(?<![\p{L}])(?<!${WHOM}[ ])(?:${adjective})(?:!|[ ]|-)(?:version of |!)?${NAME}`, 'gu'),
         // "A girl Izuku", and not "the girl Izuku likes" or "a girl Izuku met".
         new RegExp(String.raw`(?<![\p{L}])(?<!(?:${WHOM}|[Tt]he|[Tt]hat|[Tt]his)[ ])(?:${person})(?:!|[ ]|-)(?:version of |!)?${NAME}(?![\p{L}])${ENDS}`, 'gu'),
-        new RegExp(String.raw`(?<![\p{L}])${NAME}\s*[([](?:[^)\]]{0,40}[\s,;])?(?:${noun}|${s === 'f' ? 'F' : 'M'})\b`, 'gu'),
+        BRACKETS,
         new RegExp(String.raw`(?<![\p{L}])${NAME}(?:,[^.,\n]{0,50},|\s*\([^)]{0,60}\))?\s+(?:is|was|being|are)\s+(?:(?:actually|now|always|born|also|really|secretly|here|instead|in this story|in this world|in this AU)\s+)*(?:(?:an?|the|my|his|her|their|our|your)\s+)?(?:(?!not\b|never\b|no\b|like\b|as\b|than\b|with\b|to\b|for\b|and\b|or\b|the\b|a\b|dressed\b|disguised\b|afraid\b|looking\b|dating\b|saving\b|about\b)[\p{L}-]+\s+){0,2}(?:${noun})${ENDS}`, 'gu'),
     ] };
 });
@@ -510,7 +579,7 @@ export function swapsSaid(index, text, called = '') {
         const nicknamed = /(\p{Lu}[\p{L}'’-]*)\s+["“”'‘’([][^"“”()[\]\n]{1,30}["“”'’)\]]\s*$/u.exec(front)?.[1];
         return !nicknamed || personOf(index, `${nicknamed} ${w[i]}`)?.id === person.id;
     };
-    const take = (m, to, self = false) => {
+    const take = (m, to, self = false, whole = false) => {
         const front = source.slice(0, m.index), after = source.slice(m.index + m[0].length);
         const before = front.slice(-80).split(/[.!?\n]/).at(-1).replace(called || /^(?!)/, 'I');
         if (NOT_MEANT.test(before)) return;
@@ -522,6 +591,8 @@ export function swapsSaid(index, text, called = '') {
             if (len === 1 && (name.length < 3 || /^(?:Star|Twice|Stain|Mic|Spinner|Destro|Class|Pro|Hero|Mount|Mt|The|She|Her|Quirk|Sensei|Eraser|Present|Lock|Rock|Crust|Edge|Ending|End|Slide|Slice|Mustard|Curious|Trumpet|Skeptic|Gentle)$/.test(name))) continue;
             const person = personOf(index, name);
             if (!person?.sex || (len === 1 && !isThem(person, w, i, source.slice(0, m.index + m[0].indexOf(m[1]))))) continue;
+            // "She is a female Todoroki": one of the family. "Fem Bakugo" is him all the same, that is how fans write it.
+            if (whole && len === 1 && fullNames(person).some(n => norm(wordsOf(n)[1]) === norm(name)) && !fullNames(person).some(n => norm(wordsOf(n)[0]) === norm(name))) continue;
             const way = to || OTHER[person.sex];
             if (way === person.sex || out.some(x => personOf(index, x.name)?.id === person.id)) return;
             // Theirs for sure with a subject ("She is a female …") or as the very first words; further down it may be one of a list.
@@ -532,21 +603,70 @@ export function swapsSaid(index, text, called = '') {
         }
     };
     // "A female Shoto Todoroki" may be the one who is described; "Shoto Todoroki is a girl" is about somebody else.
-    for (const { to, list } of SAID) list.forEach((re, i) => { for (const m of source.matchAll(re)) take(m, to, i < 2); });
+    for (const { to, list } of SAID) list.forEach((re, i) => { for (const m of source.matchAll(re)) if ((re !== BRACKETS || saidInBrackets(m[2], to)) && (i || !NOT_THEM.test(source.slice(m.index + m[0].length)))) take(m, to, i < 2, !i && /male[ -]/i.test(m[0])); });
     SWAPPED.forEach((re, i) => { for (const m of source.matchAll(re)) take(m, '', i === 0); });
     return out;
 }
 
-/** Which sex the player's own words give the canon person they play: "Gender: Female", "she/her", or how they write of them. */
-export function sexPlayed(text) {
-    const s = String(text ?? '');
-    const given = /\b(?:gender|sex)\b\s*(?:[:=|-]|is)?\s*[*_"“[(]*\s*(female|woman|girl|f|male|man|boy|m)\b/i.exec(s) ?? /\bpronouns?\b\s*(?:[:=|-]|are)?\s*[*_"“[(]*\s*(she|he)\b/i.exec(s) ?? /\b(she|he)\s*\/\s*(?:her|him)\b/i.exec(s);
-    if (given) return /^(?:female|woman|girl|f|she)$/i.test(given[1]) ? 'f' : 'm';
-    const f = (s.match(/\b(?:she|her|hers|herself)\b/gi) ?? []).length, m = (s.match(/\b(?:he|him|his|himself)\b/gi) ?? []).length;
-    const opening = /\b(?:is|as|a|an)\s+(?:[\w-]+,?\s+){0,4}?(girl|woman|boy|man)\b/i.exec(s.slice(0, 400));
-    if (opening) { const to = /girl|woman/i.test(opening[1]) ? 'f' : 'm'; if (to === 'f' ? f >= m : m >= f) return to; }
-    if (f >= 4 && f >= 4 * m) return 'f';
-    if (m >= 4 && m >= 4 * f) return 'm';
+/** What may stand between a field and what it says: "**Gender** | Female", `"gender": "female"`, "Gender("Female")", "<sex>F</sex>". */
+const FIELD_GAP = String.raw`[\s*_|:=~→>–—\-"“”'’${'`'}([{<]{0,16}(?:(?:is|are)\s+)?[*_"“([]{0,3}`;
+const GENDER_LINE = new RegExp(String.raw`(?<!\p{L})(?:gender(?:\s+identity)?|sex)(?!\p{L})${FIELD_GAP}(?:(?:an?|cis(?:gender)?|trans(?:gender)?|biological(?:ly)?|adult|young|now|born)[\s-]+){0,2}(female|woman|girl|f|male|man|boy|m)\b(?!['’])`, 'giu');
+const PRONOUN_LINE = new RegExp(String.raw`(?<!\p{L})pronouns?(?!\p{L})${FIELD_GAP}(she|he)\b`, 'giu');
+/** The number in "I. Basic Information", "Part I" and "Type I", which is no "I" of anybody. */
+const NUMERAL_I = /^[\s#*_>|(-]*I(?=\s*[.):|–—-])|(?<=\b(?:part|volume|vol\.?|phase|stage|type|chapter|book|act|section|form|level|rank|class|mark|war)\s)I\b/gimu;
+
+/** Words after which a girl or a boy is somebody else: "in love with a girl", "raised by a woman". */
+const OF_OTHERS = 'with|to|for|by|of|from|about|after|than|like|not|never|no|and|or|but|dating|loves?|loving|likes?|liking|saw|sees?|met|meets?|saved?|saving|saves|raised|raises|raising|adopted|adopts|protects?|protecting|hates?|marr(?:y|ied)|dressed|disguised|my|your';
+const SELF_IS = more => String.raw`\s+(?:(?!(?:${OF_OTHERS})\b)[\w'’-]+,?\s+){0,6}?(girl|woman|boy|man|female|male${more})\b(?!['’]s)`;
+/** "You are Katsuki, a girl of sixteen", "I'm the only boy", and in other texts "is a woman", "as a girl", "A girl with a scar". */
+const SELF_SAID = new RegExp(String.raw`(?<![\p{L}])(?:you\s+(?:are|were)|you['’]re|i\s+am|i['’]m|i\s+was)${SELF_IS('|daughter|sister|son|brother')}`, 'iu');
+const THEY_SAID = new RegExp(String.raw`(?<![\p{L}])(?<!(?<![\p{L}])(?:${OF_OTHERS})\s)(?:is|was|as|an?)${SELF_IS('')}`, 'giu');
+/** What stands in front of "daughter" when it is said of the one described: "is the youngest", "is Endeavor's", ". Second". */
+const DESCRIBES = /(?:(?:^|[.,:;–—(])\s*(?:(?:the|an?)\s+)?|(?<![\p{L}])(?:is|was|as)\s+(?:(?:the|an?|his|her|their|\p{Lu}[\p{L}-]*(?:\s\p{Lu}[\p{L}-]*)?['’]s)\s+)?)(?:(?:only|first|second|third|fourth|youngest|younger|eldest|elder|oldest|older|last|twin|little|big|adopted|teenage|young|\d{1,2}(?:-year-old)?)\s+){0,3}$/u;
+/** Somebody the books do not know: "in love with Mai Aoki", "her sister Hana". */
+const NEW_PERSON = new RegExp(String.raw`(?<![\p{L}])(?:${'in love with|crush on|engaged to|married to|friends? with|dating|loves?|likes?|adores?|misses|raises|adopted|protects?|named|called|girlfriend|boyfriend|wife|husband|sister|brother|daughter|son|mother|father|friend|rival|partner'.replace(/(^|\|)(\w)/g, (all, x, c) => `${x}[${c}${c.toUpperCase()}]`)}):?\s+(\p{Lu}\p{Ll}[\p{L}'’-]*)`, 'gu');
+
+/**
+ * Which sex the player's own words give the canon person they play: "Gender: Female", "she/her", or how they write of them.
+ * A "she" counts only where it can be that person: not in a text that speaks to "you" or as "I", and not after somebody else
+ * who may be meant by it ("You are in love with Mai. She sits two rows behind you").
+ * @param {string} text
+ * @param {Map|null} [table] See peopleTable
+ * @param {{id: string}|null} [me] The person played
+ * @param {string} [called] The persona's name
+ */
+export function sexPlayed(text, table = null, me = null, called = '') {
+    const s = String(text ?? '').replace(/\{\{user\}\}/gi, called || 'User');
+    const mine = new Set(wordsOf(called).map(norm)), isMe = f => (f.id ? f.id === me?.id : !!me && !!f.ids?.has(me.id));
+    // In brackets behind a name it is said of that one: "Mai Aoki (she/her)".
+    const others = at => { const who = /(\p{Lu}[\p{L}'’-]*)\s*[([][^)\]\n]*$/u.exec(s.slice(0, at))?.[1]; return !!who && !mine.has(norm(who)) && !(table && isMe(whoIs(table, who) ?? {})) && !/^(?:User|Gender|Sex|Pronouns?)$/i.test(who); };
+    const first = re => [...s.matchAll(re)].find(m => !others(m.index));
+    const given = first(GENDER_LINE) ?? first(PRONOUN_LINE) ?? first(/\b(she|he)\s*\/\s*(?:her|him)\b/gi);
+    const sexOf = word => (/^(?:female|woman|girl|f|she|her|hers|herself|daughter|sister)$/i.test(word) ? 'f' : 'm');
+    if (given) return sexOf(given[1]);
+    // What somebody says in it is in nobody's voice but theirs.
+    const plain = s.replace(/["“][^"“”\n]*["”]/g, x => ' '.repeat(x.length)).replace(/\bMy Hero\b/g, 'The Hero');
+    // A long description of somebody may have a stray "you" further down, and its chapters are numbered I, II, III.
+    const voice = [...plain.replace(NUMERAL_I, x => ' '.repeat(x.length)).matchAll(/(?<![\p{L}])(?:you|your|yours|yourself|i|my|me|myself|mine)(?![\p{L}])/giu)];
+    if (voice.length && (voice[0].index < 200 || voice.length * 6 > (plain.match(/\b(?:she|her|hers|herself|he|him|his|himself)\b/gi) ?? []).length)) { const m = SELF_SAID.exec(plain.slice(0, 600)); return m ? sexOf(m[1]) : ''; }
+    const count = { f: 0, m: 0 };
+    let noun = '';
+    // A new paragraph, or a line with a heading of its own ("Looks: …"), is about the one the text describes again.
+    for (const part of plain.split(/\n\s*\n|\n(?=\W*[\p{L} ]{2,24}:)/u)) {
+        const seen = table ? readLine(part.replace(/\n/g, ' '), table, 'm').found.filter(f => f.name && !isMe(f) && !mine.has(norm(part.slice(f.at, f.end)))) : [];
+        const theirs = [...seen, ...[...part.matchAll(NEW_PERSON)].filter(m => !mine.has(norm(m[1])) && !(table && whoIs(table, m[1]))).map(m => ({ at: m.index, sex: '' }))];
+        // "Your mother", "a girl from 1-B": but not "is the youngest daughter of", "a girl with a scar".
+        const says = [...part.matchAll(THEY_SAID)].map(m => ({ at: m.index + m[0].length - m[1].length, from: m.index, word: m[1] }));
+        for (const [re, sex] of [[NOUNS_F, 'f'], [NOUNS_M, 'm']]) for (const m of part.matchAll(re)) if (!says.some(x => x.at === m.index) && !DESCRIBES.test(`${m.index > 80 ? 'x ' : ''}${part.slice(Math.max(0, m.index - 80), m.index)}`)) theirs.push({ at: m.index, sex });
+        const names = [...(table ? readLine(part.replace(/\n/g, ' '), table, 'm').found.filter(f => f.name && isMe(f)).map(f => f.at) : []), ...[...part.matchAll(/\p{Lu}[\p{L}'’-]*/gu)].filter(m => mine.has(norm(m[0].replace(/['’]s$/, '')))).map(m => m.index)];
+        const free = (at, sex) => { const from = Math.max(-1, ...names.filter(x => x <= at)); return !theirs.some(x => x.at < at && x.at > from && x.sex !== OTHER[sex]); };
+        for (const m of part.matchAll(/\b(?:she|her|hers|herself|he|him|his|himself)\b/gi)) if (free(m.index, sexOf(m[0]))) count[sexOf(m[0])]++;
+        for (const x of says) if (!noun && free(x.from, sexOf(x.word)) && !NOT_MEANT.test(part.slice(Math.max(0, x.from - 80), x.at))) noun = sexOf(x.word);
+    }
+    const { f, m } = count;
+    if (noun && (noun === 'f' ? f >= m : m >= f)) return noun;
+    if (f >= 2 && f >= 4 * m) return 'f';
+    if (m >= 2 && m >= 4 * f) return 'm';
     return '';
 }
 
@@ -570,7 +690,8 @@ export function swapsNow(index, x) {
     const add = (s, from) => {
         const person = personOf(index, s.name);
         if (!person || out.some(o => o.id === person.id)) return;
-        if (from !== 'you' && off.has(person.id)) return;
+        // (A line written for every chat can be taken back in one story; one written here is meant.)
+        if ((from !== 'you' || x.shared) && off.has(person.id)) return;
         const to = s.to || OTHER[person.sex] || 'f';
         const rename = renames(index, person, s.name, s.newName);
         if (to === person.sex && !rename.length && !s.looks) return;
@@ -584,8 +705,8 @@ export function swapsNow(index, x) {
     // The player's own version of somebody: their persona says it, in so many words or by the way it is written.
     const me = x.played?.name ? personOf(index, x.played.name) : null;
     if (me?.sex) {
-        const own = String(x.persona?.text ?? '');
-        const sex = swapsSaid(index, own).find(s => personOf(index, s.name)?.id === me.id)?.to || sexPlayed(own.length >= 40 ? own : `${own}\n${x.setup ?? ''}`) || sexPlayed((x.notes ?? []).filter(n => personOf(index, n.name)?.id === me.id).map(n => n.text).join('\n'));
+        const own = String(x.persona?.text ?? ''), table = peopleTable(index), how = text => sexPlayed(text, table, me, String(x.persona?.name ?? ''));
+        const sex = swapsSaid(index, own).find(s => personOf(index, s.name)?.id === me.id)?.to || how(own.length >= 40 ? own : `${own}\n\n${x.setup ?? ''}`) || how((x.notes ?? []).filter(n => personOf(index, n.name)?.id === me.id).map(n => n.text).join('\n\n'));
         if (sex && sex !== me.sex) {
             // "Shoko Todoroki" played as Shoto Todoroki, or "born Toyoko instead of Toya".
             const called = String(x.persona?.name ?? '').trim();
@@ -662,6 +783,72 @@ function keepsTitle(s, word, after) {
     return !!born && !wordsOf(born).some(w => norm(w) === norm(next));
 }
 
+/**
+ * Whether a word belongs to a name made of several: "Mt. Lady", "Recovery Girl", "Sad Man's Parade", "His Purple Highness".
+ * That is what the story, the Cast line and the books know it by, so it stays, theirs as well.
+ */
+function inName(line, at, word) {
+    if (!/^\p{Lu}\p{Ll}/u.test(word) || /^(?:sir|mr\.?|ms\.?|mrs\.?|miss)$/i.test(word)) return false;
+    const front = line.slice(Math.max(0, at - 30), at), after = line.slice(at + word.length);
+    if (/^his$/i.test(word)) return /^ Purple Highness/.test(after);
+    if (PRONOUN.test(word)) return false;
+    return /(?:Mt\.|Mount|\p{Lu}\p{Ll}[\p{L}'’-]*)[ -]$/u.test(front) || /^(?:['’]s)?[ -]\p{Lu}\p{Ll}/u.test(after);
+}
+
+/**
+ * Whether a page of the story or the world has nobody else on it who could be meant by a "he" of theirs: then it is read like their
+ * own. Somebody without a known sex counts, and so does a name the books do not know ("Teruo's slick skin").
+ */
+function aloneOn(text, s, table) {
+    let named = false;
+    for (const line of text.split('\n')) {
+        const { found } = readLine(line, table, s.sex);
+        for (const f of found) {
+            if (f.name && f.id === s.id) named = true;
+            else if (f.sex !== OTHER[s.sex]) return false;
+        }
+        for (const m of line.matchAll(/(?<![\p{L}])\p{Lu}\p{Ll}+(?=['’]s(?![\p{L}]))/gu)) if (!whoIs(table, m[0]) && !NO_NAME.test(m[0]) && !/^(?:It|He|She|There|What|Who|How|Let|Today|Tomorrow|School|Everyone|Somebody|Nobody|Someone|One)$/.test(m[0]) && !found.some(f => m.index >= f.at && m.index < f.end)) return false;
+    }
+    return named;
+}
+
+/** The notes to the bot whose lines are put together out of the book's (see formatMenu in core.js, formatFronts and formatHelp in fronts.js). */
+const NOTE = /^\[(?:Canon scene menu|Elsewhere right now|Who else can come)/;
+/** What stands in front of a line of the book there: "Next: 06.05 ", "In MHA-06: 01.01 ", "- Shoto Todoroki: ". */
+const LEAD = /^(?:- [^:\n]{2,200}: |[A-Z][^:\n]{2,60}: \d\d\.\d\d |Seen or heard from a distance: )/;
+/**
+ * Where such a line holds a line of the book, so that each can be looked up by itself: behind the lead, the front's own name,
+ * a title without the chapter's behind it, the chapter's title, and every title in a list of scenes or stages.
+ * @returns {[number, number][]} From where to where, in order
+ */
+function bookParts(line) {
+    const out = [], lead = LEAD.exec(line)?.[0], put = (from, to) => { if (to > from) out.push([from, to]); };
+    if (line.includes(' · ')) {
+        for (const m of line.matchAll(/(?<=(?:: |, then | · )(?:\d\d\.\d\d|\d{1,2}) )(?! )(?:(?! · ).)+?(?= · |\. They have happened|$)/g)) put(m.index, m.index + m[0].length);
+        return out;
+    }
+    if (lead?.startsWith('- ')) put(2, lead.length - 2);
+    const chapter = /(?: \((?:chapter \d+|side story): |\bchapter \d+ \()(.+?)\)(?=$|[ .])/.exec(line);
+    if (lead) put(lead.length, chapter && chapter.index > lead.length ? chapter.index : line.length);
+    if (chapter) { const at = chapter.index + chapter[0].indexOf(chapter[1]); put(at, at + chapter[1].length); }
+    return out;
+}
+/** What a table has for the parts of a line of a note: the line with those that were written anew, and which words of the others mean them. */
+function knownParts(line, lines) {
+    const done = [];
+    let out = '', from = 0;
+    for (const [a, b] of bookParts(line)) {
+        const known = lines[lineKey(line.slice(a, b))];
+        if (known === undefined) continue;
+        out += line.slice(from, a);
+        const at = out.length;
+        out += known[0] === '=' ? known.slice(1) : line.slice(a, b);
+        done.push({ from: at, to: out.length, which: known[0] === '=' ? '' : known });
+        from = b;
+    }
+    return { line: out + line.slice(from), done };
+}
+
 /** Whose page an entry is: the ids of the people its title or its rule names as its own. */
 export function pageOwners(table, names) {
     return new Set((names ?? []).map(n => table.get(norm(n))).filter(x => x && !x.many).map(x => x.id));
@@ -680,10 +867,12 @@ export function pageOwners(table, names) {
 export function recastText(text, swaps, table, page = {}, stored = {}) {
     if (!text || !swaps?.length) return text;
     // A page that is not theirs and does not name them has nothing to change: that is most of them.
-    const here = String(text);
-    const about = swaps.map(s => ({ s, own: !!page.owners?.has(s.id), me: { sex: s.sex, ids: new Set([s.id]) } }))
-        .filter(x => x.own || namesOf(x.s).test(here));
+    const here = String(text), note = NOTE.test(here);
+    const about = swaps.map(s => ({ s, own: !!page.owners?.has(s.id), me: { sex: s.sex, ids: new Set([s.id]), grown: s.names.some(n => GROWN.has(norm(n))) } }))
+        .filter(x => x.own || namesOf(x.s).test(here) || (note && stored[`${x.s.id}|${x.s.to}`]));
     if (!about.length) return text;
+    // Where nobody else can be meant, a page that is not theirs is read like one that is.
+    if (!note && page.kind && page.kind !== 'characters') for (const x of about) if (!x.own && x.s.sex && x.s.to !== x.s.sex && aloneOn(here, x.s, table)) x.own = true;
     const said = new Set();
     return here.split('\n').map(raw => {
         let line = raw.replace(/\r$/, '');
@@ -694,27 +883,36 @@ export function recastText(text, swaps, table, page = {}, stored = {}) {
             if (x.s.to === x.s.sex || !x.s.sex) continue;
             const lines = stored[`${x.s.id}|${x.s.to}`];
             const known = lines?.[lineKey(line)];
-            if (known?.[0] === '=') line = known.slice(1);
-            else jobs.push([x, known]);
+            if (known?.[0] === '=') { line = known.slice(1); continue; }
+            const parts = note && lines && known === undefined ? knownParts(line, lines) : null;
+            if (parts) line = parts.line;
+            jobs.push([x, known, parts?.done ?? []]);
         }
         const changes = [];
-        for (const [{ s, own, me }, known] of jobs) {
+        for (const [{ s, own, me }, known, done] of jobs) {
             const re = s.sex === 'm' ? RE_M : RE_F;
             if (known !== undefined) {
                 const which = known === '*' ? null : new Set(known.split(',').filter(Boolean).map(Number));
                 [...line.matchAll(re)].forEach((m, i) => { if (!which || which.has(i)) changes.push({ at: m.index, word: m[0], to: s.to, sure: 99 }); });
                 continue;
             }
-            const at = { own, kind: page.kind ?? 'characters', ownerRival: !own && page.ownerSex === s.sex, carried: page.kind !== 'characters' && said.has(s.id) };
-            for (const t of whoIsMeant(line, me, table, at)) if (t.me && t.sure >= (own ? SURE_OWN : SURE_OTHER) && !keepsTitle(s, t.word, line.slice(t.at + t.word.length))) changes.push({ at: t.at, word: t.word, to: s.to, sure: t.sure });
+            for (const d of done) {
+                const which = d.which === '*' ? null : new Set(d.which.split(',').filter(Boolean).map(Number));
+                [...line.slice(d.from, d.to).matchAll(re)].forEach((m, i) => { if (!which || which.has(i)) changes.push({ at: d.from + m.index, word: m[0], to: s.to, sure: 99, end: d.to }); });
+            }
+            // In a list of scenes a "he" is not somebody named in another title.
+            if (note && line.includes(' · ')) for (const [from, to] of bookParts(line)) if (!done.some(d => d.from === from) && !namesOf(s).test(line.slice(from, to))) done.push({ from, to, which: '' });
+            // (The lines of a note have nothing to do with each other: a "he" is nobody who was named in the one above.)
+            const at = { own, kind: page.kind ?? 'characters', ownerRival: !own && page.ownerSex === s.sex, carried: !note && page.kind !== 'characters' && said.has(s.id) };
+            for (const t of whoIsMeant(line, me, table, at)) if (t.me && !done.some(d => t.at >= d.from && t.at < d.to) && t.sure >= (own ? SURE_OWN : SURE_OTHER) && !inName(line, t.at, t.word) && !keepsTitle(s, t.word, line.slice(t.at + t.word.length))) changes.push({ at: t.at, word: t.word, to: s.to, sure: t.sure });
             if (page.kind !== 'characters' && namesOf(s).test(line)) said.add(s.id);
         }
         changes.sort((a, b) => a.at - b.at || b.sure - a.sure);
         let out = '', from = 0;
         for (const c of changes) {
             if (c.at < from) continue;
-            const after = line.slice(c.at + c.word.length);
-            out += line.slice(from, c.at) + swapWord(c.word, after, c.to);
+            const after = line.slice(c.at + c.word.length, c.end);
+            out += line.slice(from, c.at) + swapWord(c.word, after, c.to, line.slice(0, c.at));
             from = c.at + c.word.length;
         }
         out += line.slice(from);
@@ -751,17 +949,31 @@ export function canonNames(swaps, table) {
 
 // ---- the note to the bot --------------------------------------------------------------------------------------------
 
-/** People for whom the books' pages were gone through line by line, with what the note says of their looks. */
+/**
+ * What a period means for somebody of Class 1-A: a grown-up, a small child, a pupil at U.A. in uniform, one who lives in the dormitory.
+ * The dormitories open in MHA-10; the first film lies before them. Without a period only what holds from the first school day on is said.
+ */
+function stageOf(era) {
+    const n = Number(/^MHA-(\d+)$/.exec(era ?? '')?.[1] ?? NaN), film = /^MHA-FILM-0*(\d+)$/.exec(era ?? '')?.[1];
+    return { grown: n === 24, child: /^MHA-VIG-FB-/.test(era ?? ''), school: !era || !!film || (n >= 2 && n < 24), dorm: film ? film !== '1' : n >= 10 && n < 24 };
+}
+const SHOTO_KIN = 'the youngest child of Enji and Rei Todoroki and the younger sister of Toya, Fuyumi and Natsuo';
+/** People for whom the books' pages were gone through line by line, with what the note says of their looks at each time of their life. */
 const SHEETS = {
     'shoto todoroki|f': {
-        is: grown => (grown ? 'a woman' : 'a girl'),
-        text: grown => (grown ? 'She is the youngest child of Enji and Rei Todoroki and the younger sister of Toya, Fuyumi and Natsuo. Hair long and straight, white on her right and crimson on her left; right eye dark grey, left eye turquoise in a large burn scar.' : 'She is the youngest child of Enji and Rei Todoroki and the younger sister of Toya, Fuyumi and Natsuo. Hair long and straight to the middle of her back, split down the middle, white on her right and crimson on her left; right eye dark grey, left eye turquoise in a large burn scar; tall for a girl. At U.A. she wears the girls\' uniform and lives on the girls\' side of Heights Alliance, on the fifth floor with Momo Yaoyorozu and Tsuyu Asui, so Class 1-A has thirteen boys and seven girls.'),
-        short: grown => `Youngest child of Enji and Rei Todoroki, younger sister of Toya, Fuyumi and Natsuo.${grown ? '' : ' At U.A. she wears the girls\' uniform and lives on the girls\' side of Heights Alliance.'}`,
+        is: at => (at.grown ? 'a woman' : 'a girl'),
+        text: at => {
+            if (at.child) return `She is ${SHOTO_KIN}, in these years a small child or not born yet. Hair white on her right and crimson on her left; right eye dark grey, left eye turquoise. The large burn scar round the left eye is there only once this story has come to the day she gets it, at the age of five.`;
+            const hair = at.grown ? 'Hair long and straight,' : 'Hair long and straight to the middle of her back, split down the middle,';
+            const school = !at.school ? '' : ` At U.A. she wears the girls' uniform${at.dorm ? ' and lives on the girls\' side of Heights Alliance, on the fifth floor with Momo Yaoyorozu and Tsuyu Asui' : ''}${at.dorm ? ', so' : '.'} Class 1-A has thirteen boys and seven girls.`;
+            return `She is ${SHOTO_KIN}. ${hair} white on her right and crimson on her left; right eye dark grey, left eye turquoise in a large burn scar${at.school ? '; tall for a girl' : ''}.${school}`;
+        },
+        short: at => `Youngest child of Enji and Rei Todoroki, younger sister of Toya, Fuyumi and Natsuo.${at.school ? ` At U.A. she wears the girls' uniform${at.dorm ? ' and lives on the girls\' side of Heights Alliance' : ''}.` : ''}`,
         // Feature by feature, with the words that show that the player's own description has it already.
-        looks: [
-            [/\b(?:hair\w*|haired|bald|braid\w*|ponytail|pigtails?|twintails?|bob|bun)\b/i, 'hair long and straight, split down the middle, white on her right and crimson on her left'],
+        looks: at => [
+            [/\b(?:hair\w*|haired|bald|braid\w*|ponytail|pigtails?|twintails?|bob|bun)\b/i, `hair ${at.child ? '' : 'long and straight, split down the middle, '}white on her right and crimson on her left`],
             [/\b(?:eye[sd]?|eyed|heterochrom\w*)\b/i, 'right eye dark grey, left eye turquoise'],
-            [/\b(?:scar\w*|burn(?:s|t|ed)?)\b/i, 'a large burn scar round her left eye'],
+            [/\b(?:scar\w*|burn(?:s|t|ed)?)\b/i, `a large burn scar round her left eye${at.child ? ', only once this story has come to the day she gets it, at the age of five' : ''}`],
         ],
     },
 };
@@ -770,11 +982,11 @@ const SHEETS = {
  * The note that tells the bot who is of the other sex or goes by another name here.
  * @param {ReturnType<typeof swapsNow>} swaps
  * @param {(swap: object) => boolean} [isHere] Whether they are in the scene or spoken of: only then the note goes into detail
- * @param {string|null} [era]
+ * @param {string|null} [era] The period the story stands in: what somebody wears and where they live goes by it
  */
 export function formatSwaps(swaps, isHere = () => true, era = null) {
     if (!swaps?.length) return '';
-    const grown = era === 'MHA-24';
+    const at = stageOf(era);
     const lines = [];
     const ways = new Set();
     for (const s of swaps) {
@@ -783,14 +995,14 @@ export function formatSwaps(swaps, isHere = () => true, era = null) {
         const [she, her] = s.to === 'f' ? ['she', 'her'] : ['he', 'his'];
         const sheet = turned ? SHEETS[`${s.id}|${s.to}`] : null;
         const parts = [];
-        if (turned) { ways.add(s.to); parts.push(`${name} is ${sheet?.is(grown) ?? (s.to === 'f' ? 'female' : 'male')} (${she}/${s.to === 'f' ? 'her' : 'him'}) and always has been.`); }
+        if (turned) { ways.add(s.to); parts.push(`${name} is ${sheet?.is(at) ?? (s.to === 'f' ? 'female' : 'male')} (${she}/${s.to === 'f' ? 'her' : 'him'}) and always has been.`); }
         if (s.rename.length) parts.push(`${cap(turned ? she : 'they')} ${turned ? 'goes' : 'go'} by ${s.rename.map(([from, to]) => `${to} where canon has ${from}`).join(', ')}.`);
         if (isHere(s)) {
             if (s.looks) parts.push(`As the player describes ${turned ? (s.to === 'f' ? 'her' : 'him') : 'them'}: ${s.looks.replace(/[.\s]+$/, '').replace(/([^!?…])$/, '$1.')}`);
             else if (s.player) parts.push(`${turned ? cap(her) : 'Their'} looks are as the player's persona has them.`);
-            if (sheet) parts.push(!s.looks && !s.player ? sheet.text(grown) : sheet.short(grown));
+            if (sheet) parts.push(!s.looks && !s.player ? sheet.text(at) : sheet.short(at));
             // What the description says nothing of stays canon's.
-            const open = sheet && s.looks && !s.player ? sheet.looks.filter(([has]) => !has.test(s.looks)).map(([, is]) => is) : [];
+            const open = sheet && s.looks && !s.player ? sheet.looks(at).filter(([has]) => !has.test(s.looks)).map(([, is]) => is) : [];
             if (open.length) parts.push(`The rest of her looks: ${open.join('; ')}.`);
             if (!sheet && turned && s.looks && !s.player) parts.push(`Whatever that leaves out of ${her} looks and ways is as canon has it, on ${s.to === 'f' ? 'a girl or a woman' : 'a boy or a man'} of the same age.`);
             if (!sheet && turned && !s.looks && !s.player) parts.push(`${cap(her)} face, colouring, marks and everything ${her} Quirk does to ${s.to === 'f' ? 'her' : 'his'} body are the ones canon gives, on ${s.to === 'f' ? 'a girl or a woman' : 'a boy or a man'} of the same age; uniform, clothes and costume are of the same design in the ${s.to === 'f' ? 'girls\' or women\'s' : 'boys\' or men\'s'} cut.`);

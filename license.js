@@ -24,7 +24,7 @@ export function licensePrefs(saved) {
 const RE_SECRET = /\s*[([][^()[\]]*\b(?:secret(?:ly)?|hidden|unknown to|under ?cover|double agent)\b[^()[\]]*[)\]]|\s*(?:[;,·|/—–]|\s-)\s*(?:but |and )?(?:secret(?:ly)?|under ?cover|double agent|unknown to|infiltrat\w+)\b.*$|^\s*(?:secret(?:ly)?\b|hidden\s*:).*$/gi;
 /** "League of Villains (true allegiance)", "One For All (secret)": here the words in front of the bracket are the secret. */
 const RE_SECRET_PART = /(?:^|[;,·|/—–])[^;,·|/—–()[\]]*[([]\s*(?:(?:kept |a |his |her |their )?secret|(?:true|real|actual) (?:allegiance|loyalty|side))\s*[)\]]/gi;
-const RE_LEFT = /\s*\((?:[^()]*?\b)?(?:former(?:ly)?|ex-|officially)[^()]*\)|(?:^|(?<=[·|;,]))\s*(?:former(?:ly)?|ex-|expelled)\s*[^·|;]*/gi;
+const RE_LEFT = /\s*\((?:[^()]*?\b)?(?:former(?:ly)?|ex-|officially|expelled|dropped out)[^()]*\)|(?:^|(?<=[·|;,]))\s*(?:former(?:ly)?|ex-|expelled)\s*[^·|;]*/gi;
 /** "One For All (hidden)", "One For All (secret from the public)", "(known only to All Might)": nothing but that it is one. */
 const RE_SECRET_HERE = /(?:^|[;,·|/—–])[^;,·|/—–()[\]]*[([]\s*(?:(?:still |kept |being kept |a |his |her |their |well |strictly )*(?:secret|hidden|confidential|classified|undisclosed|concealed|not public|unknown (?=to))(?:\s+(?:from|to|for|even|outside|in)\b[^:;,()[\]]*)?|(?:known|told) only (?:to|by)\b[^:;,()[\]]*|only [^:;,()[\]]{2,40} knows?)\s*[)\]]/gi;
 /** What says of a power that it is a secret: "hidden", "unknown to classmates", "only All Might knows". */
@@ -54,9 +54,9 @@ function dropSecrets(text, power) {
 }
 const openly = (text, power = false) => dropSecrets(String(text ?? '').replace(/\*+/g, ''), power).replace(RE_SECRET_PART, '').replace(RE_SECRET_HERE, '').replace(RE_SECRET, '').replace(/^[\s;,·|/—–+&-]+/, '').trim();
 
-const RE_PRO = /\bpro[- ]?hero(?:es)?\b|\blicen[cs]ed hero\b|\bside-?kick\b|\b(?:no\.? ?|number |#)\d+ hero\b|\bhero agency\b|\bagency (?:head|owner|founder)\b/i;
-/** Further ways the HUD calls somebody a hero: "Hero · Miruko Agency", "Endeavor Agency · owner". */
-const RE_HERO_LINE = /(?:^|[·|])\s*(?!(?:[\w-]+\s+)*(?:student|trainee|aspiring|future|training)\b)(?:[\w-]+\s+){0,2}hero\s*(?=$|[·|,;(])|\bprofessional hero\b|\bagency\b[^\n]*\b(?:owner|founder|head)\b/i;
+const RE_PRO = /\bpro[- ]?hero(?:es)?\b|\blicen[cs]ed hero\b|\bside-?kick(?:er)?s?\b|\b(?:no\.? ?|number |#)\d+ hero\b|\bhero agency\b|\bagency (?:head|owner|founder)\b/i;
+/** Further ways the HUD calls somebody a hero: "Hero · Miruko Agency", "Endeavor Agency (hero)", "Hero at Endeavor Agency", "Endeavor Agency · owner". */
+const RE_HERO_LINE = /(?:^|[·|—–/,(])\s*(?!(?:[\w-]+\s+)*(?:student|trainee|aspiring|future|training|to|for|of|by|against|with|and|the|a|no|not)\s)(?:[\w-]+\s+){0,2}hero(?:es)?\s*(?=$|[·|,;()—–/]|(?:at|with|of|for|in(?! training))\s)|\bprofessional hero\b|\bagency\b[^\n]*\b(?:owner|founder|head)\b/i;
 const RE_TEACHES = /\b(?:teacher|instructor|professor|homeroom|principal|faculty)\b/i, RE_NO_HERO = /\b(?:civilian|reporter|journalist|clerk|receptionist)\b/i;
 const RE_STUDENT = /\bstudent\b|\bclass [1-3]-?[a-k]\b|\b(?:first|second|third|1st|2nd|3rd)[- ]year\b|\bhero course\b|\bintern\b/i;
 const RE_IN_CLASS = /\bclass [1-3]-?[ab]\b/i;
@@ -143,23 +143,34 @@ export const TO_NEWS = Object.freeze({ suspended: 'suspended', revoked: 'revoked
 /** When in the story the licenses of the first-years are given out: after the exam of MHA-10. The films from the second on play later. */
 const examOver = (era, late) => { const n = Number(/^MHA-(\d\d)$/.exec(era ?? '')?.[1] ?? -1); return n >= 0 ? n >= (late ? 16 : 11) : /^MHA-FILM-0[234]$/.test(era ?? ''); };
 
+/** What the HUD's line says of the license itself: "provisional license holder", "failed the license exam", "no provisional license". */
+const examOn = line => (/\bfail(?:ed|s)\b[^.;|·]{0,30}\b(?:exam|licen[cs]e)\b/i.test(line) ? 'failed' : /\b(?:no|without an?|not yet|lacks an?)\s+(?:(?:hero|provisional|valid)\s+)*licen[cs]ed?\b|\bunlicen[cs]ed\b|\blicen[cs]e\s+(?:pending|applicant|candidate)\b/i.test(line) ? 'open'
+    : /\bprovisional(?:ly)?\s+(?:hero\s+)?licen[cs]ed?\b|\bprovisional hero\b/i.test(line) ? 'passed' : '');
+/** Whether a line speaks of a license that is lost, on hold, or there all the same: "I still have my license". */
+const onLoss = x => isBack(x) || RE_REVOKED.test(x) || RE_SUSPENDED.test(x) || /\bstill\s+(?:has|have|holds?)\b/i.test(x);
+
 /**
  * What the story says about the player's license.
  * @param {{era?: string|null, affiliation?: string, quirk?: string, persona?: string, name?: string, player?: {name?: string|null, text?: string}|null, news?: object, said?: string[], location?: string}} from
- *   `player`: the person of canon who is played; `said`: the player's facts and what the bot has noted, line by line
+ *   `player`: the person of canon who is played; `said`: what the bot has noted, line by line; `facts`: the player's own, which count most
  */
-export function guessLicense({ era = null, affiliation = '', quirk = '', persona = '', name = '', player = null, news = {}, said = [], location = '' } = {}) {
+export function guessLicense({ era = null, affiliation = '', quirk = '', persona = '', name = '', player = null, news = {}, said = [], facts = [], location = '' } = {}) {
     const hud = !!String(affiliation ?? '').trim(), line = openly(affiliation), now = line.replace(RE_LEFT, ' ').trim(), story = String(persona ?? '').slice(0, 6000), you = guessYou({ affiliation: now, persona: hud ? '' : story, name, location });
-    const own = player?.name || news.name || you.name, mine = aboutMine(said, own), latest = mine.filter(x => !/\bback\b/i.test(x) || isBack(x) || RE_REVOKED.test(x) || RE_SUSPENDED.test(x)).at(-1) ?? '', exam = mine.map(examIn).filter(Boolean).at(-1) ?? '';
+    const own = player?.name || news.name || you.name, noted = aboutMine(said, own), told = aboutMine(facts, own);
+    // The HUD's own word, "Pro Hero · Ryukyu Agency (license suspended)", or before there is one the persona's.
+    const card = (hud ? [line.replace(/\bhero(?:es)?\s*\(([^()]*\bsuspen[^()]*)\)/i, 'hero (license $1)')] : story.split(/(?<=[.!?])\s+|\n+/)).filter(x => /licen[cs]e/i.test(x)).map(x => `${own || 'My license'}: ${x}`), stands = aboutMine(card, own).filter(onLoss);
+    const latest = [...noted.filter(x => !/\bback\b/i.test(x) || onLoss(x)), ...stands, ...told.filter(onLoss)].at(-1) ?? '', onCard = hud ? examOn(line) : '', exam = told.map(examIn).filter(Boolean).at(-1) || onCard || noted.map(examIn).filter(Boolean).at(-1) || '';
     const text = hud ? now : story.replace(RE_WANTS, ' ').replace(RE_ONCE, ' '), mineText = hud ? text : ownWords(text), { side } = sideOf({ affiliation: line, player, persona });
     const self = text.replace(RE_OTHERS, ' '), teaches = !!you.school && (hud ? RE_TEACHES.test(text) && !/\bstudent\b/i.test(text) : /\bteach(?:er|es) (?:at|in) U\.? ?A\b/i.test(self) && RE_PRO.test(self));
-    const pro = teaches || ((hud ? (RE_PRO.test(text) || RE_HERO_LINE.test(text)) && !RE_NO_HERO.test(text) : RE_PRO.test(self) || RE_HERO_SELF.test(self)) && !RE_STUDENT.test(mineText));
+    // An agency in the HUD and no word on what somebody is there: the persona says whether they are a hero.
+    const there = hud && you.agency ? story.replace(RE_WANTS, ' ').replace(RE_ONCE, ' ').replace(RE_OTHERS, ' ') : '';
+    const pro = teaches || ((hud ? (RE_PRO.test(text) || RE_HERO_LINE.test(text) || RE_PRO.test(there) || RE_HERO_SELF.test(there)) && !RE_NO_HERO.test(text) : RE_PRO.test(self) || RE_HERO_SELF.test(self)) && !RE_STUDENT.test(mineText));
     // "She came third in the entrance exam and is in Class 1-A": the class says more than how somebody got there.
     const inClass = RE_IN_CLASS.test(mineText) || (!!you.school && /(?:^|[\s(])[1-3]-?[AB]\b/.test(mineText));
     const student = !pro && (inClass || (!RE_APPLIES.test(mineText) && !RE_OTHER_COURSE.test(mineText) && (you.course || RE_STUDENT.test(mineText)))) && (!!you.school || /hero/i.test(mineText));
     const grown = era === 'MHA-24' && !student && side === 'hero' && !!player?.name;
     const late = LATE.test(player?.name ?? ''), older = RE_OLDER.test(mineText) || (inClass && /(?:^|[\s(])[23]-?[AB]\b/.test(mineText));
-    let base = pro || grown ? 'full' : student ? ((older || examOver(era, late)) && exam !== 'failed' && exam !== 'open' && !(LATER.test(player?.name ?? '') && exam !== 'passed') || (era === 'MHA-10' && exam === 'passed') ? 'provisional' : 'student') : 'none';
+    let base = pro || grown ? 'full' : student ? ((older || examOver(era, late)) && exam !== 'failed' && exam !== 'open' && !(LATER.test(player?.name ?? '') && exam !== 'passed') || (era === 'MHA-10' && exam === 'passed') || (onCard === 'passed' && exam === 'passed') ? 'provisional' : 'student') : 'none';
     let state = side === 'villain' ? 'wanted' : side === 'vigilante' ? 'none' : base;
     if (!isBack(latest)) {
         if (happened(RE_REVOKED, IS_GONE, latest)) state = side === 'villain' ? 'wanted' : 'revoked';
@@ -171,7 +182,7 @@ export function guessLicense({ era = null, affiliation = '', quirk = '', persona
     if (base === 'none' || base === 'student') base = student ? 'provisional' : 'full';
     const alias = /\b(?:hero|villain|vigilante|code)[- ]?(?:name|alias)\b\s*(?:is|[:=–—-])\s*["“'*]*([^\n."”'*,;()]{2,40})/i.exec(story)?.[1]?.trim() ?? '';
     const known = !!String(quirk ?? '').trim(), stated = known ? openly(quirk, true) : openly(/\bquirk(?: name)?\b\s*[:=–—-]\s*["“*]*([^\n]{2,80})/i.exec(story)?.[1] ?? '', true);
-    const power = /\bquirkless\b/i.test(known ? stated : stated || story.replace(RE_OTHERS, ' ')) ? 'Quirkless' : stated.replace(/\s*(?:[·•|(;]|\s[–—-]\s|(?<=[a-z]{3})\.\s|:\s).*$/, '').replace(/["”*]+/g, '').trim().slice(0, 44);
+    const power = /\bquirkless\b/i.test(known ? stated : stated || story.replace(RE_OTHERS, ' ')) ? 'Quirkless' : stated.replace(/\s*(?:[·•|(;]|\s[–—-]\s|(?<=[a-z]{3})\.\s|:\s).*$/, '').replace(/["”*]+/g, '').replace(/(?<=\p{L}{3})\.\s*$/u, '').trim().slice(0, 44);
     const company = groupIn(now);
     return {
         state, base, name: own ?? '', alias, quirk: /^(?:none|n\/a|unknown|undetermined|unidentified|undisclosed|-*)$/i.test(power) ? '' : power.replace(/^(?:publicly|officially|registered as)\s+/i, ''),

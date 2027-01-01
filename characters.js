@@ -16,7 +16,7 @@
 
 import { isPastPeriod, isThere, plainLetters, runThrough } from './core.js';
 import { hasPeriod, hideLaterLines, periodNumber } from './world.js';
-import { BY_ID, ROUTE_NOTES, activeWhatIfs, allowed, alsoIn, coveredBy, noteDenies, noteSays, titleThen } from './whatif.js';
+import { BY_ID, HANGS_ON, ROUTE_NOTES, activeWhatIfs, allowed, alsoIn, askedAs, coveredBy, noteDenies, noteSays, saysDead, titleThen } from './whatif.js';
 
 export const CHARACTER_DEFAULTS = Object.freeze({
     routeCharacters: true,
@@ -138,6 +138,18 @@ function otherSpellings(name) {
     return waysToWrite(words[0]).flatMap(a => waysToWrite(words[1]).flatMap(b => [`${a} ${b}`, `${b} ${a}`]));
 }
 
+/** What people call somebody besides, by a name the book has for them. Never where the book has it for somebody else. */
+const ALSO_CALLED = Object.entries({
+    'All Might': ['Allmight', 'AllMight', 'All-Might'], 'All For One': ['AllForOne', 'All-For-One'], 'Endeavor': ['Endeavour'], 'Best Jeanist': ['Jeanist'],
+    'Star and Stripe': ['Stars and Stripes', 'Star and Stripes', 'Stars and Stripe'], 'Toshinori Yagi': ['Yagi'], 'Naomasa Tsukauchi': ['Tsukauchi', 'Detective Tsukauchi'],
+    'Itsuka Kendo': ['Kendo'], 'Momo Yaoyorozu': ['Yaomomo'], 'Eraserhead': ['Eraser'], 'Present Mic': ['Mic'], 'Pony Tsunotori': ['Pony'],
+});
+/** A hero name that passes from one person to another: whose it is in which periods, unless the book says it itself ("name_eras"). */
+const NAME_PASSED_ON = [
+    { name: 'ingenium', label: 'tensei iida', holds: era => /^MHA-(?:0[0-6]|VIG-.+)$/.test(era) },
+    { name: 'ingenium', label: 'tenya iida', holds: era => /^MHA-(?:0[7-9]|[12]\d|FILM-.+)$/.test(era) },
+];
+
 /** Ordinary words that also appear as a name or alias; never treated as a mention on their own. */
 const NOT_A_MENTION = new Set(['all', 'one', 'the', 'man', 'kid', 'boy', 'girl', 'big', 'sis', 'second', 'third', 'first',
     'doctor', 'native', 'manual', 'gentle', 'father', 'mother', 'chief', 'principal', 'leader', 'boss', 'master', 'king', 'child',
@@ -153,9 +165,12 @@ const ALSO_A_WORD = new Set(['curious']);
 /**
  * Names that are also ordinary words, and so count only when written with a capital: the High-Ends against "high-end
  * prosthetic legs", the villain The Gifted against "the gifted students", the hero Blackbelt against "a blackbelt in
- * judo". A longer name holding one is read as usual ("high-end Nomu" is High-End Nomu).
+ * judo". A longer name holding one is read as usual ("high-end Nomu" is High-End Nomu). Every word of it has its capital:
+ * "Dark shadows creep" and "Black mist curls" at the start of a sentence are not Tokoyami and Kurogiri.
  */
-const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends', 'the gifted', 'the realist', 'blackbelt', 'omochi', 'robbery gang', 'looter villain', 'trash villain', 'lunch rush', 'water hose', 'the fly', 'earphone jack', 'loud cloud']);
+const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends', 'the gifted', 'the realist', 'blackbelt', 'omochi', 'robbery gang', 'looter villain', 'trash villain', 'lunch rush', 'water hose', 'the fly', 'earphone jack', 'loud cloud',
+    'dark shadow', 'black mist', 'grape juice', 'gale force', 'turtle neck', 'the sixth', 'class a', 'thousand eyes', 'giant villain', 'elderly passerby', 'monster cat', 'stars and stripes', 'star and stripes', 'stars and stripe']);
+const inCapitals = name => name.replace(/^the\s+/i, '').split(/\s+/).every(w => /^[A-Z]/.test(w) || /^(?:and|of|the|for)$/.test(w));
 /**
  * "We all might die" and "all might be lost" against a player who writes "i ask all might" in small letters. A plain verb
  * follows the word; what follows a man is anything else: "is that all might?", "i heard that all might teaches here".
@@ -163,6 +178,10 @@ const CAPITALS_ONLY = new Set(['high-end', 'high-ends', 'high end', 'high ends',
 const NOT_ALL_MIGHT = (text, at, end) => /^[Aa]ll might$/.test(text.slice(at, end)) && !AFTER_A_MAN.test(text.slice(end, end + 32))
     && (/\b(?:we|you|they|it|us|them|that|this|these|those)\s+$/i.test(text.slice(Math.max(0, at - 8), at)) || /^\s+(?:be|have|not|never|still|just|yet|seem|as well|come|go|end|die)\b/.test(text.slice(end, end + 12)));
 const AFTER_A_MAN = /^(?!\s+[a-z])|^\s+(?:(?:not|never|still|just|yet|also|only|really|already)\s+)?(?:as(?!\s+well\b)|is|isnt|was|wasnt|has|had|does|did|can|cant|will|would|could|should|must|and|or|but|when|while|who|here|there|in|on|at|to|with|for|from|by|about|said|told|came|went|sent|took|gave|made|got|left|saw|knew|taught|chose|(?!(?:need|feed|bleed|speed|succeed|proceed|exceed|breed|heed|shed|shred|embed|bring|sing|cling|swing|sting|fling|ring|spring|sling|wring|focus|perhaps|sometimes|always)\b)[a-z]+(?:[^\Ws]s|ed|ing))\b/;
+/** "We do it all for one reason" and "one for all and all for one", in small letters, are not the villain. */
+const NOT_ALL_FOR_ONE = (text, at, end) => /^[Aa]ll[ -]for[ -]one$/.test(text.slice(at, end)) && (!AFTER_A_MAN.test(text.slice(end, end + 32)) || /\bone for all,?(?:\s+(?:and|,))?\s+$/i.test(text.slice(Math.max(0, at - 24), at)));
+/** The flag, not the hero. */
+const NOT_STARS = (text, at) => /\bthe\s+$/i.test(text.slice(Math.max(0, at - 6), at));
 const opensSentence = (text, at) => /(?:^|[.!?:;"“”`*(\n—–]|\.\.\.)\s*$/.test(text.slice(Math.max(0, at - 6), at));
 const goesOnAsAWord = (text, end) => /^(?:[,.!?;:~-]|\s+and\b)/.test(text.slice(end, end + 5));
 /** What makes a verb of a name at the start of a sentence: "Snatch it", "Compress those files". */
@@ -206,9 +225,18 @@ const WORD_CLUES = new Map([
     ['creature', { any: /^\s+Rejection\b/i }],
     // One of a kind only: Midnight "trains the class" and "snacks", Pinky "swears" and "promises".
     ['pinky', { any: /^\s+fingers?\b/i, thing: /^\s+(?:swear|promise|toe)\b/i }],
-    ['midnight', { any: /^\s+(?:blue|oil|sun)\b/, thing: /^\s+(?:black|snack|train)\b/ }],
+    // As the hour it is a sentence of its own ("Midnight. I cannot sleep.") or something that strikes and passes.
+    ['midnight', { any: /^\s+(?:blue|oil|sun)\b/, thing: /^\s+(?:black|snack|train)\b/, start: /^(?:[.…]+(?=\s*(?:\n|$|[A-Z*]))|\s+(?:strikes|struck|nears|neared|came and went|comes and goes|(?:passe[sd]|approache[sd]|comes|came)(?=\s*(?:[.,;!…\n]|$|and\b))))/ }],
+    ['muscular', { any: /^\s+(?:build|body|frame|physique|figure|arms?|forearms?|hands?|legs?|thighs?|calves|chest|back|torso|shoulders|neck|guy|man|woman|boy|girl|teen(?:ager)?|student|type|(?:and|but|yet|with an?)\s+(?:tall|lean|broad|short|slim|athletic|stocky|toned|compact|heavy|lithe|wiry))\b/i, before: /(?:Build|Body|Physique|Frame|Figure|Type|Shape)\W{1,4}$/i }],
+    ['woman', { start: text => !AS_A_PERSON.test(text) || /^[,!]/.test(text) }],
+    ['robot', { any: /^\s+(?:parts?|arms?|legs?|limbs?|wreck\w*|pieces?|debris|scraps?|dogs?|army|armies|villains?|pilots?|fights?)\b/i, start: text => !AS_A_PERSON.test(text) || /^[,!]/.test(text) }],
+    ['tiger', { any: /^\s+(?:stripes?|striped|claws?|eyes?|skin|lil(?:y|ies)|print|balm|sharks?|cubs?|tails?|moth(?:er|s)?|mom)\b/i }],
+    ['kendo', { any: /^\s+(?:Rappa|practi[cs]e|training|club|class(?:es)?|lessons?|match(?:es)?|tournaments?|gear|armou?r|swords?|sticks?|stances?|dojo|team|instructor|champion|uniform|moves?|and\s+(?:judo|karate|aikido|kyudo|iaido|archery|boxing))\b/i, before: /\b(?:do|does|did|like|learn|teach|study|practi[cs]e|in|of|judo,|karate,)\s+$/i }],
+    ['eraser', { any: /^\s+(?:marks?|dust|shavings|crumbs|bits|rubber|and\s+(?:pencils?|pens?|rulers?))\b/i, before: /\b(?:an?|my|your|his|her|pencil,?|pink|white)\s+$/i }],
+    ['mic', { any: /^\s+(?:drops?|check|test|stands?|feedback|in\s+(?:hand|my|his|her|your|the)|on|off|up|cable|cord)\b/i, before: /\b(?:an?|the|my|your|his|her|hot|open)\s+$/i }],
+    ['pony', { any: /^[\s-]?(?:tails?|rides?|express|cars?)\b/i, before: /\b(?:an?|the|my|your|his|her|little)\s+$/i }],
     ['mustard', { any: /^\s+(?:yellow|seeds?|sauce)\b/ }],
-    ['star', { any: /^\s+Wars\b/i }],
+    ['star', { any: /^\s+(?:Wars|Trek|light|shine|fruits?|charts?|maps?|signs?|athletes?|students?|pupils?|players?|quality|systems?|shaped|formations?|dust)\b/i }],
     ['bomber', { any: /^\s+jackets?\b/i }],
 ]);
 /**
@@ -307,7 +335,7 @@ export function buildCharacterIndex(facts, options = {}) {
         // The rule's "early": this story may bring the state about before canon does.
         early: f.y ? { mask: BigInt('0x' + (f.y.e || '0')), when: f.y.w, after: f.y.a || null } : null,
         // The rule's "turns": what canon does to the person for good, by period.
-        turns: (f.t ?? []).map(x => ({ era: x.e, period: Number(x.e.slice(4)), what: x.w, codes: x.c ?? [], as: Number((x.a ?? x.e).slice(4)), id: x.i ?? null, dead: !!x.x })),
+        turns: (f.t ?? []).map(x => ({ era: x.e, period: Number(x.e.slice(4)), what: String(x.w ?? '').replace(' after he had killed Twice', ''), codes: x.c ?? [], as: Number((x.a ?? x.e).slice(4)), id: x.i ?? null, dead: !!x.x })),
         // What-ifs that keep this page out, or that it is for (see whatif.js).
         whatIf: f.wi ?? null,
         sex: f.q ?? '',
@@ -412,12 +440,17 @@ export function buildCharacterIndex(facts, options = {}) {
         datedFamilies.get(family).push(e);
     }
     if (options.placeStates !== false) {
+        // A state of the Vigilantes years or a film that happens to share the number says nothing about when a state of the
+        // main story applies: HK07, the raid, is not HK07V.
+        let main = 0n;
+        facts.eras.forEach((era, i) => { if (/^MHA-\d\d$/.test(era)) main |= 1n << BigInt(i); });
         for (const e of entries) {
             if (!e.code || !undated(e)) continue;
             const names = new Set(e.names.map(norm));
             let mask = 0n;
             for (const other of datedFamilies.get(codeFamily(e.code)) ?? []) {
-                if (other.names.some(n => names.has(norm(n)))) mask |= other.def | other.expl | (other.prim === everyEra ? 0n : other.prim);
+                const own = other.def | other.expl | (other.prim === everyEra ? 0n : other.prim);
+                if ((own & main) !== 0n && other.names.some(n => names.has(norm(n)))) mask |= own;
             }
             if (mask === 0n && STATE_FROM[e.code] !== undefined) mask = fromPeriod(STATE_FROM[e.code]) & (GONE_STATE.test(stateTitle(e)) ? -1n : ~laterThan(names, STATE_FROM[e.code] + 1));
             e.placed = mask;
@@ -456,6 +489,11 @@ export function buildCharacterIndex(facts, options = {}) {
         }
     }
     for (const e of entries) e.names = [...e.names, ...worked.get(e.names.join('|'))];
+    const calledBesides = ALSO_CALLED.map(([name, more]) => [norm(name), more.filter(x => !bearers.has(norm(x)))]);
+    for (const e of entries) {
+        const own = new Set(e.names.map(norm));
+        for (const [name, more] of calledBesides) if (own.has(name)) e.names.push(...more.filter(x => !own.has(norm(x))));
+    }
     // Ours alone, with the family name first: "Todoroki" does not become a first name by it (see sharedNames).
     for (const n of straight) turned.delete(n);
 
@@ -487,11 +525,12 @@ export function buildCharacterIndex(facts, options = {}) {
         // "O'Clock II" may stand in the book with either apostrophe; the text is read with the plain one. Not where it
         // makes a possessive: "Rock Lock’s son" in the text goes on finding Rock Lock.
         const written = byName.get(key)[0].names.find(n => norm(n) === key) ?? key;
-        const sample = plainLetters(/[’‘]s /.test(written) ? written : written.replace(/[’‘]/g, "'"));
-        if (!/^[\x20-\x7e]+$/.test(sample)) continue;
+        // One word is searched for as it is written, so in every way the book writes it: "Afo" and "AFO".
+        const ways = /[\s-]/.test(written) ? [written] : [written, ...new Set(byName.get(key).flatMap(e => e.names.filter(n => n !== written && norm(n) === key)))];
+        const samples = ways.map(w => plainLetters(/[’‘]s /.test(w) ? w : w.replace(/[’‘]/g, "'"))).filter(s => /^[\x20-\x7e]+$/.test(s));
         // "Mt Lady", "Burnin" and "Ms Joke" too: norm drops the dot and the apostrophe. As spellings of their own, since an
         // optional sign in the pattern makes the search ten times slower.
-        for (const s of new Set([sample, sample.replace(/[.'](?!s )/g, '')])) {
+        for (const s of new Set(samples.flatMap(sample => [sample, sample.replace(/[.'](?!s )/g, '')]))) {
             if (s.includes(' ') || s.includes('-')) multi.push(s);
             else if (s.length >= 3 && !NOT_A_MENTION.has(key) && /^[A-Z]/.test(s)) single.push(s);
         }
@@ -550,6 +589,11 @@ export function buildCharacterIndex(facts, options = {}) {
             for (const s of spelledFrom.get(n) ?? []) if (!of.has(s)) of.set(s, x.mask);
             of.set(n, x.mask);
         }
+    }
+    for (const { name, label, holds } of NAME_PASSED_ON) {
+        if (limits.get(label)?.has(name)) continue;
+        if (!limits.has(label)) limits.set(label, new Map());
+        limits.get(label).set(name, facts.eras.reduce((mask, era, i) => (holds(era) ? mask | (1n << BigInt(i)) : mask), 0n));
     }
     if (limits.size) for (const e of entries) if (limits.has(e.titleLabel)) e.limits = limits.get(e.titleLabel);
 
@@ -810,8 +854,10 @@ export function findMentions(index, text, here = null, asked = '') {
         while ((m = re.exec(text)) !== null) {
             let key = norm(m[0]);
             if (!index.byName.has(key)) continue;
-            if (CAPITALS_ONLY.has(key) && !/^[A-Z]/.test(m[0].replace(/^the\s+/i, ''))) continue; // "The gifted students"
+            if (CAPITALS_ONLY.has(key) && !inCapitals(m[0])) continue; // "The gifted students"
             if (key === 'all might' && NOT_ALL_MIGHT(text, m.index, m.index + m[0].length)) continue;
+            if (/^all[ -]for[ -]one$/.test(key) && NOT_ALL_FOR_ONE(text, m.index, m.index + m[0].length)) continue;
+            if (/^stars?/.test(key) && /stripe/.test(key) && key !== 'star and stripe' && NOT_STARS(text, m.index)) continue;
             const end = m.index + m[0].length;
             if (long) spans.push({ from: m.index, to: end, key });
             else if (!index.insideToo && spans.some(s => m.index >= s.from && end <= s.to && !samePerson(key, s.key))) continue;
@@ -1469,6 +1515,11 @@ export function formatStateMenu(menu, era) {
 const factText = text => norm(String(text ?? '').replace(/[’']s\b/g, ''));
 
 /** Words with which a player's fact takes someone off canon's course, as against "Toga is my girlfriend". */
+const RE_LOOSE = /\b(?:sav(?:ed|es)|rescued|lost|loses|lacks|without|kept|keeps|never|no longer|not|already|early|free|left|joined|joins|quirkless|percent)\b/gi;
+/** Who knows, trusts or has met whom is no change of canon's course. */
+const RE_JUST_KNOWS = /\b(?:(?:do(?:es)?|did|has|have|had|is|are|was|were|will)\s*(?:not|n['’]t|never)|never|not|already|still)\s+(?:yet\s+|really\s+|quite\s+)?(?:know|knows|knew|known|told|tell|tells|met|meet|meets|seen|see|saw|like|likes|trust|trusts|believe|believes|suspect|suspects|reali[sz]e|notice|noticed|aware|agree|speak|speaks|spoke|talk|talks|care|mind|remember|dating|friends|in love|a morning)\b/i;
+/** Words with a capital in front of a name at the start of a fact. */
+const OPENS_A_FACT = new Set(['after', 'before', 'because', 'since', 'when', 'while', 'but', 'and', 'then', 'now', 'here', 'also', 'only', 'if', 'in', 'at', 'for', 'to', 'with', 'my', 'our', 'his', 'her', 'their', 'your', 'both', 'even', 'maybe', 'later', 'today', 'poor', 'young', 'little', 'old', 'hero', 'villain', 'pro', 'mr', 'mrs', 'ms', 'dr', 'detective', 'principal', 'professor', 'uncle', 'aunt', 'captain', 'i']);
 const RE_FACT_CHANGES = /\b(?:alive|dead|dies|died|killed|surviv\w*|sav(?:ed|es)|rescued|wound\w*|injur\w*|hurt|decayed|crippled|paraly[sz]ed|bedridden|coma|blind|lost|loses|lacks|without|still has|kept|keeps|never|no longer|not|already|early|awaken\w*|captur\w*|arrested|jailed|prison\w*|custody|free|escaped|retired|expelled|left|joined|joins|betray\w*|defected|switched|quirkless|master\w*|unlock\w*|percent)\b/i;
 
 /**
@@ -1507,7 +1558,7 @@ const RE_AS_CANON = /^(?:exactly |just |same )?(?:as (?:he |she |they )?(?:is |a
  * "I play Izuku", "I'll be Deku but overpowered", "Name: Tsuyu Asui": a hint for the replies before the bot has answered.
  * A wrong guess costs one person canon's state for a reply, and the answer sets it right.
  */
-const RE_PLAYS = /(?:\b(?:i(?:['’]m| am)|im|i(?:['’]ll| will)? (?:play|be)|(?:i want to|let me|let['’]s) (?:play|be)|(?:role)?play(?:ing)? as|playing|rp(?:ing)? as|you are|my character is|\{\{user\}\} (?:is|plays))\s+|(?<!(?:family|last|sur|clan|former|maiden)[\s-]?)\bname\b[\s*|:]{1,10})(?:as )?((?:[\p{L}][\p{L}'’.-]*\s*){1,3})/giu;
+const RE_PLAYS = /(?:(?:\b(?:i(?:['’]m| am)|im|i(?:['’]ll| will)? (?:play|be)|(?:i want to|let me|let['’]s) (?:play|be)|(?:role)?play(?:ing)? as|playing|rp(?:ing)? as|you are|my character is)|\{\{user\}\} (?:is|plays))\s+|(?<!(?:family|last|sur|clan|former|maiden)[\s-]?)\bname\b[\s*|:]{1,10})(?:as )?((?:[\p{L}][\p{L}'’.-]*\s*){1,3})/giu;
 /** "My name is Kai Mori", "call me Kai". */
 const RE_CALLED = /\b(?:my (?:character['’]s )?name(?: is|['’]s)|call me|i go by)\s+((?:[\p{L}][\p{L}'’.-]*\s*){1,3})/giu;
 /** "I play Rin Asano, an original student…" and "I play Himiko Toga. Canon Character.", as the quick start writes it. */
@@ -1520,6 +1571,7 @@ function startOf(setup) {
 /** A persona with less than this behind the name says too little to hold canon's state back for. */
 const PERSONA_MIN = 40;
 
+export const isEverydayName = name => EVERYDAY_NAMES.has(norm(name));
 /**
  * First names of canon's people that players also give to characters of their own. A persona called just "Kai" is
  * somebody new far more often than Kai Chisaki, whom players call Overhaul. The names players do use for a canon person
@@ -1529,6 +1581,94 @@ const EVERYDAY_NAMES = new Set(['anna', 'bruce', 'bruno', 'dai', 'daigo', 'david
     'hiroshi', 'hisashi', 'jin', 'johnny', 'kai', 'kaoruko', 'karasu', 'ken', 'kodama', 'koga', 'koji', 'kojiro', 'koki', 'kota', 'kotaro', 'leviathan', 'makoto', 'mako', 'masaki',
     'masaru', 'mei', 'melissa', 'meryl', 'mick', 'mika', 'mirai', 'mitsuki', 'miyuki', 'mocha', 'moe', 'nana', 'nao', 'natsuo', 'nobu', 'pamela', 'rei', 'reiko', 'ryo', 'saito', 'satsuki',
     'seiji', 'sen', 'shinji', 'shino', 'sho', 'shoko', 'simon', 'star', 'suzuki', 'takuto', 'tomoko', 'toshie', 'tsubasa', 'tsuyoshi', 'yu', 'yui', 'yuka']);
+
+const entriesUnder = (index, n) => [...(index.byName.get(n) ?? []), ...(index.localNames ?? []).filter(x => x.key === n).flatMap(x => index.byName.get(norm(x.to)) ?? [])];
+const shortVowels = s => s.replace(/ou/g, 'o').replace(/uu|oo/g, x => x[0]);
+/** Whether this word is the first name of somebody in the book. "Bakugo" is not, though the book writes "Bakugo Katsuki" as well. */
+const isGivenName = (index, n) => entriesUnder(index, n).some(e => e.names.some((x, i) => {
+    const w = norm(x).split(' ');
+    if (w[0] !== n) return false;
+    if (w.length === 1) return EVERYDAY_NAMES.has(n);
+    if (x.includes('/') || index.turned?.has(norm(x))) return false;
+    const other = shortVowels(`${w[1]} ${w[0]}`);
+    return !(w.length === 2 && (shortVowels(e.titleLabel) === other || e.names.slice(0, i).some(y => shortVowels(norm(y)) === other)));
+}));
+
+/** What stands around a name without being part of it: "Mr. Aizawa", "Pro Hero Mirko", "young Izuku", "Midoriya-kun". */
+const RE_TITLE = /^(?:(?:the|a|an)\s+)?(?:(?:(?:pro|number one|no\.? ?1|top|retired|former|student|teen|teenage|young|little|old|older|younger|adult|injured|wounded|unconscious|captive|masked)\s+)?(?:hero|villain|vigilante|teacher|sensei|principal|professor|prof\.?|doctor|dr\.?|detective|inspector|officer|commander|captain|nurse|agent|sir|lady)|young|little|teen|teenage|old|older|adult|injured|wounded|unconscious|captive)\s+/i;
+const RE_HONORIFIC = /-(?:san|sama|kun|chan|sensei|senpai|dono|tan|shi)\b/gi;
+/** Teachers and other grown-ups whom people call by their family name; "Mr. Todoroki" is a student's father. */
+const RE_MISTER = /^(?:mr|mister|mrs|ms|miss)\.?\s+(?=(?:aizawa|yamada|kayama|yagi|sekijiro|kan|maijima|ishiyama|inui|tsukauchi|hakamada|takami|shuzenji|nezu|compress)(?![a-z]))/i;
+/**
+ * A name of the Cast line as the book has it, where the bot has written something around it: "Izuku "Deku" Midoriya",
+ * "Aizawa-sensei", "Detective Tsukauchi", "Izuku Midoriya - injured". Empty for everybody the book does not know, for
+ * "Ochaco's father", and for a first name many people have ("Dr. Hana").
+ */
+export function namesWithin(index, label) {
+    index.within ??= new Map();
+    if (!index.within.has(label)) index.within.set(label, readWithin(index, label));
+    return index.within.get(label);
+}
+function readWithin(index, label) {
+    const plain = plainLetters(label).replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/[*_~`]+/g, '').replace(/\s+/g, ' ').trim();
+    if (!plain || /['’]s?\s/.test(plain)) return [];
+    const nick = /["“]([^"“”]+)["”]/.exec(plain)?.[1], bare = plain.replace(/\s*["“][^"“”]*["”]\s*/g, ' ').split(/\s+[-–—:]+\s+|:\s+/)[0].trim();
+    const known = s => { const n = norm(s); return n && index.byName.has(n) && !NOT_A_MENTION.has(n) ? s : null; };
+    const forms = [bare, bare.replace(RE_HONORIFIC, '')];
+    for (let s = forms[1], i = 0; i < 3; i++) { const less = s.replace(RE_MISTER, '').replace(RE_TITLE, ''); if (less === s) break; forms.push(s = less); }
+    for (const s of forms) if (known(s) && (/\s/.test(s) || !EVERYDAY_NAMES.has(norm(s)))) return [s];
+    // Two words of a name inside a longer label.
+    const inside = findMentions(index, forms.at(-1), true).filter(n => /\s/.test(n));
+    if (inside.length) return inside;
+    return nick && known(nick) && !EVERYDAY_NAMES.has(norm(nick)) ? [nick] : [];
+}
+
+/** The turn with the names of its Cast line, and of the tracker's, as the book has them. */
+export function castAsKnown(index, state) {
+    if (!index?.byName) return state;
+    const known = n => { const bare = String(n).replace(/\([^)]*\)/g, ' ').trim(); return index.byName.has(norm(n)) || bare.split(/\s*\/\s*/).some(x => index.byName.has(norm(x))); };
+    const names = n => { const to = known(n) ? [] : namesWithin(index, n); return to.length ? to : [n]; };
+    const list = L => (Array.isArray(L) ? L.flatMap(names) : L);
+    if (![...(state.cast ?? []), ...(state.trackerPresent ?? []), ...(state.trackerSeen ?? [])].some(n => names(n)[0] !== n)) return state;
+    return {
+        ...state, cast: list(state.cast), trackerPresent: list(state.trackerPresent), trackerSeen: list(state.trackerSeen),
+        castFull: Array.isArray(state.castFull) ? state.castFull.flatMap(x => { const to = names(x.name); return to[0] === x.name ? [x] : to.map(name => ({ ...x, name, full: `${name} ${/\([^)]*\)\s*$/.exec(x.full ?? '')?.[0] ?? ''}`.trim() })); }) : state.castFull,
+    };
+}
+
+/** For how many replies the first name of somebody the story has made up goes on being theirs. */
+const NAMESAKE_REPLIES = 60, NAMESAKE_NOW = 3;
+/**
+ * First names of canon's people that somebody the story has made up goes by. With "Kai Mori" in the Cast line, "Kai" in the
+ * player's next message is he and not Kai Chisaki. Family names are left alone: "Bakugo" is Katsuki, whatever the bot has
+ * called a sister of his. A name fewer people have ("Mina Sato") counts only while that person is about, and none does
+ * once the one of canon has been in the scene since.
+ * @param {ReturnType<typeof buildCharacterIndex>} index
+ * @param {{cast?: string[], changes?: {replies?: {names: string[]}[]}}} state
+ * @returns {string[]}
+ */
+export function namesakes(index, state) {
+    const replies = state.changes?.replies ?? [], seen = new Map();
+    const note = (names, ago) => { for (const n of names ?? []) if (!seen.has(n)) seen.set(n, ago); };
+    note(state.cast, 0);
+    for (let i = replies.length - 1, ago = 0; i >= 0 && ago < NAMESAKE_REPLIES; i--, ago++) note(replies[i].names, ago);
+    const made = new Map(), theirs = new Map();
+    for (const [label, ago] of seen) {
+        const key = norm(plainLetters(label).replace(/\([^)]*\)/g, ' ').replace(RE_HONORIFIC, '').replace(/["“”*]/g, ' ')), words = key.split(' ').filter(Boolean);
+        if (index.byName.has(key) || (words.length === 2 && index.byName.has(`${words[1]} ${words[0]}`))) {
+            // Someone of canon, by their full name or one that is not such a first name.
+            if (words.length > 1 || !EVERYDAY_NAMES.has(key)) for (const e of index.byName.get(key) ?? index.byName.get([...words].reverse().join(' ')) ?? []) for (const n of e.names) if (!/\s/.test(n)) theirs.set(norm(n), Math.min(ago, theirs.get(norm(n)) ?? Infinity));
+        } else if (words.length === 2 && /^\p{L}/u.test(words[0])) {
+            for (const [w, other] of [words, [...words].reverse()]) {
+                if (!index.byName.has(w) || NOT_A_MENTION.has(w) || !isGivenName(index, w)) continue;
+                // "Mei Hatsumei": hers, with a slip in it.
+                if (index.byName.get(w).some(e => e.names.some(n => norm(n).split(' ').some(x => x !== w && x.length >= 4 && other.startsWith(x.slice(0, 4)))))) continue;
+                if (ago < (EVERYDAY_NAMES.has(w) ? NAMESAKE_REPLIES : NAMESAKE_NOW)) made.set(w, Math.min(ago, made.get(w) ?? Infinity));
+            }
+        }
+    }
+    return [...made].filter(([w, ago]) => !((theirs.get(w) ?? Infinity) <= ago)).map(([w]) => w);
+}
 
 /**
  * The names under which the player's own character stands in the story and which a person of canon has too: "Kai" in the
@@ -1542,8 +1682,7 @@ const EVERYDAY_NAMES = new Set(['anna', 'bruce', 'bruno', 'dai', 'daigo', 'david
  * @returns {string[]}
  */
 function sharedNames(index, persona, setup, own, said = '') {
-    const entriesOf = n => [...(index.byName.get(n) ?? []), ...(index.localNames ?? []).filter(x => x.key === n).flatMap(x => index.byName.get(norm(x.to)) ?? [])];
-    const isFirstName = n => entriesOf(n).some(e => e.names.some(x => { const w = norm(x).split(' '); return w.length > 1 ? w[0] === n && !x.includes('/') && !index.turned?.has(norm(x)) : w[0] === n && EVERYDAY_NAMES.has(n); }));
+    const entriesOf = n => entriesUnder(index, n), isFirstName = n => isGivenName(index, n);
     const everything = norm([persona?.text, setup, said].filter(Boolean).join(' \n '));
     const says = n => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(n)}(?![\\p{L}\\p{N}])`, 'u').test(everything);
     // "Mei Hatsume" or "Hatsume" somewhere in the persona: the player means her. "Todoroki" alone does not mean Rei.
@@ -1582,7 +1721,7 @@ export function withoutNames(index, names) {
     index.unnamed ??= new Map();
     if (index.unnamed.has(key)) return index.unnamed.get(key);
     const without = map => new Map([...map].filter(([n]) => !hidden.has(n)));
-    const view = Object.assign(Object.create(index), { hidden, byName: without(index.byName), dossiers: without(index.dossiers), localNames: (index.localNames ?? []).filter(x => !hidden.has(x.key)), views: new Map(), fullNames: undefined, peopleTable: undefined });
+    const view = Object.assign(Object.create(index), { hidden, byName: without(index.byName), dossiers: without(index.dossiers), localNames: (index.localNames ?? []).filter(x => !hidden.has(x.key)), views: new Map(), within: new Map(), fullNames: undefined, peopleTable: undefined });
     if (index.unnamed.size >= VIEWS_KEPT) index.unnamed.clear();
     index.unnamed.set(key, view);
     return view;
@@ -1597,6 +1736,7 @@ const NO_NAME = 'Playersowncharacter';
  * @param {object} state See readState in core.js
  */
 export function withoutSharedNames(index, state) {
+    state = castAsKnown(index, state);
     if (!index?.hidden?.size) return state;
     const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${[...index.hidden].map(escapeRegex).join('|')})(?![\\p{L}\\p{N}])`, 'giu');
     const word = s => norm(/^\s+([\p{L}'’-]+)/u.exec(s)?.[1] ?? '').replace(/s$/, '');
@@ -1640,7 +1780,9 @@ export function whoIsPlayed(index, answers, persona, setup = '') {
     const mine = (answers ?? []).filter(a => !a.speaker || !persona?.name || a.speaker === persona.name).at(-1);
     // "Player: Kai (fire from the hands)" is no more than the name the player gave: whose it is, the persona has to say.
     const bare = mine && known(mine.name) && EVERYDAY_NAMES.has(personaName(mine.name)) && !RE_AS_CANON.test(mine.text) ? personaName(mine.name) : null;
-    const isOwn = !!mine && (RE_OWN_CHARACTER.test(mine.name) || RE_OWN_CHARACTER.test(mine.text));
+    // "Player: Kai Mori (first-year, Quirk Ember Palm)" says as much as "own character": nobody the book knows.
+    const isNew = !!mine && !inAnswer(mine).found && (!nameOnly || (EVERYDAY_NAMES.has(nameOnly) && personaName(mine.name).split(' ').length > 1));
+    const isOwn = !!mine && (RE_OWN_CHARACTER.test(mine.name) || RE_OWN_CHARACTER.test(mine.text) || isNew);
     const shared = mine && !isOwn && !bare ? [] : sharedNames(index, persona, setup, isOwn, bare ? mine.text : '');
     const byPersona = shared.includes(nameOnly) ? null : nameOnly;
     if (mine) return { ...(bare && shared.includes(bare) ? { kind: 'own', text: '', hold: false, ...nobody } : answered(mine)), shared: bare && !shared.includes(bare) ? [] : shared, said: `${mine.name}|${mine.text}` };
@@ -1653,7 +1795,11 @@ export function whoIsPlayed(index, answers, persona, setup = '') {
     for (const source of [persona?.text, setup]) for (const m of plainLetters(source).matchAll(RE_PLAYS)) {
         const words = m[1].trim().split(/\s+/);
         for (let n = words.length; n > 0; n--) {
+            // "Name: Mina Sato", "Shota Aizawa's daughter": the first word alone is not who is meant.
+            if (n < words.length && /^\p{Lu}/u.test(words[n])) continue;
             const found = known(words.slice(0, n).join(' '));
+            // "I'm curious", "I am nine years old".
+            if (found && (ALSO_A_WORD.has(found) || WORD_CLUES.has(found) || CAPITALS_ONLY.has(found)) && !/^\p{Lu}/u.test(words[0])) continue;
             if (found && !shared.includes(found)) return { kind: 'open', text: '', hold: true, ...person(found, label(found)), shared };
         }
     }
@@ -1661,9 +1807,8 @@ export function whoIsPlayed(index, answers, persona, setup = '') {
     const namesake = shared.length ? (index.byName.get(shared[0]) ?? []).flatMap(e => e.names).find(n => norm(n).startsWith(`${shared[0]} `) && !/[/()]/.test(n)) ?? null : null;
     return { kind: 'open', text: '', hold: false, ...nobody, shared, namesake };
 
-    function answered(answer) {
-        // "Izuku Midoriya at 95 percent of One For All": the name is as much of it as the book knows.
-        let mine = answer;
+    /** An answer with the name as much of it as the book knows: "Izuku Midoriya at 95 percent of One For All". `found` is whom it names. */
+    function inAnswer(mine) {
         const words = mine.name.split(/\s+/);
         if (!known(mine.name)) for (let n = words.length - 1; n > 0; n--) {
             const lead = words.slice(0, n).join(' ');
@@ -1671,8 +1816,12 @@ export function whoIsPlayed(index, answers, persona, setup = '') {
             mine = { name: lead, text: [words.slice(n).join(' '), mine.text].filter(Boolean).join(', ') };
             break;
         }
-        if (RE_OWN_CHARACTER.test(mine.name) || RE_OWN_CHARACTER.test(mine.text)) return { kind: 'own', text: '', hold: false, ...nobody };
-        const named = known(mine.name) ?? mine.name.split(/\s*\/\s*/).map(known).find(Boolean) ?? byPersona;
+        return { ...mine, found: known(mine.name) ?? mine.name.split(/\s*\/\s*/).map(known).find(Boolean) ?? null };
+    }
+    function answered(answer) {
+        const mine = inAnswer(answer);
+        if (isNew || RE_OWN_CHARACTER.test(mine.name) || RE_OWN_CHARACTER.test(mine.text)) return { kind: 'own', text: '', hold: false, ...nobody };
+        const named = mine.found ?? byPersona;
         if (!named) return { kind: 'own', text: '', hold: false, ...nobody };
         const who = person(named, known(mine.name) ? mine.name.trim() : label(named));
         if (RE_AS_CANON.test(mine.text)) return { kind: 'canon', text: '', hold: false, ...who };
@@ -1682,7 +1831,12 @@ export function whoIsPlayed(index, answers, persona, setup = '') {
 }
 
 /** Whom the player plays in this state of the chat. With the setting off the bot is not asked and its answers do not count. */
-export const playerIn = (index, state, cfg) => whoIsPlayed(index, cfg.playerCharacter ? (state.changes?.players ?? []).filter(a => !(state.changes?.struck ?? []).includes(`${a.name}|${a.text}`)) : [], state.persona, state.setup);
+export function playerIn(index, state, cfg) {
+    const who = whoIsPlayed(index, cfg.playerCharacter ? (state.changes?.players ?? []).filter(a => !(state.changes?.struck ?? []).includes(`${a.name}|${a.text}`)) : [], state.persona, state.setup);
+    // Others the story has made up have first names of canon's people too (see namesakes); not the name of whom the player plays.
+    const more = namesakes(index, state).filter(n => !who.shared.includes(n) && !who.names.includes(n) && !who.keys.has(n));
+    return more.length ? { ...who, shared: [...who.shared, ...more] } : who;
+}
 
 /** The note on whom the player plays: the question, or the answer given back. */
 export function formatPlayer(who) {
@@ -1713,7 +1867,7 @@ export function formatChanges(changes, reached = [], early = [], asks = []) {
     const known = [...changes.slice(-CHANGES_SHOWN).map(c => `- ${c.name}: ${c.text}${c.era ? ` (since ${c.era})` : ''}`), ...reached.map(x => `- ${x.label}: ${x.title}, earlier than in canon`)];
     if (known.length) lines.push('Changed so far. Whatever these rule out did not happen, in the past or later, even where an entry tells it:', ...known);
     if (early.length) lines.push('Not yet reached, and only if what is played brings it about, never because canon has it later. If it does, write the code for that person once, in that reply; it is kept, and after that their other code goes there again:', ...early.map(x => `- ${x.label}=${x.code} ${x.title}: ${x.when}`));
-    if (asks.length) lines.push('To be answered in this reply. Canon has the following behind it by now, and the person was in your scenes when it was due. What the chat and the player\'s set-up show decides whether it happened in this story; if they show nothing about it, it happened. Play the reply by that answer, and write it once in the MHA_CURRENT comment, before Cast: Happened: Name (yes), or Happened: Name (no, what is true instead).', ...asks.map(x => `- ${x.label}: ${x.what}. Did it happen?`));
+    if (asks.length) lines.push('To be answered in this reply. Canon has the following behind it by now, and each of these people was in your scenes when it was due or has been changed by this story. What the chat and the player\'s set-up show decides whether it happened in this story; if they show nothing about it, it happened. Play the reply by that answer, and write it once in the MHA_CURRENT comment, before Cast: Happened: Name (yes), or Happened: Name (no, what is true instead).', ...asks.map(x => `- ${x.label}: ${x.what}. Did it happen?`));
     return `${lines.join('\n')}]`;
 }
 const CHANGES_SHOWN = 30;
@@ -1731,6 +1885,8 @@ function settleTurns(turns, answers, known) {
         if (turn) turn.said = a;
     }
 }
+/** How a turning point that did not come is put where the bot has said no more than "no". */
+const NOT_SO = 'it did not happen that ';
 /** An answer given again in the next replies is the same answer. */
 const sayOnce = list => list.filter((a, i) => !(i && a.yes === list[i - 1].yes && a.text === list[i - 1].text && a.at - list[i - 1].at < 4));
 
@@ -1756,7 +1912,9 @@ export function whatIfsNow(index, state, prefs = {}) {
     said.isAbout = isAbout;
     said.notes = (state.changes?.notes ?? []).filter(n => !struck.has(`${n.name}|${n.text}`)).map(n => ({ name: n.name, text: n.text, at: n.at ?? 0, place: timeOf(n.era) }));
     said.stood = w => (state.changes?.replies ?? []).filter(r => (timeOf(r.era) ?? -1) > w.from && (r.there ?? []).some(n => names(w).has(norm(n)))).length;
-    const all = sayOnce((state.changes?.answers ?? []).filter(a => a.yes || !struck.has(`${a.name}|${a.text}`)));
+    // Behind a bare "no" the list shows words of its own, and those are what is struck out.
+    const isStruck = a => struck.has(`${a.name}|${a.text}`) || (!a.text && [...struck].some(s => s.startsWith(`${a.name}|${NOT_SO}`)));
+    const all = sayOnce((state.changes?.answers ?? []).filter(a => a.yes || !isStruck(a)));
     if (!all.length) return activeWhatIfs(said);
     // What the rest of the chat says comes first: an answer is about a turning point that was still open.
     const known = activeWhatIfs(said);
@@ -1785,8 +1943,8 @@ function fromStart(index, mask) {
     return best;
 }
 
-/** "Dr. Sato" and "Mrs. Sato" are not Rikido, the student: hardly any surname in Japan is more common. */
-const RE_OTHER_SATO = /(?<![\p{L}\p{N}])(?:Dr|Doctor|Nurse|Officer|Detective|Professor|Prof|Mr|Mister|Mrs|Ms|Miss)\.?\s+Satou?(?![\p{L}\p{N}])/u;
+/** "Dr. Sato" and "Mrs. Sato" are not Rikido, the student, "Officer Goto" is not Muscular: hardly any surnames in Japan are more common. */
+const RE_OTHER_SATO = /(?<![\p{L}\p{N}])(?:Dr|Doctor|Nurse|Officer|Detective|Inspector|Professor|Prof|Mr|Mister|Mrs|Ms|Miss)\.?\s+(?:Sat(?:ou?|ō)|Sasaki|Got(?:ou?|ō)|Suzuki|Sait(?:ou?|ō)|Kud(?:ou?|ō)|Takagi)(?![\p{L}\p{N}])/u;
 
 /** Between a description, or a number, and the name it belongs to: "the pale, six-armed Nomu", but not "out of the dark a Nomu". */
 const LITTLE_WORDS = "(?:an?|the|th(?:is|at|ese|ose)|its?|his|her|their|my|your|our|of|in|on|at|to|from|for|by|with|and|or|as|but|is|was|are|were|when|while|then|later|one|every|each|no)(?![a-z'-])";
@@ -1946,6 +2104,9 @@ function nearestEra(mask, eraIdx, total) {
     return best;
 }
 
+/** What may stand behind a name without being a family name. */
+const RE_TITLE_WORD = /^(?:sensei|senpai|san|kun|chan|sama|hero|jr\.?|sr\.?|nomu|ii|iii)$/i;
+
 /**
  * Chooses the character entries for this turn.
  * @param {ReturnType<typeof buildCharacterIndex>} index
@@ -1964,7 +2125,7 @@ export function selectCharacters(index, state, settings = {}) {
     result.playerText = formatPlayer(played);
     // Without a known era the book keeps its own keys, so setup pages and start commands behave as before.
     if (eraIdx === undefined) return result;
-    state = withLocalNames(index, withKinds(index, state, eraIdx), eraIdx);
+    state = castAsKnown(index, withLocalNames(index, withKinds(index, state, eraIdx), eraIdx));
     const longAgo = isPastPeriod(state.era);
     // What-ifs that hold in this story and that the book has pages for (see whatif.js).
     const whatIfs = state.whatIfs instanceof Map ? state.whatIfs : new Map();
@@ -1995,14 +2156,22 @@ export function selectCharacters(index, state, settings = {}) {
         if (known) return [known.trim()];
         return String(label).replace(/\([^)]*\)/g, ' ').split(/\s*\/\s*/).map(x => x.trim()).filter(Boolean);
     };
+    /** "Yui=YK08" while the Cast line has a Yui Tanabe: the code was meant for her, and she is nobody of the book. */
+    const isNamesake = (name, aliases) => !/\s/.test(String(name).trim()) && (state.cast ?? []).some(label => {
+        const words = String(label).trim().split(/\s+/);
+        return words.length === 2 && norm(words[0]) === norm(name) && /^\p{Lu}/u.test(words[1]) && !RE_TITLE_WORD.test(words[1]) && !aliases.has(norm(label)) && !entriesFor([label]).length
+            && ![...aliases].some(a => a.split(' ').includes(norm(words[1])));
+    });
     const addPerson = (label, source) => {
-        const names = namesIn(label);
+        let names = namesIn(label);
+        // "Aizawa-sensei" from a list that has not been gone through yet.
+        if (names.length && !entriesFor(names).length) { const inside = namesWithin(index, label); if (inside.length) names = [inside[0]]; }
         if (!names.length || names.some(n => claimed.has(norm(n)))) return;
         // Claim every spelling this person goes by, so "Tomura" later is not taken for someone new.
         const aliases = new Set(names.map(norm));
         for (const e of entriesFor(names)) for (const n of namesNow(e)) aliases.add(norm(n));
         for (const a of aliases) claimed.add(a);
-        const code = [...(state.assignments ?? []), ...(state.earlierCodes ?? [])].find(a => a.names.some(x => aliases.has(norm(x))))?.code ?? null;
+        const code = [...(state.assignments ?? []), ...(state.earlierCodes ?? [])].find(a => a.names.some(x => aliases.has(norm(x)) && !isNamesake(x, aliases)))?.code ?? null;
         present.push({ label: names.join(' / '), names, source, code, aliases });
     };
     // ---- dossiers asked for ---------------------------------------------------------------------------------------
@@ -2038,7 +2207,7 @@ export function selectCharacters(index, state, settings = {}) {
     for (const a of state.assignments ?? []) {
         const aliases = new Set(a.names.map(norm));
         for (const e of entriesFor(a.names)) for (const n of namesNow(e)) aliases.add(norm(n));
-        if ([...aliases].some(n => inLatestReply.has(n))) addPerson(a.names.join(' / '), 'tracked by the bot and in its latest reply');
+        if ([...aliases].some(n => inLatestReply.has(n)) && !a.names.every(n => isNamesake(n, aliases))) addPerson(a.names.join(' / '), 'tracked by the bot and in its latest reply');
     }
     // Someone on the phone or in a chat is talking in the scene. The bot lists them in Cast in one reply and leaves
     // them out of the next, and the player answering a text rarely writes the name.
@@ -2054,6 +2223,8 @@ export function selectCharacters(index, state, settings = {}) {
     if (cfg.trackerPresence) for (const name of state.trackerPresent ?? []) addPerson(name, 'placed in the scene by the tracker');
     // Somebody inside the walls, in the dark or behind a door is seldom in either, though the reply is a quarrel with them.
     if (cfg.contactsPresent) for (const name of findHidden(index, state.botText ?? '', state.beat)) addPerson(name, 'spoken to in the latest reply');
+    // Many bots list only the others. Whom the player plays is there all the same, except in a scene of long ago.
+    if (played?.said && played.names.length && !(longAgo && (state.changes?.replies ?? []).some(x => x.era && !isPastPeriod(x.era)))) addPerson(played.names[0], 'whom you play');
     // Creatures never go in the Cast line or the tracker, which the bot keeps for people: the High-Ends fought
     // through twenty replies in the Jaku laboratory without once being listed. One named in the latest reply, or
     // in the HUD's Scene line, is in the scene.
@@ -2077,8 +2248,28 @@ export function selectCharacters(index, state, settings = {}) {
     // bot's own code.
     const nowPeriod = /^MHA-\d\d$/.test(String(state.era)) ? periodOf(state.era) : null;
     const factsText = cfg.standInStates || cfg.bookStarts ? factText((state.facts ?? []).join('\n')) : '';
-    /** The player's facts for the story name this person: the story has left canon for them. */
+    /** The player's facts for the story name this person. */
     const inFacts = (person, text = factsText) => !!text && [...person.aliases].some(a => a.length >= 3 && new RegExp(`(?<![a-z0-9])${escapeRegex(a)}(?![a-z0-9])`).test(text));
+    const speaker = [state.persona?.name, String(state.persona?.name ?? '').split(' ')[0]].map(n => norm(n ?? '')).filter(Boolean);
+    /** Where a part of a fact names them: not "Midoriya" in "Inko Midoriya" or "Akira Midoriya", who are others. */
+    const namedAt = (person, part) => [...person.aliases].filter(a => a.length >= 3).flatMap(a => [...part.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(a)}(?![\\p{L}\\p{N}])`, 'giu'))].filter(m => {
+        const before = /(\p{Lu}[\p{L}'’-]*)\s+$/u.exec(part.slice(0, m.index));
+        if (!before) return true;
+        const w = norm(before[1]);
+        return person.aliases.has(w) || person.aliases.has(`${w} ${a}`) || (!index.byName.has(`${w} ${a}`) && !speaker.includes(w) && (OPENS_A_FACT.has(w) || (before.index === 0 && NOT_A_MENTION.has(w))));
+    }).map(m => ({ at: m.index, end: m.index + m[0].length })));
+    const factParts = line => plainLetters(line).replace(/[’']s\b/g, '').split(/(?<!\b(?:Mr|Mrs|Ms|Dr|Mt|St|Prof))[.;!?]+(?:\s+|$)|,\s+(?:and|but|while|so)\s+/).filter(x => x && !RE_JUST_KNOWS.test(x));
+    /** A fact is about them: more than who knows, trusts or has met whom. */
+    const factsAbout = person => (state.facts ?? []).some(line => factParts(line).some(part => namedAt(person, part).length));
+    /** A part of a fact says that something about this person is not as canon has it. */
+    const factTurns = (person, line) => factParts(line).some(part => {
+        if (!RE_FACT_CHANGES.test(part)) return false;
+        const hits = namedAt(person, part);
+        if (!hits.length) return false;
+        if (RE_FACT_CHANGES.test(part.replace(RE_LOOSE, ' '))) return true;
+        // A small word ("not", "left", "early") counts for the one it is said of: their name in front of it, and nobody else between.
+        return [...part.matchAll(RE_LOOSE)].some(m => hits.some(h => { const between = part.slice(h.end, m.index); return h.end <= m.index && !/\b(?:I|my|me|and|who|that)\b|\p{Lu}/u.test(between) && between.trim().split(/\s+/).length <= 4; }));
+    });
     // ---- what this story has changed ------------------------------------------------------------------------------
     // A flashback shows people as they were: a note made in a later period says nothing about an earlier one.
     const placeInTime = timeOf;
@@ -2106,13 +2297,14 @@ export function selectCharacters(index, state, settings = {}) {
             const since = replies.filter(y => y.place !== null && y.place > x.period && [...y.names].some(n => aliases.has(n))).length;
             // A state from after the turn, or the moment itself, that the bot has already given them settles it.
             const coded = given.some(c => x.codes.includes(c.code) || states.some(e => e.code === c.code && (firstOf(e) ?? -1) > x.period));
-            return { ...x, said: undefined, answer: x.said ?? null, met: replies.some(y => y.place === x.period && [...y.names].some(n => aliases.has(n))), since, coded };
+            return { ...x, what: askedAs(x.what, whatIfs), said: undefined, answer: x.said ?? null, met: replies.some(y => y.place === x.period && [...y.names].some(n => aliases.has(n))), since, coded };
         });
     };
     const denied = [];
     for (const name of new Set(answers.filter(a => !a.yes).map(a => a.name))) {
         const names = namesIn(name);
-        for (const x of turnsOf(names, aliasesOf(names))) if (x.answer && !x.answer.yes) denied.push({ name: x.answer.name, text: x.answer.text || `it did not happen that ${x.what}`, era: x.answer.era, at: x.answer.at, turn: x.period, given: [], ...(fits(x.id) ? { fits: true } : {}) });
+        const aliases = aliasesOf(names);
+        for (const x of turnsOf(names, aliases)) if (x.answer && !x.answer.yes && !denied.some(d => d.turn === x.period && aliases.has(norm(d.name)))) denied.push({ name: x.answer.name, text: x.answer.text || `${NOT_SO}${x.what}`, era: x.answer.era, at: x.answer.at, turn: x.period, given: [], ...(fits(x.id) ? { fits: true } : {}) });
     }
     const changes = cfg.storyChanges ? mergeChanges(index, [...denied, ...(state.changes?.notes ?? []).filter(n => begunBy(n.era))].filter(n => !(state.changes?.struck ?? []).includes(`${n.name}|${n.text}`)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0))) : [];
     const asks = [];
@@ -2127,7 +2319,11 @@ export function selectCharacters(index, state, settings = {}) {
     /** The first message in which the bot gave this person this code. */
     const firstGiven = (person, code) => Math.min(Infinity, ...(state.changes?.codes ?? []).filter(c => c.code === code && c.names.some(n => person.aliases.has(norm(n)))).map(c => c.first ?? Infinity));
     /** One of the player's facts says something about this person that canon's course may not survive. */
-    const factChanges = (person, ids) => cfg.storyChanges && (state.facts ?? []).some(line => RE_FACT_CHANGES.test(line) && inFacts(person, factText(line)) && !(ids.size && coveredBy(ids, line)));
+    const factChanges = (person, ids) => cfg.storyChanges && (state.facts ?? []).some(line => factTurns(person, line) && !(ids.size && coveredBy(ids, line)));
+    /** The last word of this story on them is that they are dead. */
+    const isDead = person => { const last = changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n)))).at(-1); return !!last && saysDead(last.text, [...person.aliases]); };
+    /** The period in which this story noted them as dead, or null. */
+    const diedIn = person => (isDead(person) ? placeInTime(changes.filter(c => c.names.some(n => person.aliases.has(n)) || person.names.some(n => c.keys.includes(norm(n)))).at(-1)?.era) ?? nowPlace ?? 0 : null);
     /** They stand in the scene in person, by the Cast line. */
     const isBodily = person => (state.cast ?? []).some(n => person.aliases.has(norm(n)) && isThere((state.castFull ?? []).find(x => x.name === n)?.full ?? n));
     const reachedEarly = (person, e) => (state.changes?.codes ?? []).some(c => c.code === e.code && begunBy(c.era) && c.names.some(n => person.aliases.has(norm(n))));
@@ -2144,7 +2340,7 @@ export function selectCharacters(index, state, settings = {}) {
         };
         const known = states.filter(e => e.code).map(e => ({ e, from: begun(e) })).filter(x => x.from !== null);
         if (known.some(x => GONE_STATE.test(stateTitle(x.e, index)))) return null;
-        if (inFacts(person)) return null;
+        if (factsAbout(person)) return null;
         const earlier = known.filter(x => x.from < nowPeriod && has(x.e.usable ?? 0n, eraIdx));
         if (!earlier.length) return null;
         const latest = Math.max(...earlier.map(x => x.from));
@@ -2194,11 +2390,19 @@ export function selectCharacters(index, state, settings = {}) {
         let held = null, heldAs = null, asked = false;
         if (cfg.storyChanges && !longAgo) for (const x of turnsOf(person.names, person.aliases)) {
             // Their pages say what is true without it.
-            if (fits(x.id)) continue;
+            if (fits(x.id) || HANGS_ON.some(([words, id]) => fits(id) && words.test(x.what))) continue;
             // A route that rules the death out leaves no question: the pages stay those of before it.
             if (x.id && [...whatIfs.keys()].some(id => ROUTE_NOTES.get(id)?.rules === x.id)) { held = x.period; heldAs = x.as; break; }
             // Whom canon has dead by now, and who stands in the scene all the same.
             const stands = x.dead && !x.answer && isBodily(person);
+            // Dead in this story: nothing that was still to come for them is a question any more. They stay as they were when they died.
+            const died = !x.answer && !stands ? diedIn(person) : null;
+            if (died !== null) {
+                if (x.dead || x.coded || died > x.period) continue;
+                held = x.period;
+                heldAs = x.as;
+                break;
+            }
             if (x.answer ? x.answer.yes || change?.turn === undefined : x.coded && !changed && !stands) continue;
             if (!x.answer) {
                 if (!x.met && !changed && !stands) continue;
@@ -2282,7 +2486,7 @@ export function selectCharacters(index, state, settings = {}) {
         // Off canon's course: the story has changed this person, and what canon has them do next may never happen.
         // A note made together with the code of a power that came early is about that power (powerOnly); the rest of
         // canon's course is still ahead of them.
-        const mine = isPlayer(person);
+        const mine = isPlayer(person), dead = cfg.storyChanges && isDead(person);
         const offCourse = changed || held !== null || mine;
         // A power that came early is one more thing about the person, beside the state they are in: the bot writes its
         // code once, and from then on it goes along until canon has caught up with it.
@@ -2291,7 +2495,7 @@ export function selectCharacters(index, state, settings = {}) {
             if (reachedEarly(person, e)) {
                 pick(e, person.label, `${e.code}, reached early in this story`);
                 if (!change) earlyReached.push({ label: person.label, code: e.code, title: stateTitle(e, index) });
-            } else if (!e.early.after || states.some(x => x.code === e.early.after && reachedEarly(person, x))) {
+            } else if (!dead && (!e.early.after || states.some(x => x.code === e.early.after && reachedEarly(person, x)))) {
                 earlyMenu.push({ label: person.label, code: e.code, title: stateTitle(e, index), when: e.early.when });
             }
         }
@@ -2306,12 +2510,20 @@ export function selectCharacters(index, state, settings = {}) {
                 ?? coded.sort(byPriority)[0] ?? null;
             if (chosen) why = `state ${code} (assigned by the bot)`;
         }
-        if (!chosen && !offCourse) {
+        // The states usable in this era, in the book's order: by its own period, or by where it was placed (see buildCharacterIndex).
+        // A state filed under every period at once was never meant for the years long before the story.
+        const everywhere = (1n << BigInt(index.eras.length)) - 1n, byCode = new Map();
+        for (const e of states.filter(e => e.code && has(e.usable ?? (e.expl | e.def | e.prim), eraIdx) && !(longAgo && e.expl === everywhere))
+            .sort((a, b) => Number(has(b.expl, eraIdx)) - Number(has(a.expl, eraIdx)) || byPriority(a, b))) if (!byCode.has(e.code)) byCode.set(e.code, e);
+        const inOrder = () => [...byCode.values()].sort((a, b) => codeNumber(a.code) - codeNumber(b.code) || a.code.localeCompare(b.code));
+        /** The state the period finds this person in, in canon. */
+        const usual = () => {
+            let chosen = null, why = '', keepNotes = false;
             const defaults = states.filter(e => has(e.def, eraIdx)).sort(byPriority);
             // The book's own table says which state this person starts the period in. An entry whose keys fire in
             // this period is kept when it is that state or a moment of it; otherwise the table's state is used.
             // Not for someone the player's facts name: canon's course is not this story's for them.
-            const table = cfg.bookStarts && index.starts && !inFacts(person)
+            const table = cfg.bookStarts && index.starts && !factsAbout(person)
                 ? [...person.names.map(norm), ...person.aliases].map(n => index.starts.get(n)).find(Boolean) : null;
             const start = table?.get(eraIdx) ?? null;
             if (start) {
@@ -2337,9 +2549,18 @@ export function selectCharacters(index, state, settings = {}) {
                 chosen = defaults[0];
                 why = `state ${chosen.code} (default for this era)`;
             }
+            return { chosen, why, keepNotes };
+        };
+        // Once the main event of the period is over nobody is as it found them. Whoever has had no code by then, and has states that
+        // come later, gets none by default: the bot chooses among the later ones.
+        let late = false;
+        if (!chosen && !offCourse) {
+            const start = usual(), order = state.eventOver && cfg.stateMenu && start.chosen?.code ? inOrder() : [];
+            late = order.length > 1 && order.findIndex(e => e.code === start.chosen.code) < order.length - 1;
+            if (!late) ({ chosen, why, keepNotes } = start);
         }
         let standIn = false;
-        if (!chosen && !offCourse) {
+        if (!chosen && !offCourse && !late) {
             const stand = standInFor(states, person);
             if (stand) {
                 chosen = stand;
@@ -2361,18 +2582,16 @@ export function selectCharacters(index, state, settings = {}) {
 
         // What the bot could move this person on to: the states usable in this era, in the book's order, from
         // the current one. Shown to the bot so that it can advance people other than the one it is watching.
-        if (cfg.stateMenu && !asked && !mine) {
-            const byCode = new Map();
-            // Usable here: by its own period, or by where it was placed (see buildCharacterIndex).
-            // A state filed under every period at once was never meant for the years long before the story.
-            const everywhere = (1n << BigInt(index.eras.length)) - 1n;
-            const usable = states.filter(e => e.code && has(e.usable ?? (e.expl | e.def | e.prim), eraIdx) && !(longAgo && e.expl === everywhere))
-                .sort((a, b) => Number(has(b.expl, eraIdx)) - Number(has(a.expl, eraIdx)) || byPriority(a, b));
-            for (const e of usable) if (!byCode.has(e.code)) byCode.set(e.code, e);
+        if (cfg.stateMenu && !asked && !mine && !dead) {
             if (chosen?.code && !byCode.has(chosen.code)) byCode.set(chosen.code, chosen);
-            const ordered = [...byCode.values()].sort((a, b) => codeNumber(a.code) - codeNumber(b.code) || a.code.localeCompare(b.code));
-            const from = chosen ? Math.max(0, ordered.findIndex(e => e.code === chosen.code)) : 0;
-            const options = ordered.slice(from, from + Math.max(2, cfg.stateMenuOptions));
+            const ordered = inOrder(), most = Math.max(2, cfg.stateMenuOptions);
+            // The one the period has for them comes first for somebody this story has changed: it is still the likeliest, but it is not sent unasked.
+            const likely = !chosen && offCourse && !state.eventOver ? usual().chosen : null;
+            const from = Math.max(0, ordered.findIndex(e => e.code === (chosen ?? likely)?.code)), rest = ordered.slice(from + 1);
+            // Many small moments share a number. Two of them, and then the ones that lie further on.
+            const further = rest.filter(e => codeNumber(e.code) > codeNumber(ordered[from]?.code)), near = rest.filter(e => codeNumber(e.code) === codeNumber(ordered[from]?.code)).slice(0, Math.max(2, most - 1 - further.length));
+            const options = !chosen && state.eventOver ? ordered.slice(-most)
+                : [...new Set(likely && from ? [ordered[from], ...rest.slice(0, 2), ...ordered] : [...ordered.slice(from, from + 1), ...near, ...further])].slice(0, most);
             if (options.length > (offCourse ? 0 : 1)) {
                 // The bot carries a code from an earlier period while later states are on offer: it has not moved
                 // this person on. The code still loads, because an explicit state outranks the era, and the menu
@@ -2586,7 +2805,7 @@ export function selectCharacters(index, state, settings = {}) {
             const loaded = own.filter(p => !p.cut).reduce((sum, p) => sum + p.chars - (index.byUid.get(p.uid)?.added ?? 0), 0);
             // A portrait written for the years before the story only says how they were then; the long record says how
             // they turned out.
-            const ofThen = own.some(p => { const e = index.byUid.get(p.uid); return e?.kind === 'p' && !e.group && e.def !== 0n && index.eras.every((era, i) => !has(e.def, i) || era.startsWith('MHA-VIG-')); });
+            const ofThen = own.some(p => { const e = index.byUid.get(p.uid); return e?.kind === 'p' && !e.group && e.def !== 0n && index.eras.every((era, i) => !has(e.def, i) || era.startsWith('MHA-VIG-') || (era === 'MHA-00' && String(state.era).startsWith('MHA-VIG-'))); });
             if (cfg.mannerWhenThin && !ofThen && loaded < THIN_CHARS && thinPeople < MANNER_PEOPLE) {
                 const found = best(MANNER_SECTIONS);
                 // One section after another, in the order above, until the person has about enough.

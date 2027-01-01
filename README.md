@@ -191,13 +191,39 @@ extension; nothing is loaded from elsewhere.
 
 ## What you need
 
-- SillyTavern 1.19.1 or a version close to it (1.20.1 works too). The router relies on the `WORLDINFO_ENTRIES_LOADED` event; on a
+- SillyTavern 1.19.1 or a version close to it (tested up to 1.20.2). The router relies on the `WORLDINFO_ENTRIES_LOADED` event; on a
   build without it the panel says so and nothing is routed.
 - The Living World card, which writes the World State HUD and the `MHA_CURRENT` routing comment.
 - The Living World **story**, **characters** and **world** lorebooks, active as usual (global, character or chat
   lore). The story book is recognised by the `mha_story` information on each entry, the other two by their entry
   titles or by the rules stored on their entries (see [Slim lorebooks](#slim-lorebooks-optional)). A book the
   router does not recognise is left alone.
+- SillyTavern's option **"Trim Incomplete Sentences" switched off** (AI Response Formatting, the A at the top). It cuts the hidden
+  comment off the end of every reply, and without it the extension does not learn who is there, which scene is played and what has
+  changed. While it is on, the notebook says so.
+
+The card, the three lorebooks and the picture pack are not in this repository. They are posted together with the bot, where you got
+this link.
+
+## What is new in 1.49.0
+
+No new pages: one long look through everything the extension does, in SillyTavern and with thousands of recorded replies, and a
+repair of what did not hold.
+
+- **Time skips.** "The first day of school.", "April." and plain requests such as "Skip to late November" or "skip the training and go
+  straight to the exam" are noticed as well, and the bot is told the arc your words, the season or the length of the skip lead to.
+  See [A time skip](#the-scene-menu).
+- **Battles.** What comes next follows the front you are on, and no longer offers what lies behind the battle, what canon has you do
+  elsewhere, or scenes that rest on a Quirk that is stolen or on somebody who is dead in your story. A battle you go back to with
+  "Set stage" starts over.
+- **People.** After an arc's big event nobody is sent in the state from before it. Places, creatures and people are found under more
+  of the ways a bot writes them, also at the end of very long replies and when a reply is continued.
+- **Gender swap.** Far fewer wrong "he" and "she", also for hero names, families and the scene menu. Taking a swap back in one chat
+  leaves it in the others. A persona that merely mentions a girl turns nobody into one.
+- **Your own lorebooks** keep SillyTavern's whole lorebook budget. Before, the MHA pages could use it up, and yours stayed out.
+- **The notebook says what is wrong:** a lorebook that is missing, old or switched on twice, "Trim Incomplete Sentences", a context that
+  is too small. "Find a scene" finds scenes again, and every setting is explained.
+- **Speed.** With the picture pack the Diary opened slowly. It no longer does.
 
 ## Install
 
@@ -213,7 +239,9 @@ https://github.com/S0290/MHA-Story-Router
 
 The router is on as soon as it loads. Open Extensions → MHA - Helper Bot Extension to see what it is doing.
 
-**Updating.** Extensions → Manage extensions → update, then reload the page. A browser tab keeps running the
+**Updating.** Extensions → Manage extensions → update, then reload the page. **The lorebooks do not come with it:** when new ones are
+posted, import them in place of the old ones and switch the old ones off. The newest are from 31 December 2026. Without them the
+right Nomu (1.46.0), who can come to a battle (1.48.0) and the blink that ends Erasure are missing. A browser tab keeps running the
 code it loaded, so a tab that is not reloaded goes on with the old version for as long as it stays open; a second
 window left open for a day is still a day behind. The version a tab is running stands beside the extension's
 name in the panel and at the foot of the status. From 1.22.0 the extension also looks, at each reply and at most
@@ -252,7 +280,7 @@ Type them into the message box like a message and press Enter. The answer appear
 | `/mha-whatif Magne lives` | Tells the books where your story has left canon for good. `/mha-whatif off Magne` goes back to canon, `/mha-whatif` alone lists what holds and what there is. See [What-ifs](#what-ifs). |
 | `/mha-dossier Mirko` | Sends a person's whole history with your next message, later events included. `/mha-dossier clear` takes it back. |
 | `/mha-pin Hawks offers Jin a way out` | Keeps one scene loaded in this chat. Part of its title is enough. `/mha-unpin` lets go of all pinned scenes. |
-| `/mha-era MHA-09` | Fixes the period for this chat. `/mha-era auto` goes back to reading it from the HUD. |
+| `/mha-era MHA-09` | Fixes the period for this chat; `/mha-era 9` does as well. `/mha-era auto` goes back to reading it from the HUD. |
 
 Facts, changes, what-ifs, swaps, pins and the period belong to the chat and can be set in the panel too (Extensions → MHA - Helper Bot
 Extension). A side story needs no command: ask for it in your message (see [Side stories](#side-stories)).
@@ -324,13 +352,19 @@ in the book, so SillyTavern never loads them; the router reads them.
   its own (or three replies have named nobody of any front), and so is any front with someone in the reply's Cast
   line (or placed by a scene tracker): the role-play decides what happens there. Someone the reply only mentions
   does not count, so a far-off glimpse of Dabi's fire does not take Dabi's front out of the note.
+- **Your front can outrun the battle** (since 1.49.0). Strike Bakugo down in the first minutes of the last war, and the bot marks him
+  so ("The hit to the chest"). Then the scenes on offer follow your front from there, and those before the blow are not offered
+  any more. The other fronts go on at their own pace.
+- **What your story has ruled out** (since 1.49.0) is not taken for granted in a battle: nobody who is dead in this story is named
+  as somebody who could come, and once Erasure has been stolen from Aizawa, Monoma does not hold a copy of it on Shigaraki.
 - **Who can come to your front** (since 1.48.0, needs the story book that comes with 1.48.0). The book's scenes bring
   people in one after another. If your story skipped those scenes, nobody ever came. The timetable of each battle now also says
   who is near enough to join, heroes and villains, where they are and what would bring them. Those who are not in the scene are
   sent to the bot, at most eight at a time, with the word that nobody waits for a cue: when a side is losing or has called for
   help, some of its people arrive, or are heard on the radio. Whoever has been in the battle already is only named, because they
   are where your story left them. The status shows them as "Near enough to come to the player".
-- An event ends when the bot names a scene of its aftermath, or when the period changes.
+- An event ends when the bot names a scene of its aftermath, or when the period changes. Go back to it from a later period with
+  "Set stage MHA-22.", and it starts over as soon as the bot names one of its earlier scenes.
 
 The status panel shows the event, its step, how many steps it moved by itself, which fronts were left out and
 the note sent; `/mha-story` says the same.
@@ -556,10 +590,12 @@ and on the next turn the router loads that scene.
   the matches by wording, and the lead above is shown with it first. The scene still has to pass on the whole
   conversation as any neighbouring scene must. In the test chats this happened on 2 of about 1,700 turns.
 - **A time skip.** The same lead is shown from anywhere in an era when your message asks for a skip of a week
-  or more ("2 MONTHS LATER", "three weeks later", "a month passes", "Timeskip two weeks."), or says time has
-  passed without saying how much ("MUCH LATER", "Some time passes.", "A lot more time passed"; "a bit later" and
-  "a while later" do not count), or when the last reply moved the HUD date four weeks or more and kept the era. It lists the current era and the two after it,
-  with roughly when each falls, and leaves the decision to the bot:
+  or more ("2 MONTHS LATER", "a month passes", "Timeskip two weeks.", "The next month", "April. The first day of school.",
+  "Skip to late November", "and now it's late March", "Christmas came and went"), for a skip to a later arc ("Skip to the Sports
+  Festival", "skip the training and go straight to the exam", "jump way ahead"), or says time has
+  passed without saying how much ("MUCH LATER", "Some time passes."; "a bit later" and
+  "a while later" do not count), or when the last reply moved the HUD date four weeks or more and kept the era. It lists the current era and those after it,
+  with roughly when each falls, says which one the skip most likely leads to, and leaves the decision to the bot:
 
   ```
   The player's message asks for a time skip of about 2 months.
@@ -567,16 +603,24 @@ and on the next turn the router loads that scene.
   Decide which period the story stands in after the skip, from what has happened in it and how much time has passed. If that is a later period, write its code in place of MHA-16 in the HUD's Scene line and in the comment in that same reply, for example: <!-- MHA_CURRENT MHA-17 | Scene=01.02; {assignments}; Cast: {names} -->. Otherwise keep MHA-16.
   ```
 
+  Which one that is (since 1.49.0) goes first by your words: "the first day of school" is MHA-02, "finals are next week" MHA-07,
+  "Christmas at the dorm" MHA-17, as long as it lies about where the skip ends. An arc told as over ("after the Sports Festival",
+  "the finals are behind us") stands for the one after it. Then by the date or the length of the skip, counted from the
+  HUD's date, or by a season ("MUCH LATER, WINTER."). When nothing tells, it is the next one, and for a player on the villains' side
+  the next that does not play among the students only. In the 53 skips of recorded stories that is where the story went; before, it was
+  41 times. Of 72 messages written for a test, 47 now lead to the right arc instead of 14. Most of the others only describe the new
+  situation, and there the bot decides by itself as before. A clock the bot moves by itself skips no arc.
+
   The months are for MHA-00 to MHA-19 and MHA-24 only. The story book names a month for a handful of periods
   (the late-November ranking, the late-March raids, April on the streets); the rest follows the usual calendar
   of the series, and nothing is given for MHA-20 to MHA-23, where it is not clear enough. There is no clock
   running in the background: without a skip the calendar is never brought up, so a campaign that lives in one
-  period for months is left alone. In the test chats the lead showed on 11 of about 1,600 turns (about 250
-  tokens each).
+  period for months is left alone. The lead costs 250 to 400 tokens on the turn of the skip.
 - **`Scene=none`** means the bot considers the scene original. Only a very clear wording match still loads.
 - **No `Scene` field** (the bot ignored the menu, or the reply was cut short): everything works as it did without
   the menu. A choice carries over for two replies that have no routing comment.
-- **Cost.** About 270 tokens per turn. The note is added to the prompt only: it is not written into the chat and
+- **Cost.** About 400 tokens per turn, up to 1,000 in a battle. With the states, facts and changes the whole note is usually 750 to
+  950 tokens, in a big battle up to 2,400. The note is added to the prompt only: it is not written into the chat and
   is not scanned for lorebook keys.
 
 Whether the bot uses the menu depends on the model. The status panel says what it answered ("The bot named scene
@@ -857,7 +901,7 @@ The name alone is enough. A name after `=` is what she is called here. What foll
 clothes, whatever should stay the same from reply to reply. Since 1.32.4 that can be up to 4,000 characters (some 700 words)
 instead of 600, all on one line. It is sent with every reply in which she is there or spoken of, so a long one costs tokens each
 time. What it leaves out is as canon has it. With "In every chat" ticked the lines count in every MHA chat that has none of its
-own.
+own. "Undo" then takes somebody back in this chat only, "Remove for all chats" everywhere.
 
 Which name changes:
 
@@ -865,7 +909,9 @@ Which name changes:
   is still All Might.
 - Somebody you write by a hero name of one word can get another one: `Magne = Magnus`, `Hawks = Falcon`. If the new word looks
   like the given name, it is that: `Hawks = Keiko` is Keiko Takami.
-- A hero name of several words is written out: `Mr. Compress = Lady Compress`.
+- A hero name of several words is written out: `Mr. Compress = Lady Compress`. Without that, names such as Mt. Lady or Recovery Girl
+  stay as they are.
+- `= a girl` or `= a boy` works as well and gives no new name.
 - A new family name is hers alone. With `Shoto Todoroki = Yuki Himura`, Enji and the house stay Todoroki.
 - A minor character may have that name already: Shoko is Koichi's mother in Vigilantes, too. The one you named so is meant
   then, and a whole name stays with its owner (`Kota Izumi` next to an Izuku called `Izumi`). A name out of the main cast
@@ -874,11 +920,11 @@ Which name changes:
 What else to know:
 
 - **The pages come in the right words.** Every page that is sent is read as "she", "her", "daughter" and "sister", under
-  her new name, whoever's page it is. The lorebook files stay as they are, so there is nothing to edit and nothing to undo.
+  her new name, whoever's page it is, and so are the titles in the scene menu and the lines about a battle. The lorebook files stay as they are, so there is nothing to edit and nothing to undo.
   Lorebooks of your own are sent the way you wrote them.
 - **A note tells the bot** that she always was a girl: the same history, Quirk and friends, and nobody finds it remarkable.
 - **Shoto is ready-made.** Every sentence about him in the three books was gone through one by one, and the note says how
-  she looks, what she wears and where she lives in Heights Alliance.
+  she looks, what she wears and, once the dormitories are open, where she lives in Heights Alliance.
 - **Everybody else goes by a rule** that changes a word only where it is sure who is meant. In a sentence with several people
   it may leave a "he"; the note covers that.
 - **Your persona counts without a line.** If it says that she is a female Izuku Midoriya, or if your facts, the first messages
@@ -1296,8 +1342,8 @@ Both parts have a switch in the panel. `/mha-dossier <name>` still sends a whole
 ### Dossiers
 
 About 280 side characters have a dossier beside their page ("Backdraft — complete historical dossier"). A dossier
-is the person's page plus their whole history, **later events included**: on average about 2,500 tokens more than
-the page. It is never chosen by era. It is sent:
+is the person's page plus their whole history, **later events included**: about 5,000 tokens more than the page on
+average, for some people over 10,000. It is never chosen by era. It is sent:
 
 - **when you ask for it.** Your message has to open with the request, as the original book required:
   `Show me the full dossier on Backdraft.`, `(OOC: Mirko's complete history, please)`,
@@ -1480,6 +1526,7 @@ before.
 | A short card for people talked about who have no short entry | On (default): someone talked about for whom the book has no "when mentioned" entry in this period gets the basic-info lines of their portrait for the period, about 50 tokens, marked as not in the scene. Up to ten a turn. Needs the setting above. |
 | Count people who are calling, texting or hidden as present | On (default): someone the bot's latest reply shows on the phone or writing messages gets full entries, whether or not the Cast line names them. So does someone the HUD's Scene line names when somebody in the reply speaks to them by name, or when it has them inside the walls (since 1.34.1): Mimic, shouting out of the walls of the Hassaikai's basement, used to count as merely talked about. |
 | Count people a scene tracker places in the scene | On (default): people a hidden World_Update block places in the scene get their entries, after the Cast. Nothing happens in a chat without such a block. |
+| Count creatures the bot's reply names (Nomu, High-Ends) | On (default): a creature the bot's last reply speaks of counts as there, because bots often leave it out of the Cast line (see "Creatures"). |
 | Keep what your story changes about people | On (default): the bot notes what your story does to people against canon, gets the notes back with every reply, and is asked about canon's turning points (see "What the story changes about people"). Off: canon's states and pages load as before 1.28.0. |
 | Your version of a canon character outranks canon's | On (default): the bot says once whom you play and what is different about them, and that takes the place of canon's state (see "Whom you play"). Off: your character is treated like anyone else in the scene. |
 | State menu | On (default): the bot is shown the states the people in the scene can move to. Off: people stay in the era's starting state unless the bot happens to know a code. |
@@ -1676,7 +1723,8 @@ On an entry of any of the three books (in the story book inside `mha_story`), fo
   of the following era matches the moment. When the bot itself brings in the next era's scene with nothing before it pointing there, the lead
   comes one turn late. That last lead looks one era ahead only and needs a scene of the book
   to match: a story that leaves an era by a road the book does not describe gets none. If the bot does not
-  change the code by itself, write `Set stage MHA-18.` (with the code you want) in your message.
+  change the code by itself, press "Next arc" on the notebook's first page, or write `Set stage MHA-18.` (with the code you want) in
+  your message.
 - With no limit on people, a full room is expensive. With the books of 23 December 2026 each person in the scene
   costs about 3,500 to 7,500 tokens per turn, so Class 1-A and its teacher in one room come to roughly 80,000 to
   170,000 tokens depending on the period (most in MHA-18), where a scene of three is about 19,000 to 44,000. Up to 1.25.7 SillyTavern's own

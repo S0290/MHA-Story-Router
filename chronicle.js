@@ -46,12 +46,19 @@ export function toggleStar(moments, stars, moment) {
 /** What a change is remembered by when the player strikes it out (see index.js). */
 const struckKey = x => `${x.name}|${x.text}`;
 
-/** What went another way or has changed for good, as the bot noted it: [{at, era, name, text}], every note once. */
+/** What went another way or has changed for good, as the bot noted it: [{at, era, name, text}], every note once; `over` where somebody is as before again. */
 export function turnsOf(moments, struck = new Set()) {
     const out = [], told = new Set();
     // An answer without words stands in the player's list as "it did not happen that …" (see characters.js).
     const mute = new Set([...struck].filter(s => s.includes('|it did not happen that')).map(s => s.split('|')[0]));
     for (const m of moments) {
+        // "(back to normal)": what was noted of somebody before is over.
+        for (const x of m.changed.filter(x => !x.text)) {
+            const name = key(x.name), of = out.filter(o => key(o.name) === name);
+            if (!of.length || of.at(-1).over) continue;
+            for (const o of of) told.delete(key(`${o.name} ${o.text}`));
+            out.push({ at: m.at, era: m.era, name: clean(x.name), text: 'back to normal', over: true });
+        }
         const notes = [...m.changed.filter(x => x.text && !struck.has(struckKey(x))), ...m.happened.filter(x => !x.yes && (x.text ? !struck.has(struckKey(x)) : !mute.has(x.name))).map(x => ({ name: x.name, text: x.text || 'it went another way than in canon' }))];
         for (const { name, text } of notes) {
             const id = key(`${name} ${text}`);
@@ -63,6 +70,8 @@ export function turnsOf(moments, struck = new Set()) {
     return out;
 }
 
+/** "U.A.", "U.S.J." and "1-A" the way they are typed into a search: "UA", "USJ", "1A". */
+const typed = text => String(text ?? '').replace(/(?<![\p{L}.])(?:\p{L}\.\s?){2,}/gu, m => `${m.replace(/[.\s]/g, '')} `).replace(/(?<!\d)([1-3])[- ]([A-K])(?!\p{L})/giu, '$1$2');
 const RE_UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
 /**
  * The moments in which every word is found: in what happened, the place, who was there, what changed, the period.
@@ -70,13 +79,13 @@ const RE_UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Scr
  * @param {(m: object) => string} [more] Further words for a moment, such as the period's name and other names of the people
  */
 export function findMoments(moments, query, more = () => '') {
-    const terms = [...String(query ?? '').matchAll(/["“]([^"”]+)["”]|(\S+)/g)].map(m => key(m[1] ?? m[2])).filter(Boolean);
+    const terms = [...String(query ?? '').matchAll(/["“]([^"”]+)["”]|(\S+)/g)].map(m => [...new Set([key(m[1] ?? m[2]), key(typed(m[1] ?? m[2]))])].filter(Boolean)).filter(x => x.length);
     if (!terms.length) return [];
     return moments.filter(m => {
         const notes = [...m.changed, ...m.happened].flatMap(x => [x.name, x.text]);
-        const text = ` ${key([m.era, m.title, m.beat, m.place, m.region, m.spot, m.condition, m.time, ...m.cast, ...notes, more(m)].filter(Boolean).join(' / '))} `;
+        const raw = [m.era, m.title, m.beat, m.place, m.region, m.spot, m.condition, m.time, ...m.cast, ...notes, more(m)].filter(Boolean).join(' / '), text = ` ${key(raw)} ${key(typed(raw))} `;
         // Words are found by their beginning; in a script that sets no spaces, anywhere.
-        return terms.every(t => text.includes(RE_UNSPACED.test(t) ? t : ` ${t}`));
+        return terms.every(ways => ways.some(t => text.includes(RE_UNSPACED.test(t) ? t : ` ${t}`)));
     });
 }
 

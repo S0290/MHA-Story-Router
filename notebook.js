@@ -57,7 +57,7 @@ function plainReason(reason) {
 export function createNotebook(api) {
     let dialog = null, page = 'now', shownEra = null, query = '', waiting = false, busy = false, title = null, body = null;
     const parts = {};
-    let framing = null, framed = '', wide = false;
+    let framing = null, framed = '', framedWhen = null, wide = false;
     /** What came of adding pictures, for the people, the places and the episodes. */
     const added = { pictures: '', places: '', episodes: '', pack: '' };
     let packing = false;
@@ -112,7 +112,7 @@ export function createNotebook(api) {
             return [box('Not an MHA story?', h('p', {}, why), h('label', { for: 'mha_nb_start' }, 'If it is one after all, choose the period it plays in:'), pick,
                 button('It is an MHA story', () => api.setEra(pick.value), { on: true, key: 'start-go' }))];
         }
-        return [box('Nothing to show yet', h('p', {}, why), button('Check now', () => api.rescan(), { on: true, key: 'check', glyph: 'fa-rotate' }))];
+        return [box('Nothing to show yet', h('p', {}, why), button('Check now', () => api.rescan(true), { on: true, key: 'check', glyph: 'fa-rotate' }))];
     }
 
     /** The episode the story is in, or else where the scene is, across the page. Pressing it shows the whole picture. */
@@ -135,7 +135,7 @@ export function createNotebook(api) {
             h('div', { class: 'mha-nb-burst', 'aria-hidden': 'true' }, periodNumber(era) || '?'),
             h('div', { class: 'mha-nb-grow' },
                 h('h3', {}, era ? periodName(era) : 'No period yet'),
-                era ? null : dim('The bot has not written its HUD in this chat yet.'),
+                era ? null : dim('The bot has not written its HUD in this chat yet. You can set the period yourself: page Story, "Fix this chat to this period".'),
                 d.state.sceneTitle || d.state.beat ? h('p', {}, [d.state.sceneTitle, d.state.beat].filter(Boolean).join(' · ')) : null,
                 d.state.location || d.state.time ? dim([d.state.location, d.state.time].filter(Boolean).join(' · ')) : null,
                 canon ? h('p', { class: 'mha-nb-canon' }, h('b', {}, 'Canon scene: '), say(canon)) : r?.choice?.status === 'none' ? dim('A scene of your own: canon has no scene for it.') : null,
@@ -188,7 +188,7 @@ export function createNotebook(api) {
         const pic = api.pictures.of(person.label, name, state?.title, state?.wears), blank = h('span', { class: 'mha-nb-blank', 'aria-hidden': 'true' }, h('span', {}, initials(name)));
         const image = pic && picture(pic, { loading: 'lazy' }, lost => lost.replaceWith(blank));
         return h('button', { type: 'button', class: 'mha-nb-face', 'data-key': `face-${person.label}`, 'aria-expanded': String(framing === person.label), title: pic ? 'Change this picture' : 'Add a picture', 'aria-label': `${pic ? 'Change the' : 'Add a'} picture of ${name}`,
-            onclick: () => { framing = framing === person.label ? null : person.label; framed = ''; refreshNow(); } }, image ?? blank);
+            onclick: () => { framing = framing === person.label ? null : person.label; framed = ''; framedWhen = null; refreshNow(); } }, image ?? blank);
     }
 
     /** Whose picture is being changed, and what came of it. */
@@ -196,9 +196,20 @@ export function createNotebook(api) {
         const era = eraNow(api.decision()), code = api.pictures.stateCode(state?.title), scene = api.pictures.sceneMark(), pic = api.pictures.of(person.label, name, state?.title, state?.wears);
         const when = h('select', { id: 'mha_nb_when', 'data-key': 'when' }, h('option', { value: '' }, 'Always'), era && h('option', { value: era }, `From ${periodName(era)} on`), code && h('option', { value: code }, 'In this state only'), scene && h('option', { value: pic?.scenes ? pic.mark : scene }, 'In this scene only'), Object.entries(api.pictures.looks).map(([id, title]) => h('option', { value: id }, `Look: ${title.toLowerCase()}`)));
         // What the card shows now is what a new picture most likely replaces.
-        when.value = pic?.scenes ? pic.mark : pic?.look ?? (pic?.code && pic.code === code ? code : pic?.era && era ? era : '');
-        const done = async work => { framed = 'One moment…'; refreshNow(); framed = await work; if (!framed) framing = null; refreshNow(); };
-        const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) done(api.pictures.set(api.pictures.nameFor(person.label, name), when.value, file.files[0])); } });
+        const nowFor = p => (p?.scenes ? p.mark : p?.look ?? (p?.code && p.code === code ? code : p?.era && era ? era : ''));
+        when.value = framedWhen ?? nowFor(pic);
+        if (when.selectedIndex < 0) when.value = nowFor(pic);
+        // A finished reply draws the page anew: what was chosen here stays chosen.
+        when.addEventListener('change', () => { framedWhen = when.value; });
+        const done = async work => { framed = 'One moment…'; refreshNow(); framed = await work; framedWhen = null; if (!framed) framing = null; refreshNow(); };
+        // Another picture can fit the moment more closely than the one just saved, "Always" most of all.
+        const save = async chosen => {
+            const fault = await api.pictures.set(api.pictures.nameFor(person.label, name), when.value, chosen), now = fault ? null : api.pictures.of(person.label, name, state?.title, state?.wears);
+            if (!now || now.file === api.pictures.saved()) return fault;
+            const why = now.scenes ? 'this scene' : now.look ? `"${api.pictures.looks[now.look]}"` : now.code ? 'this state' : now.era ? periodName(now.era) : '';
+            return why ? `Saved. Just now the card still shows the picture made for ${why}. To have yours there as well, choose it once more.` : '';
+        };
+        const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { if (file.files[0]) done(save(file.files[0])); } });
         return h('div', { class: 'mha-nb-frame' }, h('label', { for: 'mha_nb_when' }, 'When to show the picture'), when, file,
             h('div', { class: 'mha-nb-chips' }, button('Choose a picture', () => file.click(), { small: true, on: true, key: 'frame-file' }), pic && button('Remove this one', () => done(api.pictures.remove(pic.file)), { small: true, key: 'frame-remove' })),
             h('p', { class: 'mha-nb-dim', role: 'status' }, framed));
@@ -332,10 +343,14 @@ export function createNotebook(api) {
         const out = [];
         if (api.notice()) out.push(box('Refresh the page', h('p', {}, api.notice())));
         if (d.unsure) out.push(dim(api.unsureText));
+        const missing = api.missing?.() ?? [];
+        if (missing.length) out.push(box(missing.length > 1 ? 'Two lorebooks are missing' : 'A lorebook is missing', missing.map(line => h('p', {}, line))));
+        const advice = api.advice?.() ?? [];
+        if (advice.length) out.push(box('Worth a look', advice.map(line => h('p', {}, line))));
         out.push(placeBanner(say));
         if (d.worlds.story.length) out.push(sceneCard(d, say));
         const lines = [];
-        if (d.player && d.storyOn) lines.push(row(h('p', {}, api.playedLine(d.player)), ['custom', 'canon', 'own'].includes(d.player.kind) ? button('Not right?', () => api.askPlayerAgain(), { small: true, key: 'player', label: 'Have the bot say again whom you play' }) : null));
+        if (d.player && d.storyOn) lines.push(row(h('p', {}, api.playedLine(d.player)), d.player.said && ['custom', 'canon', 'own'].includes(d.player.kind) ? button('Not right?', () => api.askPlayerAgain(), { small: true, key: 'player', label: 'Have the bot say again whom you play' }) : null));
         for (const s of d.swaps ?? []) lines.push(h('p', {}, api.swapText(s)));
         if (d.whatIfs?.length) lines.push(h('p', {}, api.whatIfLine(d)));
         if (lines.length) out.push(box('Your story', lines));
@@ -356,7 +371,7 @@ export function createNotebook(api) {
         const world = (d.atlas ?? []).flatMap(a => a.result.active ? a.result.picks : []);
         if (world.length) out.push(fold('world', `Places, Quirks and groups loaded (${world.length})`, false, h('ul', {}, world.map(p => h('li', {}, say(p.title), ' ', h('small', {}, p.term ? `${p.reason}: ${p.term}` : p.reason))))));
         out.push(fold('last', 'Everything about the last reply', false, h('div', { class: 'mha-router mha-nb-last' }, api.lastScan())));
-        out.push(h('div', { class: 'mha-nb-end' }, button('Check now', () => api.rescan(), { small: true, key: 'check', glyph: 'fa-rotate' })));
+        out.push(h('div', { class: 'mha-nb-end' }, button('Check now', () => api.rescan(true), { small: true, key: 'check', glyph: 'fa-rotate' })));
         return out;
     }
 
@@ -372,7 +387,7 @@ export function createNotebook(api) {
 
     function drawMap(d) {
         const index = api.index();
-        if (!index) return [box('The map is empty', h('p', {}, api.problem() || 'The story lorebook has not been read yet.'), button('Check now', () => api.rescan(), { on: true, key: 'check-map', glyph: 'fa-rotate' }))];
+        if (!index) return [box('The map is empty', h('p', {}, api.problem() || (api.missing?.() ?? []).find(line => /^The story /.test(line)) || 'The story lorebook has not been read yet.'), button('Check now', () => api.rescan(true), { on: true, key: 'check-map', glyph: 'fa-rotate' }))];
         const now = eraNow(d);
         if (!shownEra || !index.eras.has(shownEra)) shownEra = index.eras.has(now) ? now : index.eraOrder[0];
         return GROUPS.map(([name, test]) => {
@@ -425,6 +440,7 @@ export function createNotebook(api) {
         return struck ? [...out, row(dim(`${count(struck, 'note')} struck out.`), button('Bring back', () => api.restoreChanges(), { small: true, key: 'strike-back' }))] : out;
     }
 
+    const NOT_SAVED = 'Not saved yet: press Save, and the bot gets it.';
     function buildStory() {
         parts.map = h('div');
         parts.period = h('div');
@@ -432,7 +448,7 @@ export function createNotebook(api) {
         parts.found = h('div');
         parts.changes = h('div');
         const search = h('input', { type: 'search', id: 'mha_nb_find', placeholder: 'Find a scene…', autocomplete: 'off', oninput: () => { query = search.value; put(parts.found, drawFound(sayer())); } });
-        parts.facts = h('textarea', { id: 'mha_nb_facts', rows: 5, placeholder: 'Twice is alive.\nMy character is Endeavor\'s sidekick.', oninput: () => { parts.facts.dataset.typed = '1'; } });
+        parts.facts = h('textarea', { id: 'mha_nb_facts', rows: 5, placeholder: 'Twice is alive.\nMy character is Endeavor\'s sidekick.', oninput: () => { if (!parts.facts.dataset.typed) parts.factsNote.textContent = NOT_SAVED; parts.facts.dataset.typed = '1'; parts.factsChat = api.diary.chat(); } });
         parts.factsNote = h('p', { class: 'mha-nb-dim', 'aria-live': 'polite' });
         return h('div', { class: 'mha-nb-page' }, parts.map, parts.period,
             box('Find a scene', h('label', { for: 'mha_nb_find' }, 'In any period, by words of its title'), search, parts.found), parts.pins,
@@ -447,8 +463,10 @@ export function createNotebook(api) {
         put(parts.period, drawPeriod(d, say));
         put(parts.changes, drawChanges(d));
         const facts = api.prefs().facts;
+        // What was typed stays while the window is closed, but it belongs to the chat it was typed in.
+        if (parts.facts.dataset.typed && (parts.factsChat !== api.diary.chat() || parts.facts.value.trim() === facts.join('\n'))) delete parts.facts.dataset.typed;
         if (!parts.facts.dataset.typed) parts.facts.value = facts.join('\n');
-        parts.factsNote.textContent = api.factsNote();
+        parts.factsNote.textContent = parts.facts.dataset.typed ? NOT_SAVED : api.factsNote();
     }
 
     // -----------------------------------------------------------------------------------------------------------
@@ -553,7 +571,12 @@ export function createNotebook(api) {
                 button('Edit', () => parts.form.edit(line), { small: true, key: `swap-edit-${i}`, label: `Edit ${line.label}` }), button('Undo', () => { quiet(); api.removeSwap(line.raw); }, { small: true, key: `swap-undo-${i}`, label: `Undo ${line.label}` })));
         }
         if (!d?.stale) for (const s of d?.swaps ?? []) if (s.from !== 'you') out.push(row(h('p', {}, api.swapText(s)), button('Undo', () => api.stopSwap(s.id, true), { small: true, key: `swap-stop-${s.id}` })));
-        for (const id of prefs.swapsOff) out.push(row(h('p', {}, `As in canon here: ${api.personLabel(id)}`), button('Take back', () => api.stopSwap(id, false), { small: true, key: `swap-back-${id}` })));
+        for (const id of prefs.swapsOff) {
+            // The line may still count in the other stories.
+            const shared = api.sharesSwap?.(id);
+            out.push(row([h('p', {}, `As in canon here: ${api.personLabel(id)}`), shared ? dim('In your other stories the swap still counts.') : null], button('Take back', () => api.stopSwap(id, false), { small: true, key: `swap-back-${id}` }),
+                shared ? button('Remove for all chats', () => { quiet(); api.dropSwap(id); }, { small: true, key: `swap-drop-${id}` }) : null));
+        }
         return out;
     }
 
@@ -618,8 +641,8 @@ export function createNotebook(api) {
             if (!file.files.length) return;
             added[id] = `Adding ${count(file.files.length, 'picture')}…`;
             refreshNow();
-            const { done, wrong } = await set.add([...file.files]);
-            added[id] = `${count(done, 'picture')} added.${wrong.length ? ` Not taken: ${wrong.slice(0, 5).join(', ')}${wrong.length > 5 ? ` and ${wrong.length - 5} more` : ''}.` : ''}`;
+            const { done, wrong, unread = [] } = await set.add([...file.files]), some = list => `${list.slice(0, 5).join(', ')}${list.length > 5 ? ` and ${list.length - 5} more` : ''}`;
+            added[id] = [`${count(done, 'picture')} added.`, wrong.length ? `Not taken: ${some(wrong)}.` : '', unread.length ? `Your browser cannot read ${some(unread)}. Save it as JPG or PNG and choose it again.` : ''].filter(Boolean).join(' ');
             refreshNow();
         } });
         return [h('div', { class: 'mha-nb-chips' }, file, button('Add pictures', () => file.click(), { small: true, on: true, key: `${id}-add`, glyph: 'fa-image', label: `Add pictures${wait}` }), button('Look again', async () => { await set.load(); added[id] = 'Looked again.'; refreshNow(); }, { small: true, key: `${id}-read`, glyph: 'fa-rotate', label: `Look again for pictures${wait}` })),
@@ -745,14 +768,14 @@ export function createNotebook(api) {
         r.tools.hidden = parts.file.box.hidden = !moments.length;
         for (const [id, el] of r.views) { const on = !sought && id === view; el.classList.toggle('mha-nb-on', on); el.setAttribute('aria-pressed', String(on)); }
         const stars = api.diary.stars();
-        put(parts.diaryPages, !moments.length ? [] : sought ? drawFound(stars) : view === 'people' ? drawPeople(stars) : view === 'stars' ? drawStarred(moments, stars) : view === 'numbers' ? drawNumbers() : drawChapters(chapters, moments, stars));
+        put(parts.diaryPages, !moments.length ? [] : sought ? drawFoundMoments(stars) : view === 'people' ? drawPeople(stars) : view === 'stars' ? drawStarred(moments, stars) : view === 'numbers' ? drawNumbers() : drawChapters(chapters, moments, stars));
         r.size.value = own.recap;
         r.made = own.recap ? api.diary.recap(own.recap) : '';
-        const goes = own.recap ? api.diary.recap() : '';
-        r.note.textContent = !own.recap ? 'Nothing is sent now. If another extension already sums up your chat, leave it at that.' : `${sizeOf(goes)} with every reply${own.text.trim() ? ', in your own words; what happens after that is added by itself' : goes ? ', and it grows with the story' : ': the story is still short enough without it'}.`;
+        const goes = own.recap ? api.diary.recap() : '', aside = api.diary.aside();
+        r.note.textContent = own.recap && aside ? `${sizeOf(goes)} with every reply, made from the diary. Your own words are not sent now: they end at a moment that is no longer in this chat. They are still below; save them once more if they are right for it.` : !own.recap ? 'Nothing is sent now. If another extension already sums up your chat, leave it at that.' : `${sizeOf(goes)} with every reply${own.text.trim() ? ', in your own words; what happens after that is added by itself' : goes ? ', and it grows with the story' : ': the story is still short enough without it'}.`;
         r.words.hidden = !own.recap;
         r.back.hidden = !own.text.trim();
-        if (!r.typed) r.text.value = goes;
+        if (!r.typed) r.text.value = aside ? own.text : goes;
         r.box.hidden = !moments.length;
         c.box.hidden = offer.group || !moments.length;
         put(parts.diaryTop, drawDiaryTop(moments, chapters, own));
@@ -812,7 +835,7 @@ export function createNotebook(api) {
     }
 
     const MOST_FOUND = 200;
-    function drawFound(stars) {
+    function drawFoundMoments(stars) {
         const found = api.diary.find(sought);
         if (!found.length) return box(`Nothing with "${sought}"`, h('p', {}, 'The search looks at what happened, the places, the people in the scene, what changed and the periods. It finds words by their beginning; words in quotation marks have to stand together.'));
         return [dim(`${count(found.length, 'moment')} with "${sought}"${found.length > MOST_FOUND ? `, the latest ${MOST_FOUND} of them` : ''}`), byPeriod(found.slice(-MOST_FOUND), stars, 'find')];
@@ -864,13 +887,16 @@ export function createNotebook(api) {
     function drawChapter(chapter, i, marks, stars) {
         const { moments, people } = chapter, first = moments[0], last = moments.at(-1), pic = api.diary.picture(chapter);
         const strip = pic && h('div', { class: 'mha-nb-strip' }, picture(pic, { loading: 'lazy' }, () => strip.remove()));
-        const turns = api.diary.turns(moments), met = people.map(name => { const who = api.diary.who(name); return { name, who: who && { ...who, book: who.label, label: name } }; });
+        const turns = api.diary.turns(moments), seen = new Set();
+        // Everybody once, however many names the bot has for them, and without the player.
+        const met = people.map(name => { const who = api.diary.who(name); return { name, who: who && { ...who, book: who.label, label: name } }; })
+            .filter(({ name, who }) => { const id = who?.id ?? name; return !api.diary.isMe(name) && !(who && api.diary.isMe(who.book)) && !seen.has(id) && seen.add(id); });
         const beats = moments.filter(m => m.beat), canon = moments.filter(m => m.code).length;
         return h('article', { class: 'mha-nb-box mha-nb-chapter' }, strip,
             h('div', { class: 'mha-nb-grow' },
                 h('h4', {}, chapter.place || 'Somewhere', marks ? h('span', { class: 'mha-nb-tag' }, canon * 2 >= moments.length ? 'Canon' : 'Your own') : null),
                 chapter.region || chapter.times.length ? dim([chapter.region, chapter.times.join(' to ')].filter(Boolean).join(' · ')) : null,
-                people.length ? h('div', { class: 'mha-nb-crowd' }, met.slice(0, 6).map(({ name, who }) => (who && !api.diary.isMe(name) && !api.diary.isMe(who.book) ? personFace(who, last, 'chapter') : smallFace(name, last))), people.length > 6 ? h('span', { class: 'mha-nb-dim', title: people.slice(6).join(', ') }, `+${people.length - 6}`) : null) : null,
+                met.length ? h('div', { class: 'mha-nb-crowd' }, met.slice(0, 6).map(({ name, who }) => (who ? personFace(who, last, 'chapter') : smallFace(name, last))), met.length > 6 ? h('span', { class: 'mha-nb-dim', title: met.slice(6).map(x => x.name).join(', ') }, `+${met.length - 6}`) : null) : null,
                 beats.length ? h('div', { class: 'mha-nb-told' }, h('p', {}, beats[0].beat), starButton(beats[0], stars, 'first')) : null,
                 beats.length > 1 ? h('div', { class: 'mha-nb-told' }, h('p', {}, h('b', {}, beats.length > 2 ? '… and at the end: ' : 'Then: '), beats.at(-1).beat), starButton(beats.at(-1), stars, 'last')) : null,
                 turns.length ? turnList(turns, 6) : null,
@@ -1110,6 +1136,12 @@ export function createNotebook(api) {
             const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key], at = PAGES.findIndex(([id]) => id === page);
             if (step) { show(PAGES[(at + step + PAGES.length) % PAGES.length][0]); parts.tabs.querySelector('[aria-selected=true]').focus(); }
         });
+        // With nothing in focus an arrow key would swipe the chat behind the notebook, and that can write a new reply.
+        globalThis.addEventListener?.('keydown', e => {
+            if (!dialog.open || (e.target !== document.body && e.target !== document.documentElement) || !/^Arrow/.test(e.key)) return;
+            e.stopImmediatePropagation();
+            dialog.focus({ preventScroll: true });
+        }, true);
         document.body.append(dialog);
     }
 
@@ -1153,7 +1185,8 @@ export function createNotebook(api) {
         }
         body.scrollTop = at;
         // The button just pressed was drawn anew: the keyboard stays on it.
-        const lost = () => !document.activeElement || document.activeElement === document.body;
+        // (A button that has just been switched off loses the focus as well, only a moment later.)
+        const lost = () => !document.activeElement || document.activeElement === document.body || document.activeElement.disabled;
         if (key && document.activeElement?.dataset?.key !== key && (lost() || dialog.contains(document.activeElement))) dialog.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
         // Never out of the notebook: an arrow key would swipe the chat behind it.
         if (inside && lost()) dialog.focus({ preventScroll: true });
@@ -1176,8 +1209,8 @@ export function createNotebook(api) {
         framed = added.pictures = added.places = '';
         if (!packing) added.pack = '';
         wide = false;
-        delete parts.facts.dataset.typed;
-        parts.recap.typed = parts.carry.typed = false;
+        framedWhen = null;
+        if (parts.recap.typed && parts.recap.text.value.trim() === String(parts.recap.made ?? '').trim()) parts.recap.typed = false;
         parts.carry.said.textContent = '';
         quiet();
         if (!dialog.open) dialog.showModal();

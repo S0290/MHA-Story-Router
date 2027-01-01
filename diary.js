@@ -6,7 +6,7 @@
  *   - a new chat that takes the story along (slimChat): every old message keeps its place, hidden and cut down to what the
  *     extension reads, so the diary, the changes the bot has noted and the scenes already played go on as they were.
  */
-import { hudText, isThere, parseChanged, parseCurrent, parseHappened, parseHud, parseSceneChoice, plainLetters, splitSceneLine } from './core.js';
+import { castIn, hudText, isThere, parseChanged, parseCurrent, parseHappened, parseHud, parseSceneChoice, plainLetters, splitSceneLine, stageIn } from './core.js';
 
 const clean = text => String(text ?? '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim();
 /** A text as it is compared: small letters, no accents, no punctuation. */
@@ -87,7 +87,7 @@ function parseReply(mes) {
     const beat = clean(scene.beat) || (words(scene.title) > 4 ? clean(scene.title) : '');
     if (!era || (!beat && !scene.title)) return null;
     const body = now?.body ?? '';
-    const cast = (/Cast:\s*((?:(?!\(?\bStage\s*=)[^;>])*)/i.exec(body)?.[1] ?? '').split(/,(?![^(]*\))/).map(clean).filter(x => x && !/^[-–—\s]+$/.test(x) && isThere(x)).map(x => x.replace(/\s*\([^)]*\)/g, '').replace(/[\s–—-]+$/, '')).filter(x => x && !RE_NOBODY.test(x));
+    const cast = castIn(body).map(clean).filter(x => x && !/^[-–—\s]+$/.test(x) && isThere(x)).map(x => x.replace(/\s*\([^)]*\)/g, '').replace(/[\s–—-]+$/, '')).filter(x => x && !RE_NOBODY.test(x));
     return {
         era, title: clean(scene.title), beat, time: clean(fields.time), location: clean(fields.location), condition: clean(fields.condition), line: steps(clean(fields.location)),
         code: parseSceneChoice(body)?.code ?? null, cast: [...new Set(cast)], changed: parseChanged(body), happened: parseHappened(body),
@@ -159,7 +159,9 @@ export function recapText(moments, { size = 'normal', most = RECAP_SIZES[size], 
         else stays.push({ era: m.era, place: m.place, region: m.region, moments: [m] });
     }
     // The station of Hosu and the station of Deika: where one name stands for two places, the town goes with it.
-    for (const s of stays) if (stays.some(o => key(o.place) === key(s.place) && elsewhere(o, s.region.split(' → ')))) s.town = s.region.split(' → ').filter(x => townKey(x)).at(-1);
+    const twins = new Map();
+    for (const s of stays) { const place = key(s.place); if (twins.has(place)) twins.get(place).push(s); else twins.set(place, [s]); }
+    for (const list of twins.values()) for (const s of list) if (list.some(o => o.region !== s.region && elsewhere(o, s.region.split(' → ')))) s.town = s.region.split(' → ').filter(x => townKey(x)).at(-1);
     for (const s of stays) if (s.town) s.place = `${s.place} (${s.town})`;
     let left = most;
     const taken = new Set(), told = new Map();
@@ -203,6 +205,21 @@ export function recapText(moments, { size = 'normal', most = RECAP_SIZES[size], 
     return lines.join('\n');
 }
 
+/** What the last moment of the player's own wording is known by: messages before it may be deleted, and a branch may leave it out. */
+export const endMark = moment => (moment ? `${key(moment.time)}|${key(moment.beat).slice(0, 200)}` : '');
+/**
+ * How many moments the player's own wording covers in the chat as it is now, or -1 once the moment it ends at is gone:
+ * then it tells of things that have not happened here.
+ */
+export function ownEnd(moments, { upTo = 0, end = '' } = {}) {
+    if (!upTo) return 0;
+    if (!end) return upTo <= moments.length ? upTo : -1;
+    const [time, beat] = end.split('|'), there = endMark(moments[upTo - 1]).split('|');
+    // One of the two is enough where it stood: the player may have put a word right.
+    if ((time && time === there[0]) || (beat && beat === there[1])) return upTo;
+    return moments.findLastIndex(m => endMark(m) === end) + 1 || -1;
+}
+
 /** The player's own wording of the first `upTo` moments, and what has happened since. */
 export function ownRecap(text, moments, { size, upTo = 0, name, stars }) {
     const since = recapText(moments.slice(upTo), { most: Math.max(150, (RECAP_SIZES[size] ?? 0) - words(text)), name, stars });
@@ -226,7 +243,11 @@ export const OPENING = Object.freeze({ messages: 2, chars: 6000 });
 /** What is left of an old message: its HUD and its notes for the extension, or its first words when it has neither. */
 export function slimText(message) {
     const mes = String(message?.mes ?? '');
-    if (message?.is_user) return short(mes);
+    if (message?.is_user) {
+        // A "Set stage" says that an arc was begun anew, however long the message it stands in.
+        const cut = short(mes), stage = stageIn(mes);
+        return stage && stageIn(cut) !== stage ? `${cut}\n\nSet stage: ${stage}` : cut;
+    }
     const notes = mes.match(/<!--\s*MHA_[\s\S]*?-->/g) ?? [], film = /FILM_RETURN:\s*[A-Z0-9-]+/i.exec(notes.join(' ') ? '' : mes)?.[0], hud = hudText(mes);
     return [hud || short(mes), ...notes, film].filter(Boolean).join('\n\n');
 }

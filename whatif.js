@@ -218,6 +218,11 @@ export function withoutGone(text, page, active) {
     }
     return text;
 }
+/** Turning points that hang on what became of somebody else, by the words the book has for them: with this what-if they cannot have come, and the pages say so. */
+export const HANGS_ON = Object.freeze([[/\bto mend his heart\b/, 'BAKUGO_WHOLE']]);
+/** A turning point as it is asked about: what a what-if takes back is not taken for granted in the question. */
+export const askedAs = (what, on) => (on?.has('TWICE_ALIVE') ? what.replace(/ after he had killed Twice$/, '') : what);
+
 /** The same as notes to the bot, in the form of the what-ifs. */
 export const ROUTE_NOTES = new Map(Object.entries(BRANCHES).map(([id, [title, from, name, tell, rules]]) => [id, Object.freeze({ id, title, from, name, tell, rules })]));
 
@@ -337,13 +342,20 @@ const elsewhere = (w, text) => {
 /** What is so in canon as well until the turning point: "Toga is alive and well" in a story that begins long before the war. */
 const STILL_CANON = /\b(?:is|are|was|were|['’]s)\s+(?:(?:still|both|very much|actually|all)\s+)*(?:alive|living|free|at large)\b|\b(?:has|have|had)\s+/i;
 const FRAMED = /\b(?:in (?:this|my|our) (?:story|au|world|timeline|version|universe|rp|roleplay|chat|game|campaign|one)|LORE-CHOICE|what[- ]if|canon|au|alternate|differen\w+|diverg\w+|instead|despite|even though|at the end|after the (?:final |last |whole )?war|for good|always|forever|because|thanks to|since I|after I|I (?:saved|rescued|healed|spared))\b/i;
+/** The same of what has not happened yet in canon either: "Stain, who was never caught", "Gran Torino is not hurt". */
+const NOT_YET = /(?:\b(?:never|not|yet to be)|n['’]?t)\s+(?:(?:been|get|got|be|yet|even)\s+)*(?:captured|caught|arrested|imprisoned|jailed|taken|wounded|crippled|injured|hurt|maimed|paraly[sz]ed|bedridden|run through|impaled|kidnapped|abducted)\b|\bwalks?\b|\bstill\s+(?:Ingenium|a hero)|\b(?:never|n['’]?t)\s+(?:die[ds]?|dead)\b/i;
+/** Of a fact that much settles it: "Twice is alive.", "Compress still has both arms." This does not: "Izuku has One For All.", "Stain is still at large." */
+const SAID_ANYHOW = /\b(?:still|both|own|all (?:of )?(?:his|her|their|the)|keeps?|kept|retain\w*|never|alive|living|free)\b/i, AT_LARGE = /\bat large\b|\b(?:never|not)\s+(?:been\s+|yet\s+)*(?:caught|captured|arrested)\b/i;
+/** No word on what somebody has or has lost: "has his Quirk under control", "has his hands full", "is not hurt easily". */
+const IDIOM = /^\s+(?:under\s+(?:\w+\s+){0,2}(?:control|training)\b|full\b|of\s+(?:steel|iron|stone|gold)\b|(?:all|everywhere)\s+over\b|on\s+(?:his|her|their|the|every)\b|easily\b|faster\b|better than\b|when the story (?:starts|begins|opens)\b)/i;
 /** What says that all that follows is the player's own version of the story, as a heading does. */
 const OWN_VERSION = /\bAU\b|\balternat\w+|\bLORE-CHOICE|\b[Ww]hat[- ][Ii]f|\b[Dd]iverg\w+|\b[Dd]ifferen(?:t|ces?)\b/;
 const sentences = text => String(text ?? '').split(/(?<=[.!?])\s+|[\n;]+/).map(s => s.trim()).filter(Boolean);
 
 /**
  * Whether a text of the player's says that a what-if holds. `plain` for their list of facts, where every line is one;
- * `early` for what they wrote when the turning point still lay ahead: what is so in canon as well then settles nothing.
+ * `early` for a story that begins before the turning point: what is so in canon as well until then settles nothing. Of a fact
+ * more counts than of what stands in a persona, as the player writes it down to have it so.
  */
 export function saysSo(w, text, plain = false, early = false) {
     const p = patterns(w);
@@ -354,7 +366,7 @@ export function saysSo(w, text, plain = false, early = false) {
         if (!m) return false;
         const before = s.slice(0, m.index), behind = s.slice(m.index + m[0].length), clause = before.split(/[;—]|\bbut\b|\bhowever\b/i).at(-1);
         const over = governing(before);
-        if (NO_LABEL.test(before)) return false;
+        if (NO_LABEL.test(before) || IDIOM.test(behind)) return false;
         if (NEARLY.test(before) || HEARSAY.test(over) || SAID_BY.test(behind) || OR_SO.test(behind)) return false;
         // "I heard the shot in time to save Twice" is no hearsay.
         if (isReported(over, behind) && !(done && TO_DO.test(before))) return false;
@@ -363,7 +375,7 @@ export function saysSo(w, text, plain = false, early = false) {
         const after = w.dead ? AFTER_ALL.exec(behind) : null;
         if (after && !BELIEVED.test(after[0])) return false;
         if ((w.dead && elsewhere(w, m[0] + behind)) || earlier(w, before, m[0], behind, !!done)) return false;
-        if (early && !own && STILL_CANON.test(m[0]) && !FRAMED.test(s)) return false;
+        if (early && !own && !FRAMED.test(s) && latest(w, s.replace(new RegExp(w.who, 'gu'), '')) < w.from && (plain ? (STILL_CANON.test(m[0]) && !SAID_ANYHOW.test(m[0])) || AT_LARGE.test(m[0]) : STILL_CANON.test(m[0]) || NOT_YET.test(m[0]))) return false;
         return plain ? !/\b(?:if|unless|wish\w*|hop(?:es|ed|ing)|thinks?|thought|believe[sd]?)\b/i.test(clause) : !UNREAL.test(clause + m[0]);
     });
 }
@@ -422,6 +434,22 @@ export function noteDenies(w, text) {
     }
     const m = denials.get(w.id).exec(line);
     return !!m && !UNDONE.test(line.slice(0, m.index));
+}
+
+const DEAD = `(?:dead(?!\\s+(?:tired|set|serious|certain|sure|weight|silent|quiet|drunk|asleep|last|on (?:his|her|their|my)))|died|dies|deceased|passed away|perished|succumbed|bled (?:out|to death)|(?:burn(?:ed|t)|beaten|crushed|frozen|tortured|starved) to death|(?:turned|crumbled|decayed|reduced) (?:in)?to (?:dust|ash(?:es)?|nothing)|beheaded|decapitated|(?:killed|murdered|slain|executed|assassinated)(?=\\s*(?:$|[,;.:)]|[–—-]|(?:by|in|at|on|during|when|after|while|for|with|off|last|this|that|before|instead)\\b)))\\b`;
+const deaths = new Map();
+/**
+ * Whether these words say of a person that they are dead: "dead, Hawks killed him", "found dead", "no longer alive". Not
+ * "killed two High-Ends", "almost died", "believed dead" or "dead, then brought back by Eri".
+ * @param {string} text
+ * @param {string[]} [names] What the person may be called in it
+ */
+export function saysDead(text, names = []) {
+    const line = String(text ?? '').trim(), who = names.map(n => String(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') || '(?!)';
+    if (!deaths.has(who)) { if (deaths.size > 200) deaths.clear(); deaths.set(who, new RegExp(`${OPENS(who)}(?:${DEAD}|${NOT_ALIVE})`, 'i')); }
+    const m = deaths.get(who).exec(line);
+    return !!m && !/\b(?:officially|legally|publicly|supposedly|allegedly|presumed|believed|thought|nearly|almost|pretend\w*)\b/i.test(line.slice(0, m.index + m[0].length))
+        && !/\b(?:(?<!(?:not|longer|n[’']t) )alive|revived|resurrected|brought back|came back|back to life|fak(?:e|ed|ing)|staged)\b/i.test(line);
 }
 
 // ---- pages ----------------------------------------------------------------------------------------------------------
@@ -619,9 +647,10 @@ export function activeWhatIfs(x) {
     for (const id of x.on ?? []) put(id, 'you');
     for (const w of WHAT_IFS) {
         if (off.has(w.id) || out.has(w.id)) continue;
-        if ((x.facts ?? []).some(line => saysSo(w, line, true))) { put(w.id, 'your facts'); continue; }
-        if (saysSo(w, x.persona)) { put(w.id, 'your persona'); continue; }
-        if (saysSo(w, x.setup, false, typeof x.startsAt === 'number' && x.startsAt < w.from)) { put(w.id, 'your first messages'); continue; }
+        const early = typeof x.startsAt === 'number' && x.startsAt < w.from;
+        if ((x.facts ?? []).some(line => saysSo(w, line, true, early))) { put(w.id, 'your facts'); continue; }
+        if (saysSo(w, x.persona, false, early)) { put(w.id, 'your persona'); continue; }
+        if (saysSo(w, x.setup, false, early)) { put(w.id, 'your first messages'); continue; }
         // The bot's word: its answer when it was asked, or what it noted by itself, whichever is later.
         const answers = (x.answers ?? []).filter(a => a.id === w.id);
         const last = answers.at(-1);

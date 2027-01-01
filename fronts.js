@@ -22,6 +22,10 @@
  * A story that goes its own way names no scenes ("Scene=none") and moves through the event all the same: the tower falls
  * although nobody has played what comes before. So the scene menu gives the bot the stages of the event, and the bot writes
  * the one its reply has reached into the routing comment ("Scene=none; Stage=18"), or that the event is over.
+ * The player's own front can outrun the event: Bakugo is struck down six minutes into the last war, and nobody else is as far.
+ * The states the bot gives the people there tell (see marks.js). The scenes on offer then follow that front, while the others
+ * go on at their own pace.
+ *
  * Each reply, the bot is sent the lines of the current step for every front that the player is not on.
  *
  * On the player's own front the book's scenes bring people in one after another. A story that skips those scenes would wait
@@ -31,9 +35,10 @@
  *
  * Those of them who are not in the scene are sent as well, with the reminder that nobody waits for a cue.
  */
-import { normalizeEra } from './core.js';
+import { STAYED, laterArc, normalizeEra } from './core.js';
 import { normalizeName } from './characters.js';
-import { applyEdits } from './whatif.js';
+import { applyEdits, saysDead } from './whatif.js';
+import { MARKS } from './marks.js';
 
 export const FRONTS_DEFAULTS = Object.freeze({
     // Send the bot what is happening on the other fronts of a battle at this moment.
@@ -76,6 +81,13 @@ export function readTimetables(entries) {
             return { label: asText(s.label), now: lines('now'), far: lines('far') };
         });
         if (fronts.length < 2 || steps.length < 1 || !codeStep.size) continue;
+        const order = new Map(fronts.map(f => [f.id, [...codeStep].filter(([, x]) => x.front === f.id).map(([code]) => code)]));
+        // State code -> where on which front its person can be in it at the earliest.
+        const marks = new Map();
+        for (const link of (MARKS[asText(t.id)] ?? '').split(' ').filter(Boolean)) {
+            const [state, scene] = link.split(':'), at = codeStep.get(scene);
+            if (at) marks.set(state, [...(marks.get(state) ?? []), { front: at.front, step: at.step, scene, place: order.get(at.front).indexOf(scene) }]);
+        }
         const arc = {
             uid: e.uid,
             id: asText(t.id) || String(e.uid),
@@ -93,7 +105,9 @@ export function readTimetables(entries) {
                 who: asText(h.who), line: asText(h.line), members: membersOf(asText(h.who)), names: new Set([h.who, ...(Array.isArray(h.names) ? h.names : [])].map(normalizeName).filter(Boolean)),
                 to: new Set(Array.isArray(h.to) ? h.to : []), from: (Number(h.from) || 1) - 1, until: (Number(h.until) || steps.length) - 1,
             })),
-            codeStep,
+            // What-ifs with which it cannot take place.
+            unless: [].concat(e.meta.unless ?? []).map(String),
+            codeStep, order, marks, told: new Set([...marks.values()].flat().map(m => m.scene)),
             // What a what-if changes in these lines (see whatif.js).
             edits: Array.isArray(e.meta.edits) ? e.meta.edits : null,
         };
@@ -105,10 +119,39 @@ export function readTimetables(entries) {
     return byEra;
 }
 
+/** The letters of a code tell whose it is, however the bot writes the name; these are two people's, and the name has to help. */
+const SHARED_LETTERS = new Set(['DA', 'EN', 'FT', 'GT', 'HS', 'KD', 'NG', 'NM', 'NT', 'RT', 'SK', 'SN', 'TA', 'TG', 'TS']);
+/**
+ * How far each front has got by the states of its people. A state that says nothing of the battle leaves standing what the one
+ * before it said, unless that one was given only once: then it was a slip. So it was when the person is back, reply after reply,
+ * in the very state they had before it. One that says something else replaces it.
+ */
+function ownFront(arc) {
+    const held = new Map();
+    const whose = (names, code) => { const letters = /^[A-Z]*/.exec(code)[0]; return SHARED_LETTERS.has(letters) || !letters ? `${letters} ${normalizeName(names[0]).split(' ').pop()}` : letters; };
+    return {
+        read(codes, i) {
+            for (const { names, code } of codes ?? []) {
+                const who = whose(names, code), now = held.get(who), marks = arc.marks.get(code);
+                if (now?.code === code) {
+                    now.times++;
+                    if (now.kept && code === now.before) now.marks = null;
+                } else held.set(who, { code, times: 1, before: now?.marks ? now.before : now?.code, ...(marks ? { marks, since: i } : now?.marks && (now.kept || now.times > 1) ? { marks: now.marks, since: now.since, kept: true } : {}) });
+            }
+        },
+        /** @returns {{front: string, step: number, scene: string, place: number, since: number}|null} the furthest */
+        of(front) {
+            let best = null;
+            for (const x of held.values()) for (const m of x.marks ?? []) if (m.front === front && (!best || m.place > best.place)) best = { ...m, since: x.since };
+            return best;
+        },
+    };
+}
+
 /**
  * Where one event stands, read from every reply of the bot.
  * @param {ReturnType<typeof readTimetables> extends Map<any, (infer A)[]> ? A : any} arc
- * @param {{era: string|null, code: string|null, stage?: number|'over'|null, paused?: boolean}[]} trail Every reply of the bot, oldest first (see sceneTrail in core.js)
+ * @param {{era: string|null, code: string|null, codes?: {names: string[], code: string}[], stage?: number|'over'|null, paused?: boolean}[]} trail Every reply of the bot, oldest first (see sceneTrail in core.js)
  * @param {number} every Replies without movement after which a battle moves one step on by itself; 0 for never
  * @param {number} [ahead] How many steps at most it moves by itself past the furthest step whose scenes were named
  * @returns {{step: number, ended: boolean, over: boolean, said: boolean, told: boolean, code: string|null, passed: number, from: number, front: string|null, frontAt: number, last: number, moved: number, held: boolean}|null} null
@@ -125,6 +168,8 @@ export function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhe
     // What the bot says of the stage, and whether that is about this event.
     let told = -1, back = 0, mine = false, said = false, frontAt = -1;
     const final = arc.steps.length - 1;
+    // `again` is what has been read since the story came back from later periods: the player has set the stage back to this battle.
+    let own = ownFront(arc), again = null, room = 0, later = 0;
     const limit = Math.max(0, Math.round(Number(ahead)) || 0);
     const moves = () => started && !ended && arc.pace === 'battle' && every > 0 && limit > 0;
     // What is said beside the story takes no time in it.
@@ -175,10 +220,19 @@ export function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhe
         last = i;
         return true;
     };
-    (trail ?? []).forEach((r, i) => {
-        // A reply in another period (a film, a flashback period) leaves this event's clock alone.
-        if (r.era && r.era !== arc.era) return;
+    const take = (r, i) => {
         const hit = r.code ? arc.codeStep.get(r.code) : null;
+        if (hit && again) {
+            // Played once more, from here on. A period named by mistake for some replies changes nothing.
+            if (ended || hit.step < step - room) {
+                step = known = from = named = told = last = frontAt = -1;
+                ticks = moved = passed = back = 0;
+                started = ended = over = said = mine = false;
+                front = code = null;
+                own = again;
+            }
+            again = null;
+        }
         if (r.code) mine = hit ? true : mine && !arc.rivals?.has(r.code);
         // The scene that was named before, named again: nothing new about where the event stands, so its clock goes on.
         if (hit && r.code === code && (passed || told >= 0 || r.gap >= PASSES[arc.pace])) {
@@ -189,12 +243,14 @@ export function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhe
         }
         if (hit) {
             code = r.code;
-            started = true;
             ended = false;
             front = hit.front;
             last = frontAt = i;
             moved = 0;
-            named = Math.max(named, hit.step);
+            // A front that is known to be ahead by more than a third of the event does not pull the others along: each scene played there is one step for them.
+            const lead = started && !said && step >= 0 ? (own.of(hit.front)?.step ?? -1) : -1;
+            const at = lead > step + Math.max(NEAR, arc.steps.length / 3) && hit.step <= lead + NEAR ? Math.min(hit.step, step + 1) : hit.step;
+            named = Math.max(named, at);
             // The clock's reckoning gives way to a scene that is really played.
             if (passed || told >= 0) step = named;
             passed = 0;
@@ -202,8 +258,9 @@ export function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhe
             back = 0;
             over = said = false;
             from = known = named;
-            if (hit.step > step) {
-                step = hit.step;
+            started = true;
+            if (at > step) {
+                step = at;
                 ticks = 0;
             } else {
                 tick(r.paused);
@@ -220,11 +277,21 @@ export function arcProgress(arc, trail, every, ahead = FRONTS_DEFAULTS.frontsAhe
         }
         if (started && mine && !r.paused && r.stage && hear(r.stage, i)) return;
         if (!pass(r.gap)) tick(r.paused);
+    };
+    (trail ?? []).forEach((r, i) => {
+        // A reply in another period (a film, a flashback period) leaves this event's clock alone.
+        if (r.era && r.era !== arc.era) { if (started && laterArc(r.era, arc.era)) later++; return; }
+        // (Or a reply or two, when the player has set the stage back. It may also have been a slip of the bot that they put right: then the battle goes on about where it was.)
+        if (later > STAYED || (later && r.set)) { again = ownFront(arc); room = later > STAYED ? 0 : NEAR; }
+        later = 0;
+        again?.read(r.codes, i);
+        take(r, i);
+        if (own !== again) own.read(r.codes, i);
     });
     // What the player's newest message lets pass, before the bot has answered it.
     pass(trail?.pending);
     const held = moves() && step < arc.steps.length - 1 && step >= known + limit;
-    return started ? { step, ended, over, said, told: told >= 0, code, passed, from, front, frontAt, last, moved, held } : null;
+    return started ? { step, ended, over, said, told: told >= 0, code, passed, from, front, frontAt, last, moved, held, own } : null;
 }
 
 /** After how many replies the front of the scene named last is left when nobody of any front is there to tell. */
@@ -253,6 +320,23 @@ const underWay = events => {
     return latest(events.filter(x => !x.progress.ended && x.progress.last >= said));
 };
 
+/** For so many replies the scene a state has come from may still be going on. */
+const JUST = 2;
+/**
+ * The fronts the player is on that have outrun the event.
+ * @returns {Map<string, {place: number, step: number, fresh: boolean}>} `place` is how far the front has got in the order of its scenes
+ */
+function outrun(arc, progress, trail, here, start) {
+    const out = new Map();
+    for (const f of here) {
+        const m = progress.own?.of(f);
+        if (!m || m.step <= start) continue;
+        const named = arc.codeStep.get(progress.code)?.front === f ? arc.order.get(f).indexOf(progress.code) : -1;
+        out.set(f, { place: Math.max(m.place, named), step: Math.max(m.step, named > m.place ? arc.codeStep.get(progress.code).step : 0), fresh: named <= m.place && (trail?.length ?? 0) - m.since <= JUST });
+    }
+    return out;
+}
+
 /** So many steps past the one the event is at are near: further on, the menu says that the story has to get there first. */
 const NEAR = 3;
 /** An event with fewer steps than this needs no asking. */
@@ -260,7 +344,8 @@ const ASK_FROM = 3;
 /**
  * The event under way for the scene menu: which of its scenes come next where the player is, and what to ask the bot.
  * @returns {{step: number, near: number, all: Map<string, number>, next: string[], ask: string[]}|null} `all` has the step of every scene
- *   of the event, `next` the scenes from the present step on, those of the fronts the player is on; `ask` are lines for the menu
+ *   of the event, `next` the scenes from the present step on, those of the fronts the player is on; `ask` are lines for the menu;
+ *   `beyond` are, with such a front, the scenes of the battles after this one; `lead` has the step of a front that has outrun the event for each of its scenes, `past` how many scenes back those lie that it has gone past
  */
 export function battleNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = new Set()) {
     const best = underWay(eventsNow(timetables, trail, era, cfg, on));
@@ -269,9 +354,16 @@ export function battleNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS
     // What is still to come: from the stage that is known, and not from where the event has merely gone by itself. On the front of the
     // scene named last it is what follows that scene, until the bot says that the event is further on.
     const start = progress.passed ? progress.step : progress.from;
-    const scenes = codes.filter(([, x], i) => (x.front === progress.front && !progress.told && at >= 0 ? i > at : x.step >= start)), mine = scenes.filter(([, x]) => here.has(x.front));
+    // On a front that has outrun the event it is what follows there.
+    const ahead = outrun(arc, progress, trail, here, start), lead = new Map(), past = new Map();
+    for (const [f, x] of ahead) arc.order.get(f).forEach((code, i) => {
+        lead.set(code, x.step);
+        // (A blow that has landed, by what the people are in after it, is not offered again; a talk beside it may still come.)
+        if (i < x.place || (i === x.place && !x.fresh)) past.set(code, i === x.place || arc.told.has(code) ? Infinity : x.place - i);
+    });
+    const scenes = codes.filter(([code, x], i) => (ahead.has(x.front) ? arc.order.get(x.front).indexOf(code) > ahead.get(x.front).place : x.front === progress.front && !progress.told && at >= 0 ? i > at : x.step >= start)), mine = scenes.filter(([, x]) => here.has(x.front));
     return {
-        step: progress.step, near: NEAR, all: new Map([...arc.codeStep].map(([code, x]) => [code, x.step])), next: [...mine, ...scenes.filter(([, x]) => !here.has(x.front))].map(([code]) => code),
+        step: progress.step, near: NEAR, lead, past, beyond: new Set(ahead.size ? [...arc.rivals].filter(code => (timetables.get(era) ?? []).findIndex(x => x.codeStep.has(code)) > timetables.get(era).indexOf(arc)) : []), all: new Map([...arc.codeStep].map(([code, x]) => [code, x.step])), next: [...mine, ...scenes.filter(([, x]) => !here.has(x.front))].map(([code]) => code),
         ask: arc.steps.length < ASK_FROM ? [] : [
             `"${applyEdits(arc.title, arc.edits, on)}" is under way, on several fronts at once, and it goes on while this story takes its own way through it. Whenever you write Scene=none during it, add the stage it has reached at the end of your reply: Scene=none; Stage={number}. Judge by what is happening in the scene and by what has really happened in this story so far, on every front; stages this story has skipped or changed do not matter. The last stage known for certain is ${start + 1}, ${start + 1 < arc.steps.length ? 'and it only goes forward: it may be well past that by now. Once the event is over in this story, however it ended, write' : 'and none comes after it. If the event is over by now in this story, however it ended, and people are only dealing with what it left behind, write'} Stage=over.`,
             `Its stages: ${arc.steps.map((s, i) => `${i + 1} ${applyEdits(s.label, arc.edits, on)}`).join(' · ')}`,
@@ -302,7 +394,8 @@ function eventsNow(timetables, trail, era, cfg, on) {
  * An event is past once the bot has named a scene that follows it, also when none of its own was played.
  * @returns {{id: string, state: 'before'|'now'|'past', step: number, lines: Record<string, {label: string, now: string}>}[]}
  */
-export function eventStates(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set()) {
+export function eventStates(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set(), story = null) {
+    const taken = erasureTaken(story);
     const arcs = (era ? timetables?.get(era) ?? [] : []).filter(arc => !arc.unless?.some(id => on.has(id)));
     const known = eventsNow(timetables, trail, era, cfg, on), now = underWay(known)?.arc.id ?? null;
     const codes = (trail ?? []).filter(r => r.code && (!r.era || r.era === era)).map(r => r.code.split('.').map(Number));
@@ -312,11 +405,13 @@ export function eventStates(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = 
         const progress = known.find(x => x.arc === arc)?.progress, follows = codes.some(([chapter, scene]) => arc.ends.some(x => x.chapter === chapter && scene >= x.from));
         const state = arc.id === now ? 'now' : progress || i < reached || follows ? 'past' : 'before';
         const lines = {};
-        if (state === 'now') for (const f of arc.fronts) lines[f.id] = { label: applyEdits(f.label, arc.edits, on), now: applyEdits(arc.steps[progress.step].now[f.id] ?? '', arc.edits, on) };
+        if (state === 'now') for (const f of arc.fronts) lines[f.id] = { label: applyEdits(f.label, arc.edits, on), now: spoken(arc.steps[progress.step].now[f.id] ?? '', arc.edits, on, taken) };
         return { id: arc.id, state, step: progress?.step ?? -1, lines };
     });
 }
 
+/** So many steps before the one a named scene stands for, a battle's scenes are over. Nearer ones may still be going on. */
+const BEHIND = 3;
 /**
  * The scenes the story's clock has left behind: those of an event that has gone on, or is over, while the player was
  * somewhere else and the bot named none of them. The scene menu does not offer them any more.
@@ -324,10 +419,16 @@ export function eventStates(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = 
  * all scenes of an event that runs over days: those can still be played when the story takes longer about them.
  * @returns {{codes: Set<string>, done: Set<string>, events: {all: Set<string>, over: boolean, text: string}[]}|null}
  */
-export function leftBehind(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set()) {
-    const codes = new Set(), done = new Set(), events = [];
+export function leftBehind(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = new Set(), story = null) {
+    // (With them those this story has made impossible.)
+    const codes = new Set(erasureTaken(story) ? ERASURE_SCENES[era] ?? [] : []), done = new Set(), events = [];
     for (const { arc, progress: p } of eventsNow(timetables, trail, era, cfg, on)) {
-        if (!p.said && (!(p.passed || p.told) || arc.pace !== 'battle')) continue;
+        if (!p.said && arc.pace !== 'battle') continue;
+        // The stage is known from the scene the bot has named: what lies well behind it is no longer to come, on whatever front.
+        if (!p.said && !p.passed && !p.told) {
+            for (const [code, x] of arc.codeStep) if (x.step <= p.from - BEHIND) codes.add(code);
+            continue;
+        }
         const gone = [...arc.codeStep].filter(([, x]) => (p.over ? p.said || x.front !== p.front || x.step < p.from || p.passed >= arc.lasts : x.step < p.step && (p.told ? x.step < p.from : x.front !== p.front))).map(([code]) => code);
         if (!gone.length) continue;
         for (const code of gone) { codes.add(code); if (p.over) done.add(code); }
@@ -338,6 +439,111 @@ export function leftBehind(timetables, trail, era, cfg = FRONTS_DEFAULTS, on = n
         });
     }
     return codes.size ? { codes, done, events } : null;
+}
+
+// ---- what this story has ruled out -----------------------------------------------------------------------------------
+/** His Quirk by a name that nobody else's goes by; behind a note on him, "Quirk" alone at the start of a part is his as well. */
+const HIS = String.raw`(?:Erasure|(?:his|(?:Aizawa|Eraser ?Head)['’]s)\s+(?:own\s+|eye\s+)?Quirk)`;
+const TAKEN_WAYS = [
+    String.raw`\b(?:lost|losing)\s+(?:both\s+)?${HIS}\b`,
+    String.raw`(?:\b${HIS}|(?:^|,)\W*Quirk)\b(?:[^.;,]{0,40}?|,\s*)\b(?:stolen|taken|stripped|ripped|removed|extracted|erased|destroyed|gone|lost)\b`,
+    String.raw`\b(?:stole|stolen|steals|took|taken|takes|robbed of|stripped of|ripped (?:out|away|from him))\s+(?:away\s+|even\s+|also\s+)?${HIS}\b`,
+    String.raw`\b(?:no longer has|has no|without|lacks|has lost|(?:no longer able to|can no longer) use|(?:not|never)\s+(?:be\s+)?able to use(?=[^.;,]*\b(?:any ?more|again)\b))\s+(?:an?\s+|any\s+)?(?:${HIS}|Quirk)\b`,
+    String.raw`\b${HIS}\b[^.;,]{0,20}\bin\s+[\p{L}\s]{2,24}['’]s\s+hands\b`,
+    String.raw`(?<![\p{L}])(?!(?:Aizawa|Shota|Eraser|Eraser ?Head|He|Monoma|Neito|Phantom)(?![\p{L}]))\p{Lu}[\p{L}'’-]+\s+(?:now\s+)?(?:has|holds|owns|carries|wields|uses)\s+(?:now\s+)?${HIS}\b`,
+].map(x => new RegExp(x, 'iu'));
+// (The last one asks for a capital, which the small-letter flag would undo.)
+TAKEN_WAYS[5] = new RegExp(TAKEN_WAYS[5].source, 'u');
+const QUIRKLESS = String.raw`(?:(?:is|was|became|has been|now|permanently|left|leaves him|rendered|made|effectively|completely|forever)\s+)*Quirkless\b(?!\s+(?:boy|girl|student|child|kid|ward|pupil|son|daughter|teen))`;
+const HIS_QUIRKLESS = new RegExp(String.raw`^\W*(?:he\s+)?${QUIRKLESS}`, 'iu'), NAMED_QUIRKLESS = new RegExp(String.raw`(?:Aizawa|Eraser ?Head)\s+(?=\S*(?:is|was|became|has|now|perm|left|rend|made|eff|comp|for|Quirkless))${QUIRKLESS}`, 'iu');
+const RE_RETURNED = new RegExp(String.raw`\b(?:got|has|took|won|given|gets|gave him)\s+(?:${HIS}|it)\s+back\b|(?:\b${HIS}|^\W*Quirk)\s+(?:(?:is|was|has been|now)\s+)*(?:back|returned|restored|regained|given back)\b|\b(?:regained|recovered|keeps|kept|still has|retains)\s+(?:${HIS}|Quirk)\b`, 'i');
+const RE_NOT_SO = /\b(?:not|never|nearly|almost|tried|tries|failed|temporar\w*|for now|briefly|for a moment|copied|would|could|may|might|wants?|fears?|if|plans?|about to|threat\w*)\b|n[’']t\b/i;
+const RE_AIZAWA = /\b(?:Aizawa|Eraser ?Head)\b/i;
+/** Whether these words say that Erasure is taken for good. Whatever makes it untrue ("tried to", "for now") has to stand with it, not with what comes later. */
+function saysTaken(part, about) {
+    const without = (about ? HIS_QUIRKLESS : NAMED_QUIRKLESS).exec(part);
+    // ("Quirkless Ren" is somebody else.)
+    if (without && !/^\s+\p{Lu}/u.test(part.slice(without.index + without[0].length))) return true;
+    return TAKEN_WAYS.some((re, n) => {
+        const m = re.exec(part);
+        if (!m) return false;
+        const clause = part.slice(part.lastIndexOf(',', m.index) + 1, m.index + m[0].length) + (/^[^,]{0,24}/.exec(part.slice(m.index + m[0].length))?.[0] ?? '');
+        return n === 3 ? !/\b(?:if|would|could|might|fears?|for now|briefly|for a moment|temporar\w*)\b/i.test(clause) : !RE_NOT_SO.test(clause);
+    });
+}
+/**
+ * Whether Aizawa has lost Erasure in this story. In canon Monoma copies it for the last war and holds it on Shigaraki; with
+ * nothing left to copy the whole post has no work.
+ * @param {{notes?: {name: string, text: string}[], facts?: string[], quirks?: string}|null} [story] What the bot has noted of this story's
+ *   changes, oldest first, the player's facts, and the Quirk line of the player's HUD
+ */
+export function erasureTaken(story) {
+    let gone = /\bErasure\b[^;,|\n]{0,12}\b(?:stolen|taken)\b/i.test(story?.quirks ?? '');
+    // In the order in which it was said, so the last word counts: on him, and on whoever has it from him.
+    const said = [
+        ...(story?.facts ?? []).flatMap(x => String(x ?? '').split(/(?<!\b(?:Mr|Mrs|Ms|Dr))[.;]\s*/)).filter(x => RE_AIZAWA.test(x)).map(text => ({ text, about: false })),
+        ...(story?.notes ?? []).filter(n => RE_AIZAWA.test(n.name) || (/\bErasure\b/i.test(n.text) && RE_AIZAWA.test(n.text))).map(n => ({ text: n.text, about: RE_AIZAWA.test(n.name) })),
+    ];
+    for (const { text, about } of said) {
+        // (A note on him without words: back to canon.)
+        if (!String(text ?? '').trim()) { gone = false; continue; }
+        for (const part of String(text).split(/(?<!\b(?:Mr|Mrs|Ms|Dr))[.;]/)) {
+            if (saysTaken(part, about)) gone = true;
+            else if (RE_RETURNED.test(part)) gone = false;
+        }
+    }
+    return gone;
+}
+/** The scenes that are about nothing else than Erasure, or its copy, holding Shigaraki. */
+const ERASURE_SCENES = Object.freeze({ 'MHA-18': ['07.11', '07.12', '07.13', '07.28', '07.29'], 'MHA-22': ['02.06', '02.08', '02.25', '02.26', '02.27', '07.19'] });
+/** And what the lines of the two wars say without it. */
+const ERASURE_LINES = Object.freeze([
+    ['Erasure holds Shigaraki; Nomu rise', 'Nomu rise'], [" while Eraser Head's gaze blocks his Decay", ''],
+    ["where he can watch Shigaraki. Under Erasure, Shigaraki still moves like All Might on his body's strength alone.", "away from Shigaraki, who has every Quirk of his free and moves like All Might."],
+    ['tackles the battered Shigaraki while Erasure holds', 'tackles the battered Shigaraki'],
+    ["in his hand. It strikes Eraser Head's injured leg, and Aizawa cuts off his own leg before the drug spreads, keeping Erasure on.", 'in his hand.'],
+    [", breaking his gaze; Shoto arrives to help pull them apart. With Erasure gone, Shigaraki's repaired body", "; Shoto arrives to help pull them apart. Shigaraki's repaired body"],
+    [" under Monoma's copied Erasure", ''], ["Opening a gate would cost Monoma's Erasure, so the deck team", 'No gate can be spared for him, so the deck team'], [' while Monoma holds Erasure from the observation post', ''],
+    ['break the finger armor while Erasure holds', 'break the finger armor'], [", whose open eyes keep Shigaraki's Quirks shut off", ''], ['Doubles knock Monoma down and Erasure ends; a blast', 'Doubles overrun the observation post; a blast'],
+    ['Decay is shut off only as long as the copied Erasure holds; wants Izuku', 'Nobody has Erasure to hold on Shigaraki, so Decay is free; wants Izuku'], ['they go for whoever keeps Erasure up', 'they go for the people there'],
+    ["Mandalay's voice reaches everyone; the others cannot leave without ending the copied Erasure.", "Mandalay's voice reaches everyone."],
+]);
+const spoken = (text, edits, on, taken) => (taken ? ERASURE_LINES.reduce((x, [a, b]) => x.replace(a, b), applyEdits(text, edits, on)) : applyEdits(text, edits, on));
+/** Of those who could come, the ones who are left when there is no Erasure to copy: the voice of the post, and nobody who only held it. */
+const withoutErasure = help => help.map(h => (/ending the copied Erasure/.test(h.line) ? { ...h, members: h.members.filter(m => m === 'Mandalay'), names: new Set(['mandalay']) } : h)).filter(h => h.members.length);
+/** "Ren killed Mirko." */
+const killedBySomebody = (part, names) => new RegExp(`(?<!\\b(?:never|not|almost|nearly|to|would|could|might) )\\b(?:killed|murdered|executed|beheaded|slew)\\s+(?:${names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}’'-])`, 'iu').test(part);
+/** Who is dead in this story: by the last note on them, or by the player's facts. */
+export function deadIn(story, who, candidates = []) {
+    const last = new Map(), text = new Map();
+    // (Only the last note on somebody counts. A long story has hundreds, most of them on the same few people.)
+    for (const n of story?.notes ?? []) { text.delete(n.name); text.set(n.name, n.text); }
+    for (const [name, said] of text) for (const x of [name, ...(who?.alias?.(name) ?? [])]) last.set(normalizeName(x), said);
+    const parts = (story?.facts ?? []).flatMap(x => String(x ?? '').split(/(?<!\b(?:Mr|Mrs|Ms|Dr|Mt))[.;!]\s*/)).filter(Boolean);
+    const named = name => [...new Set([name, ...(who?.alias?.(name) ?? [])])].filter(x => x.length > 2);
+    const told = parts.length ? candidates.filter(name => { const names = named(name); return parts.some(p => names.some(n => p.toLowerCase().includes(n.toLowerCase())) && (saysDead(p, names) || killedBySomebody(p, names))) && !last.has(normalizeName(name)); }) : [];
+    return [...[...last].filter(([name, text]) => saysDead(text, [name])).map(([name]) => name), ...told.map(normalizeName)];
+}
+
+/**
+ * Every name of those who are dead in this story, as the titles of the scenes write them.
+ * @param {{byName: Map<string, object[]>}} people The characters book, and `person` says whom a name stands for ({id}, or null when it is not one person's)
+ */
+export function deadNames(story, people, person) {
+    if (!people?.byName || !(story?.notes?.length || story?.facts?.length)) return [];
+    const alias = n => (people.byName.get(normalizeName(n)) ?? []).flatMap(e => e.names ?? []);
+    const told = [...new Set((story.facts ?? []).flatMap(f => String(f ?? '').match(/\p{Lu}[\p{L}'’-]+(?:\s\p{Lu}[\p{L}'’-]+)?/gu) ?? []).flatMap(n => [n, ...n.split(/\s/)]))].filter(n => people.byName.has(normalizeName(n)));
+    return [...new Set(deadIn(story, { alias }, told).flatMap(n => { const who = person(n); return who ? alias(n).filter(x => x.length > 2 && !/^nomu$/i.test(x) && person(x)?.id === who.id) : []; }))];
+}
+
+/** Every name of the character of canon the player plays. */
+const playedNames = who => (who?.played ? [who.played, ...(who.alias?.(who.played) ?? [])].map(normalizeName).filter(Boolean) : []);
+/** A text without the sentences that tell of the player's own character: where they are and what they do is the player's to say. */
+function withoutPlayed(text, who) {
+    const names = who?.played ? [...new Set([who.played, ...(who.alias?.(who.played) ?? [])])].filter(x => x.length > 2) : [];
+    if (!text || !names.length) return text;
+    const named = new RegExp(`(?<![\\p{L}\\p{N}-])(?:${names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}-])`, 'u');
+    return named.test(text) ? text.split(/(?<=[.!?])(?<!\b\p{Lu}\.)\s+/u).filter(s => !named.test(s)).join(' ') : text;
 }
 
 /** "Snipe, Present Mic and other teachers": each of them. A name with something after the comma stays whole. */
@@ -361,15 +567,18 @@ const HELP_MAX = 8;
  * has left them, and the timetable knows nothing of that.
  * @returns {{near: string[], seen: string[], text: string}}
  */
-function helpNow(arc, progress, trail, here, present, on, who) {
+function helpNow(arc, progress, trail, here, present, on, who, story) {
+    const lost = erasureTaken(story);
     // Somebody who gets about (Dabi) brings no front of 80 kilometres away with him: what counts are the fronts most of the people in
     // the scene belong to, and that of a scene named just now.
     const count = f => [...f.people].filter(n => present?.has(n)).length, mine = arc.fronts.filter(f => here.has(f.id)), most = Math.max(0, ...mine.map(count));
     const fronts = new Set(mine.length ? mine.filter(f => count(f) * 2 >= most || (f.id === progress.front && progress.frontAt === (trail?.length ?? 0) - 1)).map(f => f.id) : [progress.front]);
     const start = (trail ?? []).findIndex(r => r.code && arc.codeStep.has(r.code) && (!r.era || r.era === arc.era));
-    const met = new Set((trail ?? []).slice(Math.max(0, start)).filter(r => r.era === arc.era).flatMap(r => r.there ?? []).flatMap(n => [n, ...(who?.alias?.(n) ?? [])]).map(normalizeName));
-    const say = text => applyEdits(text, arc.edits, on), taken = new Set([...present ?? [], normalizeName(who?.played ?? '')].filter(Boolean)), near = [], seen = new Set();
-    for (const h of arc.help) {
+    const met = new Set((trail ?? []).slice(Math.max(0, start)).filter(r => r.era === arc.era).flatMap(r => r.there ?? []));
+    // (Every name once: a long battle has thousands of them.)
+    for (const n of [...met]) for (const x of [n, ...(who?.alias?.(n) ?? [])]) met.add(normalizeName(x));
+    const say = text => spoken(text, arc.edits, on, lost), taken = new Set([...present ?? [], ...playedNames(who), ...(trail?.at(-1)?.there ?? []).map(normalizeName), ...deadIn(story, who, arc.help.flatMap(h => h.members))].filter(Boolean)), near = [], seen = new Set();
+    for (const h of lost ? withoutErasure(arc.help) : arc.help) {
         if (progress.step < h.from || progress.step > h.until || ![...h.to].some(f => fronts.has(f))) continue;
         // Out of a group only those who are not in the scene; and on two fronts at once the same person may be listed for either.
         const away = without(h, h.members, taken), fresh = without(h, away, met);
@@ -400,12 +609,14 @@ export function formatHelp(lines, seen) {
  * @param {Set<string>} [on] The what-ifs that hold in this story (see whatif.js)
  * @param {{played?: string|null, alias?: (name: string) => string[]}|null} [who] `played`: whom of canon the player plays, nobody waits for them to come;
  *   `alias`: every name of somebody
+ * @param {{notes?: {name: string, text: string}[], facts?: string[], quirks?: string}|null} [story] What this story has changed (see erasureTaken)
  * @returns {{arc: string, uid: number, title: string, pace: string, step: number, steps: number, label: string, moved: number, held: boolean, over: boolean, said?: boolean, told?: boolean, passed: number,
  *   here: string[], shown: string[], near?: string[], seen?: string[], text: string}|null} null when no event of the period is under way or over by the story's clock. `here` are the
  *   labels of the fronts left out because the player is on them, `shown` those sent, `near` and `seen` who could join the player's front, `text` the note ('' when
  *   every front with a line is one the player is on, and nobody could join it)
  */
-export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = new Set(), who = null) {
+export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS, on = new Set(), who = null, story = null) {
+    const lost = erasureTaken(story);
     const events = eventsNow(timetables, trail, era, cfg, on);
     const best = underWay(events);
     // One that is over by the story's clock has nothing to send; the panel says so.
@@ -422,15 +633,17 @@ export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS
     const labelOf = f => applyEdits(f.label, arc.edits, on);
     const lines = [];
     const far = [];
+    // The front canon has the player's own character on is not told as somewhere else: they are where the player is.
+    const own = playedNames(who), theirs = f => own.some(n => f.people.has(n)), nowOf = f => (here.has(f.id) || theirs(f) ? '' : withoutPlayed(spoken(step.now[f.id] ?? '', arc.edits, on, lost), who));
     for (const f of arc.fronts) {
-        if (here.has(f.id)) continue;
-        const now = applyEdits(step.now[f.id] ?? '', arc.edits, on), seen = applyEdits(step.far[f.id] ?? '', arc.edits, on);
+        if (here.has(f.id) || theirs(f)) continue;
+        const now = nowOf(f), seen = withoutPlayed(spoken(step.far[f.id] ?? '', arc.edits, on, lost), who);
         if (now) lines.push(`- ${labelOf(f)}: ${now}`);
         if (seen) far.push(seen);
     }
-    const shown = arc.fronts.filter(f => !here.has(f.id) && step.now[f.id]).map(labelOf);
+    const shown = arc.fronts.filter(f => nowOf(f)).map(labelOf);
     const title = applyEdits(arc.title, arc.edits, on);
-    const help = helpNow(arc, progress, trail, here, present, on, who);
+    const help = helpNow(arc, progress, trail, here, present, on, who, story);
     const text = [lines.length ? formatFronts(title, lines, far) : '', help.text].filter(Boolean).join('\n');
     return {
         arc: arc.id, uid: arc.uid, title, pace: arc.pace,
@@ -442,7 +655,7 @@ export function frontsNow(timetables, trail, era, present, cfg = FRONTS_DEFAULTS
 /** The note itself. */
 export function formatFronts(title, lines, far) {
     return [
-        `[Elsewhere right now: ${title}. What is happening at this moment on the fronts the current scene is not on. Background for the narrator: nobody in the current scene knows any of it unless they can see or hear it from where they are, or word reaches them. Where the story has already changed what happened to these people, where they are or whether they came at all, the story wins. So it does where it is already past this moment, or where this reply lets time go by.]`,
+        `[Elsewhere right now: ${title.replace(/\.$/, '')}. What is happening at this moment on the fronts the current scene is not on. Background for the narrator: nobody in the current scene knows any of it unless they can see or hear it from where they are, or word reaches them. Where the story has already changed what happened to these people, where they are or whether they came at all, the story wins. So it does where it is already past this moment, or where this reply lets time go by.]`,
         ...lines,
         ...(far.length ? [`Seen or heard from a distance: ${far.join(' ')}`] : []),
     ].join('\n');
