@@ -205,6 +205,33 @@ extension; nothing is loaded from elsewhere.
 The card, the three lorebooks and the picture pack are not in this repository. They are posted together with the bot, where you got
 this link.
 
+## What is new in 1.49.3
+
+- **No cuffs that switch a Quirk off.** My Hero Academia has no "Quirk-suppressing" cuffs, mittens, collars or cells. Models know them
+  from fan fiction, put them on people and then copy them from reply to reply, mostly in the status panel's Condition line. While
+  somebody is being arrested, held or captured, the note beside the scene menu now says what there is: handcuffs, iron blocks that
+  enclose both hands, a muzzle, a metal vest, and for the most dangerous the iron maiden, a closed chamber. They hold the body. A Quirk
+  that does not need what is blocked still works.
+- **Taken back in running chats.** When one of the last three replies has such gear, the note asks the bot to write from now on what the
+  thing really is. Whoever wears it has their Quirk again.
+- **Your own inventions stay yours.** If your persona, the card, one of your facts, the opening or a message of yours brought such gear
+  into the story, the extension leaves it alone. To have it in a story of yours, one line under **Facts** is enough: "The police have
+  Quirk-suppressing cuffs." A line that forbids them, or a question about them, does not count as having them.
+- **Ordinary questions find their page.** "What do I have to do to get into that school?", "Who pays for the broken windows?", "What
+  happens to him now that you caught him?": nobody names the page, so it stayed away, and the bot answered out of its own head (a top
+  five of heroes it had made up, for one). The words of your message are now weighed for 43 such subjects, as they already were for
+  everyday life: U.A. and its courses, the festivals, internships, licences, hero names and costumes, the ranking, arrest and prison,
+  healing, where Quirks come from, other schools, other countries and more. One such page per turn at most, and it takes one of the
+  places of the everyday pages, so the prompt does not grow. What you only tell has to be clearer than what you ask.
+- **The three lorebooks** of 2027-01-01. The world book names the real gear on its pages, and "restraints", "shackles", "cuffed" or
+  "iron maiden" now bring the page; "top heroes" or "top five" bring the ranking. More than two hundred lines in the three books are
+  new or corrected, most of them where models like to go wrong: a Nomu is a dead body and nobody can heal it, Twice never learns what
+  a destroyed copy saw, Shoto has one Quirk with two halves, Eri cannot give back a Quirk that was stolen, Erasure needs the person in
+  front of him and no camera picture, an ordinary hospital has nobody who heals with a Quirk, Koda signs and hardly ever speaks.
+  Some were faults of ours: Decay does not stop when Shigaraki lets go, Rewind also reaches whoever stands next to Eri, and Fat Gum
+  needs three days to get his bulk back, not hours. The first page of every arc now names the time of year, so that the training camp
+  does not slip into June; a story that has come to dates of its own keeps them. Everything else works with the older books.
+
 ## What is new in 1.49.2
 
 No new pages and no new settings: a second, closer look at how the extension reads a story, along thousands of recorded replies. They
@@ -1436,6 +1463,12 @@ your own that only shares its name with one of canon's does not.
 **What ends Erasure** (since 1.48.2) stands in the note beside the scene menu while Erasure is in play: a blink, and not a broken
 line of sight. The page in the world book says so too, but models have their own idea of that Quirk and fall back on it.
 
+**What cuffs can do to a Quirk** (since 1.49.3) stands there while somebody is being arrested, held or captured: nothing that is put on
+a person switches a Quirk off. If one of the last three replies had gear that does, a second line takes it back. Both stay away when
+the player's own story has such gear: it stands in the persona, the card, a fact or the opening, or a message of the player's spoke of
+it before any reply did. "Never use Quirk-suppressing cuffs" does not count as having them, and neither does a question. Gloves, a muzzle
+or iron blocks that keep a hand or a mouth from being used are real and are left alone.
+
 **Quirks of the people in the scene** come on top of that limit, one entry for each person, so a full room neither
 loses anyone's Quirk nor pushes out the place. The entry is chosen in this order:
 
@@ -1478,6 +1511,13 @@ No list of signs foresees how people put things, so since 1.43.1 the words of yo
 twelve thousand written example messages the extension knows which words go with which of these subjects ("my horns keep catching on the chair",
 "did I miss the last train?"). This happens on your machine in a few milliseconds, costs no tokens and learns nothing from your chats. Where the known people are on stage or a scene of
 the canon story is being played, it has to be surer of itself, and so it has beside a page that a clear sign has called already. In a test with 184 everyday messages it had not seen, the right page came 129 times; with the signs alone it was 40.
+
+What people ask about the world of the heroes ("how do I get into that school?", "what happens to him after the arrest?") has a second
+table of the same kind since 1.49.3, with 43 subjects, each tied to a term its pages go by. A question needs less to be taken for one
+of them than something you only tell. It brings one page at most, in the version for the current period, and takes one of the places of
+the everyday pages: after a page that a clear sign has called, before one that only sounds right. In a test with
+169 messages of this kind that it had not seen, the right page came 90 times (9 times before) and a page on
+another subject 10 times.
 
 **Situation entries** (what someone knows or how something works at one particular moment; 1,500 of them) have
 keys that never fire in play. They are matched by wording, the same way story scenes are, held to the eras their
@@ -1581,7 +1621,7 @@ before.
 | Situation entries per turn | Upper limit on situation entries (default 2). Zero switches them off. |
 | Rule cards per turn | Upper limit on rule cards loaded from signs in the scene (default 2). Zero switches them off. |
 | Quirk theory cards per turn | Upper limit on Quirk theory cards, counted apart from the rule cards (default 2). Zero switches them off. |
-| Everyday life pages per turn | Upper limit on pages about homes, work, shops, clinics and the like that are loaded by signs in the scene (default 2). Zero switches them off; named ones still load. |
+| Everyday life pages per turn | Upper limit on pages about homes, work, shops, clinics and the like that are loaded by signs in the scene, and on the page for what you ask about the world of the heroes (default 2). Zero switches them off; named ones still load. |
 | Load the page of your own organisation | On (default): the organisation named in the HUD's Affiliation line brings its page for the current period every turn, on top of the limit on named entries. |
 | Leave out lines dated later than the current period | In world entries and character portraits marked as dated, hides what carries a later period code until the story reaches it (default on). The status panel says how many lines were left out. |
 | Load what is chosen even past SillyTavern's lorebook budget | On (default). SillyTavern stops adding lorebook entries once its own budget is full (World Info settings, "Context %" of the context size) and leaves the rest out without saying so. With this on, every entry the extension chooses for a reply, and the pages a routed lorebook keeps always on by itself, are marked to load regardless of that budget, so long portraits and crowded scenes are not cut. Entries SillyTavern triggers by its own keywords still count against the budget. Switch it off to let SillyTavern's budget cut as before. |

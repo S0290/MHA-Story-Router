@@ -4,7 +4,7 @@
  * from others (everyday.data.js, learned from some thousand written example messages; nothing of any real chat is in it).
  * Pure functions, no page and no SillyTavern.
  */
-import { EXAMPLES, SUBJECTS, WORDS } from './everyday.data.js';
+import { EXAMPLES, SUBJECTS, TOPICS, TOPIC_EXAMPLES, TOPIC_WORDS, WORDS } from './everyday.data.js';
 
 const STOP = new Set(('a an and are as at be been but by did do does for from had has have he her hers him his i if in into is it its just me my of on or our she so some that the their them '
     + 'then there they this to was we were what when which who will with would you your am im ive id ill its thats not no yes can could should about up down out over than too very how why where one really like get got go going '
@@ -53,27 +53,29 @@ export function piecesOf(text) {
 
 // How often each word stood in the examples of each subject, weighed the way a spam filter does it (naive Bayes).
 const FLOOR = 0.1;
-let table = null;
-function counts() {
-    if (table) return table;
-    const n = SUBJECTS.length + 1, words = new Map(), total = new Float64Array(n);
+// Two tables, apart from each other so that neither takes the other's place: everyday life, and what people ask about the
+// world of the heroes (getting into U.A., a licence, the ranking, what happens after an arrest).
+const LIFE = { subjects: SUBJECTS, examples: EXAMPLES, lines: WORDS }, HEROES = { subjects: TOPICS, examples: TOPIC_EXAMPLES, lines: TOPIC_WORDS };
+function counts(of) {
+    if (of.table) return of.table;
+    const n = of.subjects.length + 1, words = new Map(), total = new Float64Array(n);
     let all = 0;
-    for (const line of WORDS.split('\n')) {
+    for (const line of of.lines.split('\n')) {
         const [word, inHow, list] = line.split('\t');
         if (!list) continue;
         const per = list.split(' ').map(x => x.split(':')).map(([i, c]) => [Number(i), Number(c) / 100]);
         let sum = 0;
         for (const [i, c] of per) { total[i] += c; sum += c; }
         all += sum;
-        words.set(word, { rare: Math.log(EXAMPLES / Number(inHow)) / 5, per, sum });
+        words.set(word, { rare: Math.log(of.examples / Number(inHow)) / 5, per, sum });
     }
     const spread = FLOOR * words.size;
-    return table = { n, words, inside: total.map(t => t + spread), outside: total.map(t => all - t + spread) };
+    return of.table = { n, words, inside: total.map(t => t + spread), outside: total.map(t => all - t + spread) };
 }
 
 /** How likely each subject is for one piece of text; the last place stands for none of them. */
-export function weigh(text, aside = '') {
-    const { n, words, inside, outside } = counts(), score = new Float64Array(n);
+export function weigh(text, aside = '', of = LIFE) {
+    const { n, words, inside, outside } = counts(of), score = new Float64Array(n);
     const add = (list, share) => {
         const known = [...new Set(list)].map(w => words.get(w)).filter(Boolean);
         const size = Math.sqrt(known.reduce((q, w) => q + w.rare ** 2, 0)) || 1;
@@ -118,6 +120,34 @@ export function subjectsOf(text, aside = '', bar = 0.7) {
         for (const [sure, i] of [first, second]) if (sure >= Math.max(0.12, first[0] * 0.4)) best.set(i, Math.max(best.get(i) ?? 0, sure));
     }
     return [...best].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([i, sure]) => ({ subject: SUBJECTS[i], sure }));
+}
+
+/**
+ * What a piece has to show before it is taken for one of the subjects of the second table: how sure it is that it is about
+ * any of them, how much of that falls to this one, and how many of its words point there. Such a page is wanted when
+ * somebody asks, so what is only told has to show more. Tried out on messages nobody had looked at before.
+ */
+const ASKS = { any: 0.3, one: 0.2, words: 1 }, TELLS = { any: 0.8, one: 0.3, words: 2 };
+
+/**
+ * What a message asks about the world of the heroes, the likeliest first and two at most.
+ * @param {string} text The player's message
+ * @returns {{subject: string, sure: number}[]} Each subject is a term its pages go by
+ */
+export function topicsOf(text) {
+    const best = new Map(), none = TOPICS.length, { words } = counts(HEROES);
+    for (const piece of piecesOf(text)) {
+        const { score, known } = weigh(piece, '', HEROES);
+        if (known < 3) continue;
+        const need = piece.includes('?') ? ASKS : TELLS, all = 1 - score[none] + score[none] * NONE;
+        if ((1 - score[none]) / all < need.any) continue;
+        const pointing = i => [...new Set(wordsOf(piece))].filter(w => (words.get(w)?.per.find(([k]) => k === i)?.[1] ?? 0) >= 0.12 * (words.get(w)?.sum ?? 1)).length;
+        const [first, second] = [...score.slice(0, none)].map((s, i) => [s / all, i]).sort((a, b) => b[0] - a[0]);
+        if (first[0] < need.one || pointing(first[1]) < need.words) continue;
+        best.set(first[1], Math.max(best.get(first[1]) ?? 0, first[0]));
+        if (second[0] >= Math.max(need.one, first[0] * 0.4) && pointing(second[1]) >= need.words) best.set(second[1], Math.max(best.get(second[1]) ?? 0, second[0]));
+    }
+    return [...best].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([i, sure]) => ({ subject: TOPICS[i], sure }));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

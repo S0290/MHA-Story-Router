@@ -594,21 +594,191 @@ function proseOf(mes) {
     return out + text.slice(from);
 }
 
+/*
+ * Gear that is said to switch a Quirk off. Read sentence by sentence: does it have such gear ("Quirk-suppressing cuffs", "a collar that
+ * shuts off his Quirk", "The cuffs are suppressing it"), or does somebody say that there is none? It is not such gear when a person
+ * turns their own Quirk off while they take their gloves off, and not when Erasure, a drug or a bullet does it.
+ */
+/** What a prisoner is held with or put into, and what people also wear for other reasons. */
+const BONDS = '(?:(?:hand)?cuffs?|mittens?|mitts|manacles?|shackles?|fetters|collars?|chokers?|restraints?|bindings|(?:chains?|bonds|straps?)(?! of\\b)|clamps?|straitjackets?|muzzles?|(?:hand|iron|metal|steel) blocks?|cells?|chambers?|cages?|vaults?|pods?|capsules?)';
+const DRESS = '(?:gloves?|gauntlets?|bracelets?|bangles?|(?:wrist|arm|head|neck|ankle)?bands?(?! of\\b)|anklets?|vests?|harness(?:es)?|masks?|necklaces?|rings?|implants?)';
+const ITEM = `(?:${BONDS}|${DRESS}|walls|prison|nets?|generators?|devices?|tech(?:nology)?)`;
+const GEAR = `(?:${BONDS}|${DRESS}|devices?|gear|tech(?:nology)?|equipment|tape|ropes?|foam|gel|bandages?|wrap(?:s|pings?)?|metal|alloys?|steel|materials?|lining|rooms?|walls?|glass|systems?|generators?|emitters?|chips?|tools?|nets?|barriers?|wings?|wards?)`;
+/** A word that may stand before a noun: "steel", "ankle", and not "and", "her" or "is". */
+const KIND = '(?!(?:and|or|nor|but|then|than|into|to|by|with|from|of|in|on|for|under|as|through|via|at|off|is|are|was|were|be|do|does|did|not|no|none|never|neither|can|could|will|would|may|has|have|had|the|an?|his|her|their|its|my|your|our|this|that|these|those|he|she|it|they|we|you|i)\\b)[\\p{L}-]+';
+const DASH = '[-–—‑ ]';
+const WHOSE = '(?:(?:his|her|your|my|our|their|its|the|an?|any|all|every|each|most|whatever|whole|entire|own|natural|[\\p{L}]+[\'’]s?|use of|activation of) ){0,4}';
+const QUIRK = `${WHOSE}(?:(?!(?:touch|contact)\\b)${KIND} ){0,2}?(?:quirks?(?! (?:recoil|backlash|counsel\\w+|training))|quirk (?:use|usage|factors?|activation))\\b`;
+const ENDING = '(?:suppress|dampen|inhibit|deaden|smother)(?:es|s|ed|ing)?|nullif(?:y|ies|ied|ying)|(?:negat|neutrali[sz]|disabl)(?:e|es|ed|ing)|cancell?(?:s|ed|ing)?|snuff(?:s|ed|ing)? out|(?:shut|switch|turn|cut|lock|choke?)(?:e?s|ed|t?ing)? (?:off|down|out)';
+const HOLDING = '(?:block|seal|lock|jam|drain|mute|numb|kill|restrict)(?:s|d|ed|ing)?';
+/** "suppress his Quirk", "shut a Quirk off", "keep your Quirk from working", "render her Quirk useless" */
+const STOPS = `(?:(?:${ENDING}|${HOLDING}) ${QUIRK}|(?:${ENDING}) ${WHOSE}(?:powers?|abilit(?:y|ies))\\b|(?:shut|switch|turn|cut|lock)(?:e?s|ed|t?ing)? ${QUIRK} (?:off|down|out|away)\\b|(?:keep(?:s|ing)?|kept) ${QUIRK} (?:from|dormant|silent|quiet|asleep|down|in check|sealed|locked|suppressed|offline|at bay)\\b|(?:(?:render|leav|mak)(?:es?|s|ed|ing)?|left|made) ${QUIRK} (?:useless|inert|silent|dead|dormant|quiet|unusable|inaccessible|fizzle|sputter|vanish|fade)\\b|(?:keep|render|leave|make)s? [\\p{L}-]+ quirkless\\b)`;
+const STOPPED = '(?:suppressed|dampened|nullified|inhibited|cancell?ed|negated|neutrali[sz]ed|disabled|blocked|sealed|locked|restricted|offline|(?:shut|switched|turned|cut) (?:off|down))';
+/** Nobody but the item may be the one who does it: no "he", "as she", "while you" in between, and no "not". */
+const SINCE = '(?:(?!\\b(?:he|she|i|you|they|we|who|as|while|when|before|after|because|if|unless|until|not|never|no|cannot|so)\\b|n[\'’]t\\b)[^.!?;:\\n"“”])';
+const CLAUSE = '(?:^|[.!?:;,(\\[*—–"“”]\\s*|\\b(?:and|but|because|as|so|that|while|until|unless|if|when|where|since|then)\\s+)';
+const ITEM_FIRST = `${CLAUSE}(?:(?:the|these|those|this|that|his|her|your|my|our|their|its|an?|both|two|all|such|some|whose)\\s+)?(?:${KIND}\\s+){0,3}?${ITEM}`;
+/** The name of such gear. */
+const RE_GEAR_NAMES = [
+    `\\b(?:quirk|power|ability)s?['’]?${DASH}(?:suppress(?:ion|ants?|ive|ing|[eo]r)|dampen(?:ing|er)|nullif(?:ying|ication|ier)|negat(?:ing|ion|or)|cancell?(?:ing|ation|er)|inhibit(?:ing|ion|or)|neutrali[sz](?:ing|ation|er)|disabl(?:ing|er)|block(?:ing|er)|seal(?:ing)?|limit(?:ing|er)|restrict(?:ing|ion)|restraining|disrupt(?:ing|ion|or)|jamm(?:ing|er)|drain(?:ing)?|lock(?:ing)?|eras(?:ing|ure)|stopping|absorbing)(?:[ -](?!(?:bullets?|rounds?|darts?|drugs?|serums?|ammo|ammunition|syringes?|gaze|stares?|eyes?)\\b)${KIND}){0,4}?[ -]${GEAR}\\b`,
+    `\\banti[- ]?quirk (?:${KIND} ){0,2}?${GEAR}\\b`,
+    '\\bquirk[-–—‑ ](?:cancell?er|blocker|limiter|disruptor|jammer)s?\\b|\\b(?:quirk|power|ability)[-–—‑ ](?:suppress[eo]r|dampe(?:ne)?r|inhibitor|nullifier|neutrali[sz]er|negator)s?\\b|\\b(?:built-in|embedded) (?:inhibitor|nullifier|negator)s?\\b',
+    '\\bquirk[- ](?:(?:hand)?cuffs|collars?|restraints|shackles|manacles|mittens)\\b',
+    `(?<!\\b(?:area|crowd|riot|air|noise|sound|recoil|pain|shock|heat|fire|flame|smoke|impact|vibration|stress)[- ])\\b(?:suppress(?:ion|[eo]r|ing|ant)|dampen(?:ing|er)|nullif(?:ying|ication|ier)|inhibitor|negat(?:ion|ing)|cancell?ation|neutrali[sz](?:ing|er)|limiter)[- ](?:${KIND} )?(?:${BONDS}|${DRESS}|chips?|devices?)\\b`,
+    '\\bsuppress[eo]rs?\\b[^.!?\\n]{0,15}\\b(?:on|around) (?:his|her|your|my|their|the)(?: \\p{L}+)? (?:neck|wrists?|throat|ankles?|arms?)\\b|\\b(?:dampe(?:ne)?r|inhibitor|nullifier)s?\\b[^.!?\\n]{0,15}\\b(?:on|around|at|in|against|into) (?:his|her|your|my|their|the)(?: \\p{L}+)? (?:neck|wrists?|throat|ankles?|arms?|hands?|spine|temple|skin|chest|back)\\b',
+].map(x => new RegExp(x, 'giu'));
+/** "a collar that shuts off his Quirk", "cuffs cancelling her Quirk" */
+const RE_GEAR_THAT = [
+    `\\b${GEAR},? (?:that|which|(?:(?:are|is|were|was) )?(?:\\p{L}+ly )?(?:designed|built|made|meant|able|engineered|supposed|calibrated|tuned)(?: \\p{L}+ly)? to|to)(?: (?!(?:not|never)\\b)\\p{L}+){0,3}? (?:${STOPS}|(?:stop|hold back|take away)s? ${QUIRK})`,
+    `\\b${ITEM} (?:suppress|dampen|inhibit|deaden|smother|nullify|negat|neutrali[sz]|disabl|cancell?|block|seal|lock|drain)ing ${QUIRK}`,
+].map(x => new RegExp(x, 'giu'));
+/** "a Quirk-suppressing tape": the word is enough, unless it is said of a Quirk, a look or a drug. */
+const RE_GEAR_WORD = /\bquirk[-–—‑](?:suppress|dampen|nullify|negat|cancell?|inhibit|neutrali[sz]|disabl)ing\b(?!(?: [\p{L}-]+){0,2}? (?:quirks?|abilit(?:y|ies)|powers?|gaze|stares?|glare|eyes?|looks?|drugs?|bullets?|rounds?|darts?|serums?|toxins?|gas|poison|shots?|injections?|touch|effects?|techniques?|moves?|hero|villain|zone|area|field|spot|factor)\b)/giu;
+const RE_GEAR_FIELD = /\b(?:suppress(?:ion|ing|or)|dampening|nullif(?:ication|ying)|negation) fields?\b|\b(?:cells?|rooms?|chambers?|walls?|prison|generators?|cuffs|collar|chair)\b[^.!?\n]{0,60}\bquirk[- ]\w+ field\b|\bquirk[- ]\w+ field\b[^.!?\n]{0,60}\b(?:cells?|rooms?|chambers?|walls?|prison|generators?|cuffs|collar|chair)\b/gi;
+/** What is round the hands or before the mouth does keep some Quirks from being used. Only what ends the Quirk itself is made up. */
+const RE_COVERS = /\b(?:gloves?|gauntlets?|mittens?|mitts|blocks|muzzles?|masks?|walls?|glass|tape|foam|gel|bandages?|wraps|wrappings?|ropes?)\b/i;
+const RE_ENDS = new RegExp(`\\b(?:${ENDING})\\b`, 'iu');
+const onlyCovers = x => RE_COVERS.test(x) && !RE_ENDS.test(x);
+/** What the gear does, said in a sentence. */
+const RE_GEAR_ACTS = new RegExp(`${ITEM_FIRST}\\b${SINCE}{0,70}?\\b${STOPS}`, 'giu');
+const RE_IT_ACTS = new RegExp(`${CLAUSE}(?:they|these|those|it|this)\\b${SINCE}{0,30}?\\b${STOPS}`, 'iu');
+const RE_ACTS_ON_IT = new RegExp(`${ITEM_FIRST}\\b${SINCE}{0,30}?\\b(?:(?:suppress|dampen|nullify|negat|inhibit|smother)\\p{L}* (?:it|them)|(?:shut|switch|turn|cut)\\p{L}* (?:it|them) (?:off|down|out))\\b`, 'iu');
+const RE_GONE_WITH = new RegExp(`\\b${BONDS}\\b[^.!?\\n]{0,90}?\\bquirks? (?:(?:goes|go|going|went|falls?|fell|turns?|turned) (?:quiet|silent|still|dead|dark|dormant|numb|out)|vanish\\w*|disappear\\w*|dies|died|fades?|faded|(?:wink|cut|flicker|snuff)\\w* out)\\b`, 'iu');
+const RE_STOPPED_BY = new RegExp([
+    `\\bquirks?\\b[^.!?;,\\n]{0,25}\\b${STOPPED}[^.!?;\\n]{0,12}(?:\\b(?:by|with|through|via|inside|in|under) |[(\\[])(?:(?:the|these|those|his|her|your|their|my|an?|some) )?(?:${KIND} ){0,3}(?:${BONDS}|${DRESS})\\b`,
+    `\\bquirks?${DASH}(?:is |currently )?${STOPPED}[;,(\\[/ ]+(?:(?:both )?(?:wrists|hands|arms) )?(?:${KIND} ){0,2}(?:${BONDS}|cuffed|shackled|chained)\\b`,
+    `\\b(?:${BONDS}|cuffed|shackled|chained)[;,)\\]/ ]+quirks?${DASH}(?:is |currently )?${STOPPED}\\b`,
+    `\\b(?:${ENDING}|${HOLDING}) ${QUIRK} (?:(?:away|off|down|up) )?(?:with|by|using|through|via) (?:(?:the|these|those|his|her|your|their|my|an?|some) )?(?:${KIND} ){0,3}(?:${BONDS}|${DRESS})\\b`,
+].join('|'), 'iu');
+/** A collar or a bracelet holds no hands: if it keeps somebody from using their Quirk, it is such gear. Iron blocks may do that. */
+const RE_KEEPS_FROM = new RegExp([
+    `${CLAUSE}(?:(?:the|these|those|this|that|his|her|your|my|their|an?) )?(?:${KIND} ){0,3}?(?:collars?|chokers?|bracelets?|bangles?|anklets?|necklaces?|implants?|devices?)\\b${SINCE}{0,40}?\\b(?:prevent|stop|keep)(?:s|ping|ped|ing|ed)? [^.!?\\n]{1,30}? from (?:using|activating|triggering|calling on|reaching) ${QUIRK}`,
+    `\\b(?:as long as|while|with|until)\\b[^.!?\\n]{0,40}\\b(?:collar|choker|bracelet|anklet|implant)\\b[^.!?\\n]{0,30}\\b(?:cannot|can['’]t|can not|unable to|won['’]t be able to) (?:use|activate|trigger|reach|call on) ${QUIRK}`,
+    `\\b(?:cannot|can['’]t|can not|unable to) (?:use|activate|trigger|reach|call on) ${QUIRK}[^.!?\\n]{0,20}\\b(?:unless|until|while|as long as|because of|with)\\b[^.!?\\n]{0,50}\\b(?:collar|choker|bracelet|anklet|implant)\\b`,
+    '\\bquirks? (?:won[\'’]t|will not|do(?:es)?n[\'’]t|do(?:es)? not|can(?:no|[\'’])t) work (?:in(?:side)? )?(?:here|there|this (?:room|cell|place|building)|(?:the|these) (?:room|cell|walls|building))\\b',
+    '\\b(?:nobody|no one|none of you) (?:\\p{L}+ ){0,3}?(?:could|can|is able to|was able to) use (?:a|an|any|their|his|her|your) quirks? (?:in(?:side)? (?:here|there|it|this (?:room|cell|place|building)))\\b',
+].join('|'), 'iu');
+/** What does stop a Quirk in this story. */
+const RE_REAL_STOP = /\b(?:Aizawa|Eraser|Erasure|Monoma|Paulo|Gollini|Gandini|gaze|stares?|eyes?|glare|drug(?:s|ged)?|bullets?|rounds?|darts?|serum|inject\w*|syringes?|sedat\w*)\b/i;
+/** Somebody says that there is no such gear, or wants none. */
+const RE_NONE = /\b(?:no|not|never|nobody|none|nothing|neither|nor|without|cannot|stop|avoid|forget|drop|skip|ban(?:ned)?|forbid(?:den)?|refrain|instead of|rather than|if only|wish(?:es|ed)?)\b|n['’]t\b/gi;
+const RE_LEAVE_OUT = /(?:^|[(:"“,]\s*|\b(?:please|ooc|and)\b[:,]?\s*)(?:stop|avoid|drop|forget|skip|no more|do not|don['’]t|never)\b/i;
+const RE_GET_OFF = /\b(?:remov|escap|break|slip|open|unlock|loosen|pull|tear|resist|budg|get(?:ting)? (?:out|rid|off)|tak(?:e|es|ing) |took |shak|cut(?:ting)? |burn)/i;
+const RE_NOT_REAL = /^["”’')]*(?:(?:,|,? and|,? or) [\p{L}-]+(?: [\p{L}-]+)?){0,4} ?(?:(?:do|does|did)(?: not|n['’]t) exist|(?:are|is|were|was)(?: not|n['’]t) (?:real|canon|an? (?:real )?thing|possible|available|allowed|something)|(?:(?:have|has|had|were|was)(?: (?:not|never)|n['’]t)|never) (?:yet )?(?:been )?(?:existed|invented|built|made|developed)|(?:are|is) (?:an? )?(?:\p{L}+ )?(?:myths?|fiction|fan ?fiction|fantasy|forbidden|banned|nonsense|fairy ?tales?|rumou?rs?|legends?)|(?:only )?exists? only in)\b|^["”’']?\? ?["”’']?\s*["“]?(?:there(?:['’]s| is| are) no|no such|that['’]s (?:something )?(?:out of|from)|(?:\p{L}+, )?that['’]s (?:\p{L}+ ){0,3}(?:stuff|fiction|movies?|comics?|nonsense|myths?|legend|fantasy)|nobody|(?:we|they|you) (?:don['’]t|do not))/iu;
+
+/** Whether what is said of the gear at this place of a sentence is that there is none. */
+function saysNone(s, at, end, rest = '') {
+    if (RE_NOT_REAL.test(s.slice(end) + rest)) return true;
+    const before = s.slice(Math.max(0, at - 160), at).split(/[;:]|\b(?:but|because|although|while|when)\b/i).at(-1), none = [...before.matchAll(RE_NONE)].at(-1);
+    if (!none) return false;
+    const words = before.slice(none.index + none[0].length);
+    if (/^\s*,|^ (?:just|only|merely|simply|even|matter|wonder|doubt|longer)\b/i.test(words) || words.split(/\s+/).length > 12) return false;
+    if (/,\s*(?:the|these|those|his|her|your|my|their|he|she|you|they|it|we|i)\b/i.test(words)) return false;
+    if (RE_GET_OFF.test(words) || /\b(?:in|with|through|under|inside|from|against|behind|off|into|past|by)\s+(?:[\p{L}-]+\s+){0,3}$/iu.test(words)) return false;
+    return !/\b(?:the|these|those|this|his|her|your|my|their)\s+(?:[\p{L}-]+\s+){0,3}$/iu.test(words) || RE_LEAVE_OUT.test(before);
+}
+
+/** Whether one sentence has such gear. `last` is the sentence before it, `next` the one after it. */
+function sentenceHasOffGear(s, last, next, text, own) {
+    const judged = new Set(), none = m => { judged.add(m.index); return saysNone(s, m.index, m.index + m[0].length, ` ${next}`); };
+    for (const re of RE_GEAR_NAMES) for (const m of s.matchAll(re)) if (!none(m)) return true;
+    for (const re of [RE_GEAR_WORD, RE_GEAR_FIELD]) for (const m of s.matchAll(re)) if (!judged.has(m.index) && !RE_REAL_STOP.test(re === RE_GEAR_FIELD ? text : s) && !none(m)) return true;
+    for (const re of RE_GEAR_THAT) for (const m of s.matchAll(re)) if ((own || !onlyCovers(m[0])) && !none(m)) return true;
+    for (const m of s.matchAll(RE_GEAR_ACTS)) {
+        // "The bindings tighten and Aizawa's gaze cancels his Quirk"
+        if (RE_REAL_STOP.test(m[0]) || (!own && onlyCovers(m[0]))) continue;
+        // "No cuff, collar or cell switches a Quirk off": the comma stands inside a list
+        const list = /\b(?:no|neither|nor)(?! (?:matter|wonder|doubt|one|longer|way|escape|point|time))\s(?:[\p{L}-]+,?\s?){0,8}$/iu.test(s.slice(0, m.index));
+        if (!(list && !/^\W*\s*(?:the|these|those|his|her|your|my|their)\b/i.test(m[0])) && !RE_NOT_REAL.test(s.slice(m.index + m[0].length))) return true;
+    }
+    const item = new RegExp(`\\b${ITEM}\\b`, 'iu');
+    if (RE_IT_ACTS.test(s) && (item.test(last) || item.test(s.slice(0, s.search(RE_IT_ACTS) + 1))) && !RE_REAL_STOP.test(last + s)) return true;
+    if (RE_ACTS_ON_IT.test(s) && /\bquirks?\b/i.test(last + s) && !RE_REAL_STOP.test(last + s)) return true;
+    if (RE_GONE_WITH.test(s) && !RE_REAL_STOP.test(last + s)) return true;
+    if (RE_KEEPS_FROM.test(s) && !RE_REAL_STOP.test(last + s)) return true;
+    return RE_STOPPED_BY.test(s) && !RE_REAL_STOP.test(text) && !/\b(?:no|not|never|cannot)\b|n['’]t\b/i.test(s.slice(0, RE_STOPPED_BY.exec(s).index + RE_STOPPED_BY.exec(s)[0].length));
+}
+function offGear(text, own) {
+    const s = String(text ?? '');
+    if (!/quirk|suppress|dampe|nullif|negat|cancel|inhibit|neutrali|power|abilit/i.test(s)) return false;
+    const all = s.split(/(?<=[.!?…]["”’')\]*]*)\s+|\n+/).filter(Boolean);
+    // A question of the player's ("Do you have Quirk-suppressing cuffs?") puts nothing into the story yet.
+    return all.some((x, i) => sentenceHasOffGear(x, all.slice(Math.max(0, i - 2), i).join(' '), all[i + 1] ?? '', s, own) && !(own && /\?\W*$/.test(x)));
+}
+/** Whether a text has gear in it that switches a Quirk off. Kept for each text: the last replies are asked again with every message. */
+export const hasOffGear = kept(text => offGear(text, false));
+/** The same for the player's own words, where a question does not count. */
+const bringsOffGear = kept(text => offGear(text, true));
+/** Somebody is held, or is about to be: the police are there, an arrest, a prisoner, a captive, what they are bound with. */
+const RE_HELD = new RegExp([
+    '\\bpolice\\b|\\bpolice(?:wo)?m[ae]n\\b|\\bofficers?\\b|\\bconstables?\\b|\\b(?:patrol|squad) cars?\\b|\\bdetectives?\\b|\\bTsukauchi\\b',
+    '\\bunder arrest\\b|(?<!\\b(?:cardiac|heart|respiratory) )\\barrest(?:s|ed)?\\b(?! (?:his|her|your|my|their|the|our) (?:attention|gaze|eyes?|breath|fall))|\\barresting (?:him|her|them|you|me|the)\\b|\\b(?:in|into|from) custody\\b|\\bprison(?:ers?|s)?\\b|\\binmates?\\b|\\bTartarus\\b|\\bjail(?:ed)?\\b|\\bimprison\\w*|\\bdetained\\b|\\bapprehended\\b|\\binterrogat(?:ion|ed|ors?|ing)\\b|\\bhostages?\\b|\\bcaptives?\\b|\\bcaptivity\\b|\\bkidnap\\w*|\\babduct(?:ed|ors?|ion)\\b|\\bbehind (?:the )?bars\\b|\\b(?:held|kept) (?:captive|prisoner|against (?:his|her|their|your|my) will)\\b|\\b(?:he|she|they|you|i) (?:is|are|am|was|were) being held (?:in|at|by)\\b|\\bsentenced to\\b',
+    '\\b(?:is|are|was|were|been|be|being|get|gets|got|gotten|just|re-?) ?captured\\b|\\bcaptured (?:him|her|them|you|me|us|by|villains?|hero(?:es)?|students?|nomu)\\b|\\bsurrender(?:s|ed|ing)?\\b(?! to (?:sleep|exhaustion|fatigue|the|his|her|your|my|their)\\b)',
+    '\\b(?:prison|jail|holding|police|interrogation|detention|locked|padded|windowless|narrow|cold|dark|your|his|her|their|the|a|this) cell\\b(?!\\s?(?:phone|tower|service|signal|culture|membrane|wall|division|count|size|buzz\\w*|rings?|rang|vibrat\\w*|chimes?|pings?|screen|battery|number))|\\bcell (?:door|block|bars)\\b|\\block(?:ed|s) up\\b|\\block(?:ed|s)? (?:him|her|them|you|me|us) (?:up|in|away)\\b|\\blocked in(?:side)? (?:a|the|this|his|her|your|my|their) (?:\\w+ )?(?:\\w*room|cage|basement|cellar|van|truck|container|closet|trunk|vault|warehouse|building)\\b',
+    '\\bhandcuff\\w*|\\bcuffed\\b|\\b(?:steel|metal|iron|heavy|police|in|into) cuffs\\b(?! of\\b)|(?<!\\b(?:straighten|adjust|shoot|button|unbutton|roll|smooth)\\w* (?:up |back |down |at )?)\\b(?:the|your|his|her|their) cuffs\\b(?! of\\b)|\\bcuffs (?:him|her|them|you|me|his|your|my|their|click|snap|close|bite|lock|dig|chafe|rattle|clink|around)\\w*|\\brestraints\\b|\\brestrained (?:on|by|in|to|against|with|at)\\b|\\b(?:is|are|was|were|be|being|been|lies|kept) restrained\\b|\\bshackl\\w+|\\bmanacl\\w+|\\bstraitjackets?\\b|\\bmuzzled\\b|\\bgagged\\b|\\bzip-?tie[ds]?\\b|\\btrussed\\b|\\bagainst the ropes\\b|\\bropes? (?:bites?|digs?|cuts?|holds?|binds?|tightens?)\\b|\\b(?:t(?:ies|ied|ying)|binds?|binding) (?:him|her|them|you|me|us) (?:up|down|to|with|hand)\\b|\\biron maidens?\\b',
+    '\\b(?:wrists|hands|arms|ankles|legs) (?:(?:are|were|is|was|still|now|already|been|have|had|both|tightly|firmly) ){0,3}(?:bound|tied|cuffed|chained|strapped|shackled|restrained|lashed|taped)\\b',
+    '(?<!\\bhair )(?<!\\b(?:get|got|gets|getting|been) )\\b(?:chained|strapped|tied|cuffed)(?: (?:him|her|them|you|me|us|his|their|your|my|both)(?: (?:hands|wrists|arms|ankles|legs|feet))?)? (?:up\\b(?! (?:at|with|in)\\b)|down\\b|together\\b)|\\b(?:chained|strapped|tied|bound|cuffed|lashed)(?: (?:him|her|them|you|me|us|his|their|your|my|both)(?: (?:hands|wrists|arms|ankles|legs|feet))?)? to (?:a|the|his|her|their|your|my) (?:\\w+ )?(?:chair|bed\\w*|wall|post|pole|table|gurney|stretcher|pipe|rail\\w*)\\b',
+].join('|'), 'i');
+
 /**
  * What ends a Quirk, for the ones the model has its own idea of. The page in the world book says that Erasure lasts until the
  * eyes blink, also when the one who is caught gets out of sight. In a chat where that page was loaded the model wrote it down
  * while it was thinking, and twenty lines later the Quirk was back because a cloud had come in between: "line of sight" is what
  * it has learned about Erasure everywhere else, and its own earlier replies said so too. So the rule stands in the note beside
  * the scene menu, where the model reads what to do, for as long as the Quirk is in play.
+ *
+ * The same goes for cuffs that switch a Quirk off. Half of all stories told about this world have them, the world itself has none,
+ * and the page that says so was loaded while the model wrote "Heavy Quirk-suppressing mittens" into the Condition line, from where it
+ * was carried along with every reply. The rule comes as soon as somebody is held, and a second one takes back what stands there.
  */
 export const QUIRK_RULES = Object.freeze([{
     name: 'Erasure',
+    about: 'what ends Erasure',
     sign: /\bErasure\b(?!\s+(?:Hero|Spot)\b)|\beras(?:e|es|ed|ing)\b[^.!?\n]{0,30}\bquirks?\b/i,
     text: 'Erasure in this story: sight is needed only to catch someone. From then on their Quirk stays off until the one using Erasure blinks or shuts their eyes; that frees everyone at once, and they have to be seen again to be caught again. Losing sight of somebody who is caught ends nothing: not cover, smoke, cloud, glare or distance, and not the user turning away or looking at something else. Erasure needs no continuous line of sight, whatever earlier replies say. If it ends, the text shows the blink; as long as there is none, it holds. To keep such a fight open, never hand a Quirk back: those who are caught fight on without it, or they and their allies go for the eyes with grit, water or a blow. Against a player who is using it that is an attempt and no more: whether they blink is for their own next message to say.',
+}, {
+    name: 'Restraints',
+    about: 'what cuffs can do to a Quirk',
+    gear: true,
+    sign: { test: text => RE_HELD.test(text) || hasOffGear(text) },
+    text: 'Holding people who have Quirks, in this story: nothing that is put on a person switches a Quirk off. Quirk-suppressing cuffs, mittens, collars and cells do not exist here, however common they are elsewhere. Real gear only blocks the body, such as handcuffs, iron blocks that enclose both hands, a muzzle, a metal vest or straps; the most dangerous are moved in a closed chamber, the iron maiden. A Quirk that does not need what is blocked still works, and the guards know it: they keep a dangerous prisoner asleep or under drawn weapons.',
+}, {
+    name: 'No such gear',
+    about: 'that gear which suppresses Quirks was a mistake',
+    gear: true,
+    back: 3,
+    sign: { test: text => hasOffGear(text) },
+    text: 'Earlier replies gave somebody gear that suppresses Quirks. That was a mistake. From this reply on leave the word out, in the story and in every line of the HUD (Condition, Outfit, Position), and write what the thing is: iron hand blocks, cuffs, a collar. Whoever wears it has their Quirk and can use it as far as it works without what is blocked. Nobody remarks on the change.',
 }]);
 
 /** The rules of the Quirks in play, for the note, or ''. */
 export const quirkRulesText = state => QUIRK_RULES.filter(x => state?.quirkRules?.includes(x.name)).map(x => `[${x.text}]`).join('\n');
+/** The same for the status, in a few words. */
+export const quirkRulesAbout = state => QUIRK_RULES.filter(x => state?.quirkRules?.includes(x.name)).map(x => x.about).join(', ');
+
+/** Which rules the latest reply, the player's message and (for some) the replies before them call for. */
+function rulesInPlay(messages, lastBot, newest) {
+    const replies = messages.slice(-10).filter(m => m && !m.is_user).map(m => String(m.mes ?? '')), said = newest?.is_user ? String(newest.mes ?? '') : '';
+    // Erasure goes on while the last status panel has it. Whether somebody is held stands in the newest reply, with a panel or without.
+    return QUIRK_RULES.filter(x => [said, ...replies.slice(-(x.back ?? 1)), ...(x.gear ? [] : [String(lastBot?.mes ?? '')])].some(t => t && x.sign.test(t))).map(x => x.name);
+}
+
+/**
+ * Leaves out what the player's own story has settled otherwise. Such gear is theirs when the card, the persona or a fact has it, the
+ * opening (which is no reply yet), or a message of theirs before any reply spoke of it.
+ * @param {string[]} names The rules in play
+ * @param {{mes: string, is_user?: boolean}[]} messages The whole chat
+ * @param {() => (string|null|undefined)[]} texts Persona, facts and card
+ * @param {boolean} [goesOn] The chat goes on where another one stopped: its first message is no opening
+ */
+export function withoutTheirs(names, messages, texts, goesOn = false) {
+    const gear = new Set(QUIRK_RULES.filter(x => x.gear).map(x => x.name));
+    if (!names.some(n => gear.has(n))) return names;
+    const start = messages.findIndex(m => m?.is_user), opening = (m, i) => !m.is_user && i < start && ((i === 0 && !goesOn) || !/MHA_CURRENT/.test(m.mes ?? ''));
+    const first = messages.findIndex((m, i) => m && (m.is_user ? bringsOffGear(m.mes) : opening(m, i) && hasOffGear(m.mes)));
+    const theirs = (first >= 0 && !messages.slice(0, first).some((m, i) => m && !m.is_user && !opening(m, i) && hasOffGear(m.mes))) || texts().some(t => t && bringsOffGear(t));
+    return theirs ? names.filter(n => !gear.has(n)) : names;
+}
 
 /** The HUD of a reply as it stands there, or '' without one. */
 export function hudText(mes) {
@@ -1449,6 +1619,8 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         if (state.era) state.eraSource = 'your earlier message';
     }
 
+    // (The hidden updates count too: "Condition: Quirk suppressed by Erasure".)
+    state.quirkRules = rulesInPlay(messages, lastBot, newest);
     if (lastBot) {
         const mes = String(lastBot.mes ?? '');
         let current = parseCurrent(mes);
@@ -1511,8 +1683,6 @@ export function readState(messages, { readDepth = DEFAULT_SETTINGS.readDepth } =
         if (hud?.fields.affiliation) state.affiliation = hud.fields.affiliation.replace(/\*+/g, '').trim();
         state.quirks = (hud?.fields.quirk ?? '').replace(/\*+/g, '').trim();
         state.condition = (hud?.fields.condition ?? '').replace(/\*+/g, '').trim();
-        // (The hidden updates count too: "Condition: Quirk suppressed by Erasure".)
-        state.quirkRules = QUIRK_RULES.filter(x => x.sign.test(mes) || (newest?.is_user && x.sign.test(String(newest.mes ?? '')))).map(x => x.name);
         if (hud?.fields.time) {
             state.time = hud.fields.time.replace(/\*+/g, '').trim();
             // The bot's reply before this one, to see whether the clock jumped between them.

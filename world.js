@@ -15,7 +15,7 @@
 
 import { isPastPeriod, plainLetters, tokenize } from './core.js';
 import { allowed, alsoIn } from './whatif.js';
-import { settledBy, subjectsOf } from './everyday.js';
+import { settledBy, subjectsOf, topicsOf } from './everyday.js';
 
 export const WORLD_DEFAULTS = Object.freeze({
     routeWorld: true,
@@ -765,7 +765,15 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
         found.sort((a, b) => b.margin - a.margin || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid);
         // Where a page is called by a clear sign, one that rests on the general sound of the message alone has to be surer.
         const clear = found.some(x => x.certain);
-        called.push(...found.filter(x => !clear || x.only >= 0.27).slice(0, cfg.maxEveryday));
+        const pages = found.filter(x => !clear || x.only >= 0.27);
+        // What people ask about the world of the heroes ("how do I get into that school?") seldom names its page either. One
+        // such page at most, and it takes one of the same places: after what a clear sign calls, before what only sounds like it.
+        const asked = fight ? null : askedFor(index, said, eraIdx);
+        if (asked && !scored.has(asked.uid) && !pages.some(x => x.entry === asked)) {
+            const at = pages.findIndex(x => !x.certain);
+            pages.splice(at < 0 ? pages.length : at, 0, { entry: asked, score: 1.3, term: 'the words of your message', reason: 'what your message is about' });
+        }
+        called.push(...pages.slice(0, cfg.maxEveryday));
     }
 
     // An entry that is someone's Quirk and was also named is listed once, as the Quirk.
@@ -783,6 +791,15 @@ export function selectWorld(index, state, settings = {}, extra = {}) {
         .sort((a, b) => b.score - a.score || b.entry.order - a.entry.order || a.entry.uid - b.entry.uid)
         .map(x => ({ uid: x.entry.uid, title: x.entry.comment, chars: x.entry.chars, section: x.entry.section, term: x.term, reason: x.reason, score: x.score, ...(x.ahead ? { ahead: true } : {}) }));
     return result;
+}
+
+/** The page for what a message asks about the world of the heroes, in the version for this period; null when it asks nothing. */
+function askedFor(index, said, eraIdx) {
+    for (const { subject } of topicsOf(said)) {
+        const page = (index.byTerm.get(norm(subject)) ?? []).filter(e => e.kind === 't' && !(e.tier > 0) && has(e.def, eraIdx)).sort((a, b) => b.order - a.order || a.uid - b.uid)[0];
+        if (page) return page;
+    }
+    return null;
 }
 
 function width(mask) {

@@ -11,7 +11,7 @@
  *     situation entries by wording (world.js).
  * Chosen entries are switched on and the rest of those books leaves the scan. Other lorebooks are untouched.
  */
-import { CHARS_PER_TOKEN, roomWarning, DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, MAIN_EVENT, mainEventOver, followingEra, restage, runThrough, indexing, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, parseHud, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, factsLeftOut, formatFacts, FACTS_LIMIT, quirkRulesText } from './core.js';
+import { CHARS_PER_TOKEN, roomWarning, DEFAULT_SETTINGS, SENSITIVITY, ERA_CALENDAR, MAIN_EVENT, mainEventOver, followingEra, restage, runThrough, indexing, showsThisWorld, isNotEnglish, isFewWords, isTooLittle, NOT_SURE_NOTE, readState, earlierCodes, readChanges, parseHud, readProgress, sceneTrail, isManual, startScene, readTracker, select, rankScenes, searchTitles, storyView, normalizeEra, scenesElsewhere, earlierYears, memoryScene, afterFlashback, ELSEWHERE_NOTE, MEMORY_NOTE, cleanFacts, factsLeftOut, formatFacts, FACTS_LIMIT, quirkRulesText, quirkRulesAbout, withoutTheirs } from './core.js';
 import { CHARACTER_DEFAULTS, buildCharacterIndex, playerIn, withoutNames, withoutSharedNames, selectCharacters, isCharactersBook, findDossier, dossierPagesToKeep, pageExtrasOf, findMentions, namesSomeone, normalizeName, readingRecords, addStartingStates, cutRecord, whatIfsNow, whoIsPlayed, isEverydayName } from './characters.js';
 import { WORLD_DEFAULTS, buildWorldIndex, buildPlaceIndex, selectWorld, worldView, isWorldBook, matchTextOf, hideLaterLines, periodNumber, undatedQuirkPage, placesOfLocation } from './world.js';
 import { FRONTS_DEFAULTS, readTimetables, frontsNow, leftBehind, battleNow, eventStates, deadNames, spanOf } from './fronts.js';
@@ -40,7 +40,7 @@ const SCENE_BASE_ORDER = 210;
  * agree). A browser tab keeps running the code it loaded: after an update the files on disk are newer than the
  * tab until the page is refreshed, and a tab left open runs the old code for as long as it stays open.
  */
-const VERSION = '1.49.2';
+const VERSION = '1.49.3';
 /** How often, at most, the files on disk are looked at. */
 const VERSION_CHECK_MS = 60000;
 /** Bumped when a default changes, so settings saved by an older version are brought up to date once. */
@@ -651,6 +651,7 @@ function decide(worlds) {
     const backNow = cfg.enabled && cfg.sceneMenu && !normalizeEra(prefs.eraOverride) ? afterFlashback(read) : null;
     const messages = backNow ?? read;
     const state = readState(messages, { readDepth: cfg.readDepth });
+    state.quirkRules = withoutTheirs(state.quirkRules, chat(), () => [me.text, ...(prefs.facts ?? []), cardText()], (prefs.diary?.part ?? 1) > 1);
     state.earlierCodes = earlierCodes(backNow ?? chat(), normalizeEra(prefs.eraOverride) ?? state.era);
     if (backNow) state.eraSource = 'return from flashback';
     let era = normalizeEra(prefs.eraOverride) ?? state.era;
@@ -1566,7 +1567,7 @@ const PANEL_HTML = `
         <input id="mha_router_world_rules" class="text_pole" type="number" min="0" max="6" step="1">
         <label for="mha_router_world_theory" title="Upper limit on cards about Quirks in general: types, limits, awakening and so on. They are counted apart from the rule cards.">Quirk theory cards per turn (0 = off)</label>
         <input id="mha_router_world_theory" class="text_pole" type="number" min="0" max="6" step="1">
-        <label for="mha_router_world_everyday" title="Upper limit on pages about homes, work, shops, clinics and the like that load by signs in the scene. 0 switches them off; what is named still loads.">Everyday life pages per turn: homes, work, shops, clinics (0 = off)</label>
+        <label for="mha_router_world_everyday" title="Upper limit on pages about homes, work, shops, clinics and the like that load by signs in the scene, and on the page for what you ask about the world of the heroes (getting into U.A., a licence, the ranking). 0 switches them off; what is named still loads.">Everyday life pages per turn: homes, work, shops, clinics (0 = off)</label>
         <input id="mha_router_world_everyday" class="text_pole" type="number" min="0" max="6" step="1">
       </div>
       <label class="checkbox_label" for="mha_router_own_org" title="The HUD's Affiliation line names your organisation in full on every reply, while the story mostly says &quot;the Front&quot; or &quot;the League&quot;. With this on, that organisation's page for the current period is loaded every turn, on top of the limit on named entries (about 300 to 500 tokens). Only organisation pages count, not schools or agencies.">
@@ -3095,7 +3096,7 @@ function statusBody() {
     if (d.swaps?.length) parts.push(d.swaps.map(swapText).join('\n'));
     if (d.whatIfs?.length) parts.push(whatIfLine(d));
     if (d.changed?.list.length) parts.push(`Changed in this story, as the bot has noted it (/mha-changed strikes one out):\n${changesList(d.changed.list)}`);
-    if (settings().routeWorld && d.state?.quirkRules?.length) parts.push(`Sent beside the scene menu: what ends ${d.state.quirkRules.join(', ')}.`);
+    if (settings().routeWorld && d.state?.quirkRules?.length) parts.push(`Sent beside the scene menu: ${quirkRulesAbout(d.state)}.`);
     if (d.facts) parts.push(`Facts of this story: ${d.facts.lines} sent with every reply (about ${Math.round(d.facts.chars / 4)} tokens). /mha-fact lists them.`);
     if (d.worlds.world.length && !d.worldOn) parts.push('World routing is switched off.');
     for (const { world, result } of d.atlas) {
