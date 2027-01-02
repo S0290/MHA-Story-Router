@@ -205,6 +205,16 @@ extension; nothing is loaded from elsewhere.
 The card, the three lorebooks and the picture pack are not in this repository. They are posted together with the bot, where you got
 this link.
 
+## What is new in 1.50.0
+
+- **Stories for the group you belong to.** A student of Class 1-B who was alone in the dormitory was offered nothing but Class 1-A's
+  scenes, because the menu only looked at who was there. It now reads the affiliation in the status panel, and the side stories of that
+  group stand first: Class 1-B, the Support Course, General Studies, Shiketsu and the teachers have some. Everybody else is offered what
+  they were offered before.
+- **The licence exam of Class 1-B**, a new side story in nine scenes (190). Canon only says that they take it somewhere else and that all
+  of them pass; what happens in between is made up to fit. It comes with the new story book.
+- **Side stories for a what-if:** one can now wait until its what-if is on. There are none yet.
+
 ## What is new in 1.49.3
 
 - **No cuffs that switch a Quirk off.** My Hero Academia has no "Quirk-suppressing" cuffs, mittens, collars or cells. Models know them
@@ -725,6 +735,11 @@ book, and its first scene names a home period and the others it fits in:
   before the rest ("a Team-Up Mission with Bakugo"), then those with the character you play.
 - One that has been begun is not offered again, in whatever period the story is by then. After its last scene the
   next one can be asked for at once.
+
+**Side stories for a group** (since 1.50.0). On the first scene `for` names the group, in words that stand under Affiliation in the
+status panel (`["class 1-b", "class b", "1-b"]`). Its members are offered those stories before everything else, up to three, the nearest
+in the period's order first, until the story is ten scenes past their place, and not while they ask for another one by name. Others are
+offered them like any side story, or only when they ask by name if `own` is set. `if` holds the code of a what-if: the story waits until that one is on.
 
 In the entry: `also` (the other periods, on every scene of the side story) and `kin` (on the first scene, the words that
 ask for any of its kind). A story book with numbers from 100 up needs 1.31.0: an older version reads `106.02` as

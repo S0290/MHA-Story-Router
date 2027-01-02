@@ -2891,6 +2891,9 @@ export function* indexing(entries) {
             hints: Array.isArray(dossier.hints) ? dossier.hints : [],
             // What asks for any side story of its kind ("Team-Up Mission"), and the other periods it can be played in.
             kin: Array.isArray(dossier.kin) ? dossier.kin : [],
+            group: Array.isArray(dossier.for) ? dossier.for : [],
+            groupOnly: dossier.own === true,
+            waitsFor: dossier.if ?? null,
             also: Array.isArray(dossier.also) ? dossier.also : [],
             title,
             chapterTitle: dossier.title ?? '',
@@ -3474,6 +3477,8 @@ function sideStand(eraIndex, doc, progress) {
 
 /** How many scenes past the place a side story belongs to it is still offered without being asked for. */
 const SIDE_NEAR = 2;
+/** How many scenes past its place a story of the player's own group is still offered: what is over in time has gone by. */
+const OWN_LATE = 10;
 /** How many are offered to a player who asks for a kind of them ("Is there a Team-Up Mission for us?"). */
 const SIDE_KIN = 3;
 /** In what share of a side story's scenes somebody has to be named to be one of those who go on it. */
@@ -3494,30 +3499,39 @@ function companyIn(scenes, company) {
  * @param {object|null} from The scene the story stands at, none in a story that has named none
  * @param {(kin: string[]) => {names: string[], weight: number}[]} [companyFor] Who is to go along (see companyIn)
  * @param {ReturnType<typeof leftSince>} [away] The story has left what it was playing: a side story as well
- * @returns {{doc: object, asked: boolean, byName: boolean}[]}
+ * @param {string} [side] The affiliation in the status panel. The side stories of a group ("for") are offered to its members
+ *   before anything else, the next one in the period's order first: who plays a student of Class 1-B and is alone in the
+ *   dormitory was offered nothing but Class 1-A's scenes. With "own" nobody else is offered them unasked.
+ * @param {Set<string>} [holds] The what-ifs that hold: a side story with "if" waits for its what-if, or for a player who names it
+ * @returns {{doc: object, asked: boolean, byName: boolean, mine?: boolean}[]}
  */
-function sidesOnOffer(eraIndex, from, progress, text, companyFor = () => [], away = null) {
+function sidesOnOffer(eraIndex, from, progress, text, companyFor = () => [], away = null, side = '', holds = new Set()) {
     if (from && isSide(from) && !(away && !away.skipped) && eraIndex.sides.some(d => d.chapter === from.chapter && d.position > from.position)) return [];
     const begun = new Set([...(progress?.played ?? []).map(code => Number(code.split('.')[0])), ...(progress?.shared ?? [])]);
     const at = from ? eraIndex.ordered.indexOf(from) : -1;
     const stand = sideStand(eraIndex, from, progress)?.at ?? at;
-    const offer = [], kin = [];
+    const offer = [], kin = [], own = [];
     let company = null;
     for (const doc of eraIndex.sides) {
         if (doc.position !== 1 || begun.has(doc.chapter)) continue;
         const byName = saysAny(text, doc.asks).length > 0;
+        if (doc.waitsFor && !holds.has(doc.waitsFor) && !byName) continue;
+        const member = doc.group.length > 0 ? saysAny(side, doc.group).length > 0 : !!doc.waitsFor;
         const asked = byName || (!doc.visiting && saysAny(text, doc.hints).length > 0);
         const place = doc.visiting ? -1 : doc.after ? eraIndex.ordered.indexOf(eraIndex.byCode.get(doc.after)) : 0;
         const near = at >= 0 && place >= 0 && at >= place && at - place < (doc.until ? 1 : SIDE_NEAR);
         const anyOfThem = saysAny(text, doc.kin).length > 0;
-        if (asked || (near && !anyOfThem)) offer.push({ doc, asked, meant: asked, byName });
-        else if (anyOfThem) kin.push({ doc, asked: true, meant: false, byName, near, far: Math.abs(place - stand), fits: companyIn(eraIndex.sides.filter(d => d.chapter === doc.chapter), company ??= companyFor(doc.kin)) });
+        if (asked || (near && !anyOfThem && !member && !doc.groupOnly)) offer.push({ doc, asked, meant: asked, byName });
+        else if (anyOfThem && (member || !doc.groupOnly)) kin.push({ doc, asked: true, meant: false, byName, near, far: Math.abs(place - stand), fits: companyIn(eraIndex.sides.filter(d => d.chapter === doc.chapter), company ??= companyFor(doc.kin)) });
+        else if (member && (doc.visiting || stand - place <= OWN_LATE)) own.push({ doc, asked: false, meant: false, byName, mine: true, far: doc.visiting ? Infinity : Math.abs(place - stand) });
     }
     // Those with the people asked for first, then the one whose place the story has reached, those at home in this period,
     // and of these the nearest to where the story stands: one winter holds a dozen stories, from Christmas to March. Who
     // names one mission means that one, whatever else is on offer.
     const meant = offer.some(x => x.meant);
     offer.push(...kin.filter(x => !meant || x.near).sort((a, b) => b.fits - a.fits || b.near - a.near || !!a.doc.visiting - !!b.doc.visiting || a.far - b.far).slice(0, SIDE_KIN));
+    // Those at home in this period first, the nearest before the others.
+    if (!meant) offer.push(...own.sort((a, b) => (a.far === b.far ? a.doc.chapter - b.doc.chapter : a.far - b.far)).slice(0, SIDE_KIN));
     return offer.sort((a, b) => b.asked - a.asked);
 }
 
@@ -3935,7 +3949,8 @@ function buildMenu(eraIndex, era, choice, scored, cfg, ending = null, progress =
         others.push(doc);
         listed.add(doc.uid);
     }
-    for (const { doc, asked } of sides) if (!asked && !others.includes(doc)) others.push(doc);
+    for (const { doc, asked, mine } of sides) if (!asked && !mine && !others.includes(doc)) others.push(doc);
+    others.unshift(...sides.filter(x => x.mine && !others.includes(x.doc)).map(x => x.doc));
     // A fresh era with nothing to go on: offer where it begins.
     // The years long before the story are mostly chosen in the player's first message, whose names fit half of their
     // scenes: there the beginning is offered as well, that of the life in question where the chapters are lives.
@@ -4283,7 +4298,7 @@ export function select(index, state, settings = {}, prefs = {}) {
     // What the story was playing is over: a night has passed, or it has gone its own way for a while. A battle has a clock of
     // its own, and the years long before the story lie far apart anyway.
     const away = cfg.sceneMenu && cfg.moveOnStall && eraIndex && !isPastPeriod(era) && !battle && !comesBack(eraIndex, prefs.progress?.latest, state.userText) ? leftSince(prefs.progress, skipMinutes(state.userText, state.time, lastReply(state))) : null;
-    const sides = cfg.sceneMenu && eraIndex ? sidesOnOffer(eraIndex, lastDoc, prefs.progress, String(state.userText ?? ''), prefs.companyFor, away) : [];
+    const sides = cfg.sceneMenu && eraIndex ? sidesOnOffer(eraIndex, lastDoc, prefs.progress, String(state.userText ?? ''), prefs.companyFor, away, String(state.affiliation ?? ''), new Set(prefs.active ?? [...(prefs.branches ?? []), ...(state.branches ?? [])])) : [];
     cfg.sidesOpen = sides.map(x => x.doc);
     const usual = mayStall || !calledOriginal ? rankScenes(index, era, state, cfg) : null;
     // (Not when the player's words go back to the chapter the story has left.)
